@@ -24,6 +24,7 @@ import {
 } from '../utils/avatar';
 import { Avatar } from './Avatar';
 import { OwnerName } from './OwnerName';
+import { PWAInstallButton } from './PWAInstallButton';
 import { TopLeftFriendBar } from './TopLeftFriendBar';
 
 interface LobbyViewProps {
@@ -234,10 +235,10 @@ export function LobbyView({
               className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
             >
               <img
-                src="/assets/aistudio/gang_2_9d84c34e.jpg"
+                src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
                 alt="gang rec"
                 referrerPolicy="no-referrer"
-                className="h-9 w-9 rounded-lg object-cover bg-black border border-zinc-800"
+                className="h-9 w-9 rounded-full object-cover shrink-0"
               />
               <span className="text-lg font-display font-bold tracking-tight text-white">
                 gang rec
@@ -261,14 +262,17 @@ export function LobbyView({
             />
           </div>
 
-          <button
-            type="button"
-            onClick={handleCreateRoom}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            Criar sala
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton />
+            <button
+              type="button"
+              onClick={handleCreateRoom}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              Criar sala
+            </button>
+          </div>
         </div>
       </header>
 
@@ -467,12 +471,12 @@ export function LobbyView({
                       </h2>
                     </div>
 
-                    <div className="w-12 h-12 rounded-xl bg-black border border-zinc-800 flex items-center justify-center shrink-0 overflow-hidden">
+                    <div className="w-12 h-12 rounded-full flex items-center justify-center shrink-0 overflow-hidden">
                       <img
-                        src="/assets/aistudio/gang_2_9d84c34e.jpg"
+                        src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
                         alt="gang rec"
                         referrerPolicy="no-referrer"
-                        className="w-10 h-10 object-contain"
+                        className="w-12 h-12 rounded-full object-cover"
                       />
                     </div>
                   </div>

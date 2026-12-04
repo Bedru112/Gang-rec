@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ErrorScreen } from './components/ErrorScreen';
 import { JumpscareOverlay } from './components/JumpscareOverlay';
 import { LobbyView } from './components/LobbyView';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { RoomView } from './components/RoomView';
 import { IncomingNotificationsStack } from './components/TopLeftFriendBar';
 import { useGangRoom } from './hooks/useGangRoom';
@@ -386,6 +387,8 @@ export default function App() {
         active={jumpscareActive}
         onFinish={() => setJumpscareActive(false)}
       />
+
+      <OfflineIndicator />
     </>
   );
 }

@@ -30,10 +30,10 @@ export function ErrorScreen({
       <div className="w-full max-w-md rounded-2xl bg-[#0D0E13] border border-red-900/60 p-6 sm:p-8 shadow-2xl text-center space-y-6">
         <div className="flex items-center justify-center gap-3">
           <img
-            src="/assets/aistudio/gang_2_9d84c34e.jpg"
+            src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
             alt="gang rec"
             referrerPolicy="no-referrer"
-            className="h-10 w-10 rounded-xl object-cover bg-black border border-zinc-800"
+            className="h-10 w-10 rounded-full object-cover shrink-0"
           />
           <span className="font-display font-bold text-lg text-white">gang rec</span>
         </div>

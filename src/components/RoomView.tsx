@@ -413,10 +413,10 @@ export function RoomView({
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
             <img
-              src="/assets/aistudio/gang_2_9d84c34e.jpg"
+              src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
               alt="gang rec"
               referrerPolicy="no-referrer"
-              className="h-8 w-8 rounded-lg object-cover bg-black border border-zinc-800"
+              className="h-8 w-8 rounded-full object-cover shrink-0"
             />
             <span className="font-display font-bold text-white tracking-tight hidden lg:inline">
               gang rec
