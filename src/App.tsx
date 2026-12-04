@@ -1,0 +1,391 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ErrorScreen } from './components/ErrorScreen';
+import { JumpscareOverlay } from './components/JumpscareOverlay';
+import { LobbyView } from './components/LobbyView';
+import { RoomView } from './components/RoomView';
+import { IncomingNotificationsStack } from './components/TopLeftFriendBar';
+import { useGangRoom } from './hooks/useGangRoom';
+import type { IncomingScreenRequest, JoinSource } from './types/room';
+import {
+  buildCurrentOriginRoomUrl,
+  extractRoomCode,
+  getOrCreatePermanentUserCode,
+} from './utils/avatar';
+
+interface SavedProfile {
+  nick: string;
+  avatar: string | null;
+}
+
+const PROFILE_STORAGE_KEY = 'gangrec_profile_v1';
+const APPEAR_OFFLINE_STORAGE_KEY = 'gangrec_appear_offline_v1';
+const APP_OWNER_STORAGE_KEY = 'gangrec_app_owner_v1';
+const CURRENT_GAME_STORAGE_KEY = 'gangrec_current_game_v1';
+
+function loadSavedProfile(): SavedProfile {
+  try {
+    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavedProfile>;
+      return {
+        nick: typeof parsed.nick === 'string' ? parsed.nick : '',
+        avatar: typeof parsed.avatar === 'string' ? parsed.avatar : null,
+      };
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return { nick: '', avatar: null };
+}
+
+function loadAppearOffline(): boolean {
+  try {
+    return localStorage.getItem(APPEAR_OFFLINE_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function loadAppOwner(): boolean {
+  try {
+    return localStorage.getItem(APP_OWNER_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function loadCurrentGame(): string | null {
+  try {
+    const raw = localStorage.getItem(CURRENT_GAME_STORAGE_KEY);
+    return raw && raw.trim() ? raw.trim().slice(0, 40) : null;
+  } catch {
+    return null;
+  }
+}
+
+function getRoomCodeFromUrl(): string | null {
+  const params = new URLSearchParams(window.location.search);
+  const sala = params.get('sala') || params.get('room');
+  if (sala) {
+    const code = extractRoomCode(sala);
+    return code.length >= 2 ? code : null;
+  }
+  const pathMatch = window.location.pathname.match(/\/(?:sala|room)\/([A-Za-z0-9_-]+)/i);
+  if (pathMatch?.[1]) {
+    const code = extractRoomCode(pathMatch[1]);
+    return code.length >= 2 ? code : null;
+  }
+  return null;
+}
+
+export default function App() {
+  const [userCode] = useState<string>(() => getOrCreatePermanentUserCode());
+  const [profile, setProfile] = useState<SavedProfile>(() => loadSavedProfile());
+  const [appearOffline, setAppearOffline] = useState<boolean>(() => loadAppearOffline());
+  const [isAppOwner, setIsAppOwner] = useState<boolean>(() => loadAppOwner());
+  const [currentGame, setCurrentGame] = useState<string | null>(() => loadCurrentGame());
+  const [jumpscareActive, setJumpscareActive] = useState(false);
+
+  const [invitedRoomCode, setInvitedRoomCode] = useState<string | null>(() =>
+    getRoomCodeFromUrl()
+  );
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+  const [joinSource, setJoinSource] = useState<JoinSource>('link');
+  const [serverAppUrl, setServerAppUrl] = useState<string>('');
+
+  useEffect(() => {
+    fetch('/api/config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { appUrl?: string } | null) => {
+        if (data?.appUrl) {
+          setServerAppUrl(data.appUrl);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleUnlockAppOwner = useCallback(() => {
+    setIsAppOwner(true);
+    try {
+      localStorage.setItem(APP_OWNER_STORAGE_KEY, 'true');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleTriggerJumpscare = useCallback(() => {
+    setJumpscareActive(true);
+  }, []);
+
+  const handleAutoSetGame = useCallback((game: string) => {
+    setCurrentGame(game);
+    try {
+      localStorage.setItem(CURRENT_GAME_STORAGE_KEY, game);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleKickedFromRoom = useCallback(() => {
+    setActiveRoomId(null);
+    setInvitedRoomCode(null);
+    const url = new URL(window.location.href);
+    url.pathname = '/';
+    url.search = '';
+    window.history.replaceState({}, '', url.toString());
+  }, []);
+
+  const roomState = useGangRoom({
+    roomId: activeRoomId,
+    joinSource,
+    userCode,
+    nick: profile.nick.trim() || 'Convidado',
+    avatar: profile.avatar,
+    appearOffline,
+    isAppOwner,
+    currentGame,
+    onAutoSetGame: handleAutoSetGame,
+    onUnlockAppOwner: handleUnlockAppOwner,
+    onTriggerJumpscare: handleTriggerJumpscare,
+    onKickedFromRoom: handleKickedFromRoom,
+  });
+
+  const handleUpdateProfile = useCallback(
+    (nextNick: string, nextAvatar: string | null) => {
+      const next = { nick: nextNick, avatar: nextAvatar };
+      setProfile(next);
+      try {
+        localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota error
+      }
+      roomState.updateProfile(nextNick.trim() || 'Convidado', nextAvatar);
+    },
+    [roomState]
+  );
+
+  const handleToggleAppearOffline = useCallback(
+    (next: boolean) => {
+      setAppearOffline(next);
+      try {
+        localStorage.setItem(APPEAR_OFFLINE_STORAGE_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      roomState.setVisibility(next);
+    },
+    [roomState]
+  );
+
+  const handleUpdateGame = useCallback(
+    (nextGame: string | null) => {
+      const cleaned = nextGame ? nextGame.trim().slice(0, 40) : null;
+      setCurrentGame(cleaned);
+      try {
+        if (cleaned) {
+          localStorage.setItem(CURRENT_GAME_STORAGE_KEY, cleaned);
+        } else {
+          localStorage.removeItem(CURRENT_GAME_STORAGE_KEY);
+        }
+      } catch {
+        // ignore
+      }
+      roomState.updateGamePresence(cleaned);
+    },
+    [roomState]
+  );
+
+  const handleEnterRoom = useCallback((roomId: string, source: JoinSource = 'link') => {
+    const cleanCode = extractRoomCode(roomId);
+    if (!cleanCode) return;
+
+    const url = new URL(window.location.href);
+    url.pathname = '/';
+    url.search = '';
+    url.searchParams.set('sala', cleanCode);
+    window.history.pushState({ roomId: cleanCode }, '', url.toString());
+
+    setJoinSource(source);
+    setInvitedRoomCode(cleanCode);
+    setActiveRoomId(cleanCode);
+  }, []);
+
+  const handleLeaveRoom = useCallback(() => {
+    setActiveRoomId(null);
+    setInvitedRoomCode(null);
+    const url = new URL(window.location.href);
+    url.pathname = '/';
+    url.search = '';
+    window.history.pushState({}, '', url.toString());
+  }, []);
+
+  const handleCancelPendingJoin = useCallback(() => {
+    roomState.cancelPendingJoin();
+    setActiveRoomId(null);
+  }, [roomState]);
+
+  const handleClearInvite = useCallback(() => {
+    setInvitedRoomCode(null);
+    const url = new URL(window.location.href);
+    url.pathname = '/';
+    url.search = '';
+    window.history.replaceState({}, '', url.toString());
+  }, []);
+
+  const handleAcceptScreenRequest = useCallback(
+    (req: IncomingScreenRequest) => {
+      roomState.dismissScreenRequest(req.id);
+      if (activeRoomId) {
+        void roomState.startScreenShare();
+      } else if (req.roomId) {
+        handleEnterRoom(req.roomId, 'link');
+      }
+    },
+    [activeRoomId, handleEnterRoom, roomState]
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      const code = getRoomCodeFromUrl();
+      if (!code) {
+        setActiveRoomId(null);
+        setInvitedRoomCode(null);
+      } else {
+        setInvitedRoomCode(code);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const isJoinedInRoom = Boolean(activeRoomId && roomState.joinStatus === 'joined');
+
+  return (
+    <>
+      {isJoinedInRoom && activeRoomId ? (
+        <RoomView
+          roomId={activeRoomId}
+          userCode={userCode}
+          nick={profile.nick.trim() || 'Convidado'}
+          avatar={profile.avatar}
+          appearOffline={appearOffline}
+          isAppOwner={isAppOwner}
+          currentGame={currentGame}
+          serverAppUrl={serverAppUrl}
+          connectionStatus={roomState.connectionStatus}
+          selfId={roomState.selfId}
+          hostId={roomState.hostId}
+          maxParticipants={roomState.maxParticipants}
+          participants={roomState.participants}
+          messages={roomState.messages}
+          incomingJoinRequests={roomState.incomingJoinRequests}
+          screenBlockedByIframe={roomState.screenBlockedByIframe}
+          friends={roomState.friends}
+          friendFeedback={roomState.friendFeedback}
+          localScreenStream={roomState.localScreenStream}
+          localCameraStream={roomState.localCameraStream}
+          localMicStream={roomState.localMicStream}
+          isDeafened={roomState.isDeafened}
+          screenQuality={roomState.screenQuality}
+          setScreenQuality={roomState.setScreenQuality}
+          remoteStreamsByPeer={roomState.remoteStreamsByPeer}
+          startScreenShare={roomState.startScreenShare}
+          stopScreenShare={roomState.stopScreenShare}
+          detectOpenGame={roomState.detectOpenGame}
+          toggleCamera={roomState.toggleCamera}
+          toggleMic={roomState.toggleMic}
+          toggleDeafen={roomState.toggleDeafen}
+          updateProfile={roomState.updateProfile}
+          onToggleAppearOffline={handleToggleAppearOffline}
+          onUpdateGame={handleUpdateGame}
+          sendChatMessage={roomState.sendChatMessage}
+          addFriendByCode={roomState.addFriendByCode}
+          removeFriend={roomState.removeFriend}
+          inviteFriendToRoom={roomState.inviteFriendToRoom}
+          onRequestFriendScreen={roomState.requestFriendScreenShare}
+          respondToJoinRequest={roomState.respondToJoinRequest}
+          setRoomLimit={roomState.setRoomLimit}
+          transferHost={roomState.transferHost}
+          muteParticipant={roomState.muteParticipant}
+          kickParticipant={roomState.kickParticipant}
+          clearFriendFeedback={roomState.clearFriendFeedback}
+          onSaveProfile={handleUpdateProfile}
+          onSwitchRoom={handleEnterRoom}
+          onLeaveRoom={handleLeaveRoom}
+        />
+      ) : (
+        <LobbyView
+          userCode={userCode}
+          nick={profile.nick}
+          avatar={profile.avatar}
+          appearOffline={appearOffline}
+          isAppOwner={isAppOwner}
+          invitedRoomCode={invitedRoomCode}
+          pendingRoomId={activeRoomId}
+          joinStatus={roomState.joinStatus}
+          joinDeclinedReason={roomState.joinDeclinedReason}
+          friends={roomState.friends}
+          friendFeedback={roomState.friendFeedback}
+          onUpdateProfile={handleUpdateProfile}
+          onToggleAppearOffline={handleToggleAppearOffline}
+          onEnterRoom={handleEnterRoom}
+          onCancelPendingJoin={handleCancelPendingJoin}
+          onClearInvite={handleClearInvite}
+          onAddFriend={roomState.addFriendByCode}
+          onRemoveFriend={roomState.removeFriend}
+          onRequestFriendScreen={roomState.requestFriendScreenShare}
+          onClearFriendFeedback={roomState.clearFriendFeedback}
+        />
+      )}
+
+      <IncomingNotificationsStack
+        friendRequests={roomState.incomingFriendRequests}
+        roomInvites={roomState.incomingInvites}
+        joinRequests={isJoinedInRoom ? roomState.incomingJoinRequests : []}
+        screenRequests={roomState.incomingScreenRequests}
+        activeRoomId={isJoinedInRoom ? activeRoomId : null}
+        onRespondFriendRequest={roomState.respondToFriendRequest}
+        onAcceptRoomInvite={(targetRoomId, inviteId) => {
+          roomState.dismissInvite(inviteId);
+          handleEnterRoom(targetRoomId, 'link');
+        }}
+        onDismissRoomInvite={roomState.dismissInvite}
+        onRespondJoinRequest={roomState.respondToJoinRequest}
+        onAcceptScreenRequest={handleAcceptScreenRequest}
+        onDismissScreenRequest={roomState.dismissScreenRequest}
+      />
+
+      {roomState.errorMsg && (
+        <ErrorScreen
+          title={
+            roomState.screenBlockedByIframe
+              ? 'Compartilhamento bloqueado no preview'
+              : 'Erro no gang rec'
+          }
+          message={roomState.errorMsg}
+          actionUrl={
+            roomState.screenBlockedByIframe
+              ? buildCurrentOriginRoomUrl(activeRoomId || 'GANG-0001')
+              : undefined
+          }
+          actionLabel="Abrir em nova aba"
+          onDismiss={roomState.clearError}
+          onGoHome={
+            isJoinedInRoom
+              ? () => {
+                  roomState.clearError();
+                  handleLeaveRoom();
+                }
+              : undefined
+          }
+          onReload={() => window.location.reload()}
+        />
+      )}
+
+      <JumpscareOverlay
+        active={jumpscareActive}
+        onFinish={() => setJumpscareActive(false)}
+      />
+    </>
+  );
+}

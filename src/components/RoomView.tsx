@@ -1,0 +1,1307 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Crown,
+  Eye,
+  EyeOff,
+  Gamepad2,
+  HeadphoneOff,
+  Headphones,
+  Link2,
+  Lock,
+  LogOut,
+  MessageSquare,
+  Mic,
+  MicOff,
+  MonitorOff,
+  MonitorUp,
+  PanelRightClose,
+  PanelRightOpen,
+  ScanSearch,
+  Send,
+  ShieldCheck,
+  UserPlus,
+  Users,
+  UserX,
+  Video,
+  VideoOff,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import type { ConnectionStatus } from '../hooks/useGangRoom';
+import type {
+  ChatMessage,
+  FriendProfile,
+  IncomingJoinRequest,
+  JoinSource,
+  Participant,
+  ScreenQualityPreset,
+} from '../types/room';
+import {
+  buildCurrentOriginRoomUrl,
+  buildInviteUrl,
+  getCustomInviteBaseUrl,
+  setCustomInviteBaseUrl,
+} from '../utils/avatar';
+import { Avatar } from './Avatar';
+import {
+  MediaStage,
+  RemoteAudioPlayer,
+  type ActiveCameraStream,
+  type ActiveScreenStream,
+} from './MediaStage';
+import { OwnerName } from './OwnerName';
+import { ProfileModal } from './ProfileModal';
+import { TopLeftFriendBar } from './TopLeftFriendBar';
+
+interface RoomViewProps {
+  roomId: string;
+  userCode: string;
+  nick: string;
+  avatar: string | null;
+  appearOffline: boolean;
+  isAppOwner: boolean;
+  currentGame: string | null;
+  serverAppUrl: string;
+  connectionStatus: ConnectionStatus;
+  selfId: string | null;
+  hostId: string | null;
+  maxParticipants: number | null;
+  participants: Participant[];
+  messages: ChatMessage[];
+  incomingJoinRequests: IncomingJoinRequest[];
+  screenBlockedByIframe: boolean;
+  friends: FriendProfile[];
+  friendFeedback: { type: 'error' | 'success'; text: string } | null;
+  localScreenStream: MediaStream | null;
+  localCameraStream: MediaStream | null;
+  localMicStream: MediaStream | null;
+  isDeafened: boolean;
+  screenQuality: ScreenQualityPreset;
+  setScreenQuality: (preset: ScreenQualityPreset) => void;
+  remoteStreamsByPeer: Record<string, MediaStream[]>;
+  startScreenShare: (preset?: ScreenQualityPreset) => Promise<boolean>;
+  stopScreenShare: () => void;
+  detectOpenGame: () => Promise<void>;
+  toggleCamera: () => Promise<void>;
+  toggleMic: () => Promise<void>;
+  toggleDeafen: () => void;
+  updateProfile: (nick: string, avatar: string | null) => void;
+  onToggleAppearOffline: (next: boolean) => void;
+  onUpdateGame: (game: string | null) => void;
+  sendChatMessage: (text: string) => void;
+  addFriendByCode: (code: string) => void;
+  removeFriend: (code: string) => void;
+  inviteFriendToRoom: (friendCode: string, roomId: string) => void;
+  onRequestFriendScreen: (friendCode: string) => void;
+  respondToJoinRequest: (requestId: string, accept: boolean) => void;
+  setRoomLimit: (limit: number | null) => void;
+  transferHost: (targetParticipantId: string) => void;
+  muteParticipant: (targetParticipantId: string) => void;
+  kickParticipant: (targetParticipantId: string) => void;
+  clearFriendFeedback: () => void;
+  onSaveProfile: (nick: string, avatar: string | null) => void;
+  onSwitchRoom: (newRoomId: string, source?: JoinSource) => void;
+  onLeaveRoom: () => void;
+}
+
+export function RoomView({
+  roomId,
+  userCode,
+  nick,
+  avatar,
+  appearOffline,
+  isAppOwner,
+  currentGame,
+  serverAppUrl,
+  connectionStatus,
+  selfId,
+  hostId,
+  maxParticipants,
+  participants,
+  messages,
+  incomingJoinRequests,
+  screenBlockedByIframe,
+  friends,
+  friendFeedback,
+  localScreenStream,
+  localCameraStream,
+  localMicStream,
+  isDeafened,
+  screenQuality,
+  setScreenQuality,
+  remoteStreamsByPeer,
+  startScreenShare,
+  stopScreenShare,
+  detectOpenGame,
+  toggleCamera,
+  toggleMic,
+  toggleDeafen,
+  updateProfile,
+  onToggleAppearOffline,
+  onUpdateGame,
+  sendChatMessage,
+  addFriendByCode,
+  removeFriend,
+  inviteFriendToRoom,
+  onRequestFriendScreen,
+  respondToJoinRequest,
+  setRoomLimit,
+  transferHost,
+  muteParticipant,
+  kickParticipant,
+  clearFriendFeedback,
+  onSaveProfile,
+  onSwitchRoom,
+  onLeaveRoom,
+}: RoomViewProps) {
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : true
+  );
+  const [activeTab, setActiveTab] = useState<'participants' | 'chat'>('participants');
+  const [chatText, setChatText] = useState('');
+  const [gameDraft, setGameDraft] = useState(currentGame ?? '');
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [copiedRoomCode, setCopiedRoomCode] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [mutedPeerMics, setMutedPeerMics] = useState<Record<string, boolean>>({});
+  const [peerVolumes, setPeerVolumes] = useState<Record<string, number>>({});
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [customInviteBase, setCustomInviteBase] = useState<string>(() =>
+    getCustomInviteBaseUrl()
+  );
+  const [editingInviteBase, setEditingInviteBase] = useState(false);
+  const [inviteBaseDraft, setInviteBaseDraft] = useState(() =>
+    getCustomInviteBaseUrl()
+  );
+  const [inviteBaseError, setInviteBaseError] = useState<string | null>(null);
+
+  const lastMessageCountRef = useRef(messages.length);
+  const chatBottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setGameDraft(currentGame ?? '');
+  }, [currentGame]);
+
+  const isSelfHost = Boolean(selfId && hostId && selfId === hostId);
+
+  const inviteUrl = useMemo(
+    () => buildInviteUrl(roomId, serverAppUrl, customInviteBase),
+    [roomId, serverAppUrl, customInviteBase]
+  );
+
+  const openTabUrl = useMemo(() => buildCurrentOriginRoomUrl(roomId), [roomId]);
+
+  const isAiStudioUrl =
+    inviteUrl.includes('ais-dev-') ||
+    inviteUrl.includes('ais-pre-') ||
+    inviteUrl.includes('aistudio.google.com');
+
+  useEffect(() => {
+    if (messages.length > lastMessageCountRef.current) {
+      const diff = messages.length - lastMessageCountRef.current;
+      if (!sidebarOpen || activeTab !== 'chat') {
+        setUnreadCount((c) => c + diff);
+      }
+    }
+    lastMessageCountRef.current = messages.length;
+  }, [messages.length, sidebarOpen, activeTab]);
+
+  useEffect(() => {
+    if (sidebarOpen && activeTab === 'chat') {
+      setUnreadCount(0);
+      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages.length, sidebarOpen, activeTab]);
+
+  const activeScreenStreams = useMemo<ActiveScreenStream[]>(() => {
+    const list: ActiveScreenStream[] = [];
+    const selfParticipant = participants.find((p) => p.id === selfId);
+
+    for (const participant of participants) {
+      if (participant.id === selfId) continue;
+      const streams = remoteStreamsByPeer[participant.id] ?? [];
+      const screenStream = streams.find((s) => {
+        if (participant.screenStreamId && s.id === participant.screenStreamId) {
+          return s.getVideoTracks().some((t) => t.readyState === 'live');
+        }
+        if (participant.cameraStreamId && s.id === participant.cameraStreamId) {
+          return false;
+        }
+        return s.getVideoTracks().some((t) => t.readyState === 'live');
+      });
+      if (screenStream && participant.isSharingScreen) {
+        list.push({
+          owner: participant,
+          stream: screenStream,
+          isLocal: false,
+        });
+      }
+    }
+
+    if (localScreenStream && selfParticipant) {
+      list.push({
+        owner: selfParticipant,
+        stream: localScreenStream,
+        isLocal: true,
+      });
+    }
+
+    return list;
+  }, [participants, selfId, remoteStreamsByPeer, localScreenStream]);
+
+  const activeCameraStreams = useMemo<ActiveCameraStream[]>(() => {
+    const list: ActiveCameraStream[] = [];
+    const selfParticipant = participants.find((p) => p.id === selfId);
+
+    for (const participant of participants) {
+      if (participant.id === selfId) continue;
+      if (!participant.isCameraOn) continue;
+      const streams = remoteStreamsByPeer[participant.id] ?? [];
+      const camStream = streams.find((s) => {
+        if (participant.cameraStreamId && s.id === participant.cameraStreamId) {
+          return s.getVideoTracks().some((t) => t.readyState === 'live');
+        }
+        if (participant.screenStreamId && s.id === participant.screenStreamId) {
+          return false;
+        }
+        return !participant.isSharingScreen && s.getVideoTracks().some((t) => t.readyState === 'live');
+      });
+      if (camStream) {
+        list.push({
+          owner: participant,
+          stream: camStream,
+          isLocal: false,
+        });
+      }
+    }
+
+    if (localCameraStream && selfParticipant) {
+      list.push({
+        owner: selfParticipant,
+        stream: localCameraStream,
+        isLocal: true,
+      });
+    }
+
+    return list;
+  }, [participants, selfId, remoteStreamsByPeer, localCameraStream]);
+
+  const remoteMicEntries = useMemo(() => {
+    const entries: Array<{ peerId: string; stream: MediaStream }> = [];
+    for (const participant of participants) {
+      if (participant.id === selfId) continue;
+      const streams = remoteStreamsByPeer[participant.id] ?? [];
+      const micStream = streams.find(
+        (s) =>
+          (participant.micStreamId && s.id === participant.micStreamId) ||
+          (s.getVideoTracks().length === 0 && s.getAudioTracks().length > 0)
+      );
+      if (micStream && participant.isMicOn) {
+        entries.push({ peerId: participant.id, stream: micStream });
+      }
+    }
+    return entries;
+  }, [participants, selfId, remoteStreamsByPeer]);
+
+  const handleCopyInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 2200);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleCopyRoomCode = async () => {
+    try {
+      await navigator.clipboard.writeText(roomId);
+      setCopiedRoomCode(true);
+      setTimeout(() => setCopiedRoomCode(false), 2000);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleProfileSave = (nextNick: string, nextAvatar: string | null) => {
+    onSaveProfile(nextNick, nextAvatar);
+    updateProfile(nextNick, nextAvatar);
+  };
+
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatText.trim()) return;
+    sendChatMessage(chatText);
+    setChatText('');
+  };
+
+  const togglePeerMicMute = (peerId: string) => {
+    setMutedPeerMics((prev) => ({
+      ...prev,
+      [peerId]: !prev[peerId],
+    }));
+  };
+
+  const setPeerVolume = (peerId: string, nextVol: number) => {
+    const clamped = Math.max(0, Math.min(1, nextVol));
+    setPeerVolumes((prev) => ({
+      ...prev,
+      [peerId]: clamped,
+    }));
+    if (clamped > 0 && mutedPeerMics[peerId]) {
+      setMutedPeerMics((prev) => ({
+        ...prev,
+        [peerId]: false,
+      }));
+    }
+  };
+
+  const friendCodeSet = useMemo(
+    () => new Set(friends.map((f) => f.userCode)),
+    [friends]
+  );
+
+  const playingEntries = useMemo(() => {
+    const map = new Map<
+      string,
+      { userCode: string; nick: string; game: string; isSharing: boolean }
+    >();
+    for (const p of participants) {
+      if (p.id !== selfId && p.currentGame) {
+        map.set(p.userCode, {
+          userCode: p.userCode,
+          nick: p.nick,
+          game: p.currentGame,
+          isSharing: p.isSharingScreen,
+        });
+      }
+    }
+    for (const f of friends) {
+      if (f.online && f.currentGame && !map.has(f.userCode)) {
+        map.set(f.userCode, {
+          userCode: f.userCode,
+          nick: f.nick,
+          game: f.currentGame,
+          isSharing: Boolean(f.isSharingScreen),
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [participants, selfId, friends]);
+
+  const isSharing = Boolean(localScreenStream);
+  const isCameraOn = Boolean(localCameraStream);
+  const isMicOn = Boolean(localMicStream);
+
+  return (
+    <div className="h-[100dvh] bg-[#070709] text-zinc-100 flex flex-col overflow-hidden">
+      {remoteMicEntries.map((entry) => (
+        <RemoteAudioPlayer
+          key={`${entry.peerId}-${entry.stream.id}`}
+          stream={entry.stream}
+          muted={isDeafened || Boolean(mutedPeerMics[entry.peerId])}
+          volume={peerVolumes[entry.peerId] ?? 1}
+        />
+      ))}
+
+      {/* Room Top Bar: Top-Left has logo + Add Friend by Code + Room Info */}
+      <header className="min-h-14 py-1.5 shrink-0 border-b border-zinc-800/80 bg-[#0A0B0F] px-3 sm:px-4 flex flex-wrap items-center justify-between gap-3 z-30">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <img
+              src="/assets/aistudio/gang_2_9d84c34e.jpg"
+              alt="gang rec"
+              referrerPolicy="no-referrer"
+              className="h-8 w-8 rounded-lg object-cover bg-black border border-zinc-800"
+            />
+            <span className="font-display font-bold text-white tracking-tight hidden lg:inline">
+              gang rec
+            </span>
+          </div>
+
+          <TopLeftFriendBar
+            userCode={userCode}
+            friends={friends}
+            friendFeedback={friendFeedback}
+            activeRoomId={roomId}
+            onAddFriend={addFriendByCode}
+            onRemoveFriend={removeFriend}
+            onInviteFriend={inviteFriendToRoom}
+            onJoinFriendRoom={(targetRoomId) => onSwitchRoom(targetRoomId, 'friends')}
+            onRequestFriendScreen={onRequestFriendScreen}
+            onClearFeedback={clearFriendFeedback}
+          />
+
+          <span className="text-zinc-700 hidden md:inline" aria-hidden="true">
+            /
+          </span>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={handleCopyRoomCode}
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-mono font-semibold text-white hover:text-zinc-300 transition-colors"
+              title="Copiar código da sala"
+            >
+              <span>{roomId}</span>
+              {copiedRoomCode ? (
+                <Check className="w-3 h-3 text-emerald-400" />
+              ) : (
+                <Copy className="w-3 h-3 text-zinc-500" />
+              )}
+            </button>
+            <span className="text-zinc-700" aria-hidden="true">
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  connectionStatus === 'connected'
+                    ? 'bg-emerald-500'
+                    : 'bg-amber-500'
+                }`}
+              />
+              <span className="text-zinc-400 hidden sm:inline">
+                {connectionStatus === 'connected'
+                  ? 'Conectado'
+                  : connectionStatus === 'reconnecting'
+                    ? 'Reconectando...'
+                    : 'Conectando...'}
+              </span>
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleCopyInvite}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+          >
+            {copiedInvite ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Link copiado</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Copiar link</span>
+                <span className="sm:hidden">Link</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setProfileModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
+            title="Editar nick e foto"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Perfil</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onLeaveRoom}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 text-xs font-medium hover:text-red-400 hover:border-red-900/50 transition-colors whitespace-nowrap"
+            title="Sair da call"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Sair</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+        <div className="flex-1 flex flex-col min-w-0 p-3 sm:p-4 gap-3">
+          <MediaStage
+            streams={activeScreenStreams}
+            cameraStreams={activeCameraStreams}
+            qualityPreset={screenQuality}
+            onStartShare={() => void startScreenShare()}
+            onToggleCamera={() => void toggleCamera()}
+            inviteUrl={inviteUrl}
+            openTabUrl={openTabUrl}
+            roomId={roomId}
+            participantCount={participants.length}
+            screenBlockedByIframe={screenBlockedByIframe}
+            isDeafened={isDeafened}
+          />
+
+          {/* Compact Corner Game Presence & Ask Friend to Share Screen Bar */}
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B0C10] border border-zinc-800/80 text-xs">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onUpdateGame(gameDraft.trim() || null);
+              }}
+              className="flex items-center gap-1.5 min-w-0"
+            >
+              <Gamepad2 className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+              <input
+                type="text"
+                value={gameDraft}
+                onChange={(e) => setGameDraft(e.target.value)}
+                onBlur={() => {
+                  const cleaned = gameDraft.trim() || null;
+                  if (cleaned !== currentGame) {
+                    onUpdateGame(cleaned);
+                  }
+                }}
+                maxLength={40}
+                placeholder="Qual jogo você está jogando?"
+                aria-label="Nome do jogo que você está jogando"
+                className="w-40 sm:w-48 px-2 py-1 rounded-lg bg-[#070709] border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+              />
+              {currentGame && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGameDraft('');
+                    onUpdateGame(null);
+                  }}
+                  className="p-1 rounded-md text-zinc-500 hover:text-white"
+                  title="Limpar jogo"
+                  aria-label="Limpar jogo"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void detectOpenGame()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200 hover:bg-zinc-800 transition-colors whitespace-nowrap"
+                title="Detectar automaticamente pela janela aberta do jogo"
+              >
+                <ScanSearch className="w-3 h-3 text-violet-400" />
+                <span>Detectar jogo</span>
+              </button>
+            </form>
+
+            {playingEntries.length > 0 && (
+              <div className="flex items-center gap-2 overflow-x-auto max-w-full">
+                {playingEntries.map((entry) => (
+                  <div
+                    key={entry.userCode}
+                    className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#070709] border border-zinc-800 shrink-0"
+                  >
+                    <span className="text-zinc-300 font-medium truncate max-w-[90px]">
+                      {entry.nick}
+                    </span>
+                    <span className="text-violet-300 truncate max-w-[120px]">
+                      {entry.game}
+                    </span>
+                    {!entry.isSharing && (
+                      <button
+                        type="button"
+                        onClick={() => onRequestFriendScreen(entry.userCode)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 transition-colors"
+                        title={`Pedir para ${entry.nick} compartilhar a tela`}
+                      >
+                        <MonitorUp className="w-3 h-3" />
+                        <span>Pedir tela</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {screenQuality === '1080p60' && (
+            <div
+              role="alert"
+              className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-amber-950/70 border border-amber-500/40 text-xs text-amber-100"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  <strong>Aviso:</strong> 1080p · 60fps pode acabar travando a transmissão. Recomendamos usar <strong>720p · 30fps</strong>.
+                </span>
+              </div>
+              {!isSharing && (
+                <button
+                  type="button"
+                  onClick={() => setScreenQuality('720p30')}
+                  className="px-2.5 py-1 rounded-lg bg-amber-400 text-black text-[11px] font-semibold hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0"
+                >
+                  Usar 720p · 30fps
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Bottom Control Bar */}
+          <div className="shrink-0 rounded-2xl bg-[#0D0E13] border border-zinc-800/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Avatar src={avatar} nick={nick} size="sm" />
+              <div className="min-w-0 hidden sm:block">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-white max-w-[160px]">
+                  {isSelfHost && (
+                    <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-label="Anfitrião" />
+                  )}
+                  <OwnerName nick={nick} isAppOwner={isAppOwner} />
+                </div>
+                <div className="flex items-center gap-1 text-[11px] font-mono text-zinc-500">
+                  <Lock className="w-2.5 h-2.5" />
+                  <span>{userCode}</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onToggleAppearOffline(!appearOffline)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  appearOffline
+                    ? 'bg-zinc-900 border-zinc-700 text-amber-300 hover:bg-zinc-800'
+                    : 'bg-zinc-950 border-zinc-800 text-zinc-300 hover:bg-zinc-900'
+                }`}
+                title={
+                  appearOffline
+                    ? 'Você está escondendo que está online (clique para ficar visível)'
+                    : 'Clique para esconder que você está online'
+                }
+              >
+                {appearOffline ? (
+                  <>
+                    <EyeOff className="w-3.5 h-3.5" />
+                    <span className="hidden md:inline">Invisível</span>
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="hidden md:inline">Visível</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap justify-center">
+              <select
+                value={screenQuality}
+                onChange={(e) => setScreenQuality(e.target.value as ScreenQualityPreset)}
+                disabled={isSharing}
+                aria-label="Qualidade da transmissão"
+                className="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-600 disabled:opacity-50 cursor-pointer"
+              >
+                <option value="1080p60">1080p · 60fps</option>
+                <option value="1080p30">1080p · 30fps</option>
+                <option value="720p30">720p · 30fps</option>
+              </select>
+
+              {isSharing ? (
+                <button
+                  type="button"
+                  onClick={stopScreenShare}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-500 transition-colors whitespace-nowrap"
+                >
+                  <MonitorOff className="w-4 h-4" />
+                  <span>Parar tela</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void startScreenShare()}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white text-black text-xs sm:text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+                >
+                  <MonitorUp className="w-4 h-4" />
+                  <span>Compartilhar tela</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void toggleCamera()}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap ${
+                  isCameraOn
+                    ? 'bg-emerald-600/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/30'
+                    : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
+                }`}
+              >
+                {isCameraOn ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
+                <span className="hidden sm:inline">{isCameraOn ? 'Câmera ativa' : 'Câmera'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void toggleMic()}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap ${
+                  isMicOn
+                    ? 'bg-emerald-600/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/30'
+                    : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
+                }`}
+              >
+                {isMicOn ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+                <span className="hidden sm:inline">{isMicOn ? 'Mic ligado' : 'Microfone'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleDeafen}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap ${
+                  isDeafened
+                    ? 'bg-red-600/20 border-red-500/40 text-red-300 hover:bg-red-600/30'
+                    : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
+                }`}
+                title={isDeafened ? 'Desmutar seu fone' : 'Mutar seu próprio fone'}
+                aria-label={isDeafened ? 'Desmutar fone' : 'Mutar fone'}
+              >
+                {isDeafened ? (
+                  <HeadphoneOff className="w-4 h-4" />
+                ) : (
+                  <Headphones className="w-4 h-4" />
+                )}
+                <span className="hidden sm:inline">{isDeafened ? 'Fone mutado' : 'Fone'}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSidebarOpen((open) => !open)}
+                className="relative inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
+                title={sidebarOpen ? 'Recolher painel' : 'Abrir call, amigos e minichat'}
+              >
+                {sidebarOpen ? (
+                  <PanelRightClose className="w-4 h-4" />
+                ) : (
+                  <PanelRightOpen className="w-4 h-4" />
+                )}
+                <span className="hidden md:inline font-mono">
+                  {participants.length}
+                  {maxParticipants !== null ? `/${maxParticipants}` : ''} na call
+                </span>
+                {!sidebarOpen && (unreadCount > 0 || incomingJoinRequests.length > 0) && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-white text-black text-[10px] font-mono font-bold">
+                    {unreadCount + incomingJoinRequests.length}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Sidebar: Call | Minichat (Amigos fica na barra superior) */}
+        {sidebarOpen && (
+          <aside className="w-full sm:w-88 shrink-0 border-l border-zinc-800/80 bg-[#0B0C10] flex flex-col absolute sm:static inset-0 z-20">
+            <div className="p-3 border-b border-zinc-800/80 flex items-center justify-between gap-2">
+              <div className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-950 border border-zinc-800/80">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('participants')}
+                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                    activeTab === 'participants'
+                      ? 'bg-zinc-800 text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Call ({participants.length}
+                    {maxParticipants !== null ? `/${maxParticipants}` : ''})
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('chat')}
+                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                    activeTab === 'chat'
+                      ? 'bg-zinc-800 text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                  <span>Minichat</span>
+                  {unreadCount > 0 && activeTab !== 'chat' && (
+                    <span className="font-mono text-[10px] text-white">({unreadCount})</span>
+                  )}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                className="sm:hidden p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800"
+                aria-label="Fechar painel"
+              >
+                <PanelRightClose className="w-4 h-4" />
+              </button>
+            </div>
+
+            {activeTab === 'participants' && (
+              <div className="flex-1 flex flex-col min-h-0">
+                {/* Host Settings Bar: Participant limit */}
+                <div className="px-3.5 py-2.5 border-b border-zinc-800/60 bg-[#090A0D] flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1.5 text-zinc-400">
+                    <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>
+                      {isSelfHost ? 'Você é o anfitrião' : 'Limite da sala'}
+                    </span>
+                  </div>
+
+                  {isSelfHost ? (
+                    <select
+                      value={maxParticipants ?? 0}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setRoomLimit(v === 0 ? null : v);
+                      }}
+                      aria-label="Limite máximo de pessoas na sala"
+                      className="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-200 focus:outline-none focus:border-zinc-600 cursor-pointer"
+                    >
+                      <option value={0}>Sem limite</option>
+                      <option value={2}>Máx 2 pessoas</option>
+                      <option value={3}>Máx 3 pessoas</option>
+                      <option value={4}>Máx 4 pessoas</option>
+                      <option value={5}>Máx 5 pessoas</option>
+                      <option value={8}>Máx 8 pessoas</option>
+                      <option value={10}>Máx 10 pessoas</option>
+                      <option value={15}>Máx 15 pessoas</option>
+                      <option value={20}>Máx 20 pessoas</option>
+                    </select>
+                  ) : (
+                    <span className="font-mono text-[11px] text-zinc-300">
+                      {maxParticipants === null ? 'Sem limite' : `Máx ${maxParticipants}`}
+                    </span>
+                  )}
+                </div>
+
+                {/* Inline Join Requests for Host */}
+                {isSelfHost && incomingJoinRequests.length > 0 && (
+                  <div className="p-3 border-b border-amber-500/30 bg-amber-950/20 space-y-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Pedidos para entrar ({incomingJoinRequests.length})</span>
+                    </div>
+                    {incomingJoinRequests.map((req) => (
+                      <div
+                        key={req.requestId}
+                        className="flex items-center justify-between gap-2 p-2 rounded-xl bg-[#0D0E13] border border-zinc-800"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Avatar src={req.avatar} nick={req.nick} size="xs" />
+                          <div className="min-w-0">
+                            <OwnerName
+                              nick={req.nick}
+                              isAppOwner={req.isAppOwner}
+                              className="text-xs font-medium text-white block"
+                            />
+                            <div className="text-[10px] font-mono text-zinc-500">
+                              {req.userCode}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => respondToJoinRequest(req.requestId, true)}
+                            className="px-2 py-1 rounded-md bg-white text-black text-[11px] font-semibold hover:bg-zinc-200"
+                          >
+                            Aceitar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => respondToJoinRequest(req.requestId, false)}
+                            className="px-2 py-1 rounded-md bg-zinc-800 text-zinc-300 text-[11px] hover:bg-zinc-700"
+                          >
+                            Recusar
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
+                  {participants.map((p) => {
+                    const isSelf = p.id === selfId;
+                    const isParticipantHost = p.isHost || p.id === hostId;
+                    const peerMuted = Boolean(mutedPeerMics[p.id]);
+                    const peerVol = peerVolumes[p.id] ?? 1;
+                    const effectivePercent = peerMuted ? 0 : Math.round(peerVol * 100);
+                    const isAlreadyFriend = friendCodeSet.has(p.userCode);
+
+                    return (
+                      <div
+                        key={p.id}
+                        className="p-2.5 rounded-xl hover:bg-zinc-900/70 transition-colors space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Avatar src={p.avatar} nick={p.nick} size="md" />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                {isParticipantHost && (
+                                  <span title="Anfitrião da sala" className="shrink-0">
+                                    <Crown className="w-3.5 h-3.5 text-amber-400" />
+                                  </span>
+                                )}
+                                <OwnerName
+                                  nick={p.nick}
+                                  isAppOwner={p.isAppOwner}
+                                  className="text-sm font-medium text-white"
+                                />
+                                {isSelf && (
+                                  <span className="text-[11px] text-zinc-500 shrink-0">(você)</span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 flex-wrap">
+                                <span className="font-mono text-zinc-400">{p.userCode}</span>
+                                <span aria-hidden="true">·</span>
+                                {p.isSharingScreen ? (
+                                  <span className="text-zinc-200">Tela</span>
+                                ) : p.isCameraOn ? (
+                                  <span className="text-emerald-400">Câmera</span>
+                                ) : p.isMicOn ? (
+                                  <span className="text-emerald-400">Mic</span>
+                                ) : (
+                                  <span>Na call</span>
+                                )}
+                                {p.currentGame && (
+                                  <span className="inline-flex items-center gap-1 text-violet-300 truncate max-w-[130px]">
+                                    · <Gamepad2 className="w-3 h-3 shrink-0" /> {p.currentGame}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {!isSelf && !isAlreadyFriend && p.userCode && (
+                              <button
+                                type="button"
+                                onClick={() => addFriendByCode(p.userCode)}
+                                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                                title={`Enviar convite de amizade para ${p.nick}`}
+                                aria-label="Adicionar amigo"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+
+                            {!isSelf && !p.isSharingScreen && p.userCode && (
+                              <button
+                                type="button"
+                                onClick={() => onRequestFriendScreen(p.userCode)}
+                                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                                title={`Pedir para ${p.nick} compartilhar a tela`}
+                                aria-label={`Pedir tela de ${p.nick}`}
+                              >
+                                <MonitorUp className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+
+                            {/* Host power: Pass host crown */}
+                            {isSelfHost && !isSelf && (
+                              <button
+                                type="button"
+                                onClick={() => transferHost(p.id)}
+                                className="p-1.5 rounded-lg text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition-colors"
+                                title={`Passar anfitrião para ${p.nick}`}
+                                aria-label={`Passar anfitrião para ${p.nick}`}
+                              >
+                                <Crown className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+
+                            {/* Host power: Force mute participant's mic */}
+                            {isSelfHost && !isSelf && p.isMicOn && (
+                              <button
+                                type="button"
+                                onClick={() => muteParticipant(p.id)}
+                                className="p-1.5 rounded-lg text-red-400 hover:text-red-300 hover:bg-red-950/60 transition-colors"
+                                title={`Mutar microfone de ${p.nick} para todos`}
+                                aria-label={`Mutar microfone de ${p.nick}`}
+                              >
+                                <MicOff className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+
+                            {/* Host power: Kick participant from room */}
+                            {isSelfHost && !isSelf && (
+                              <button
+                                type="button"
+                                onClick={() => kickParticipant(p.id)}
+                                className="p-1.5 rounded-lg text-red-400 hover:text-white hover:bg-red-600/80 transition-colors"
+                                title={`Expulsar ${p.nick} da sala`}
+                                aria-label={`Expulsar ${p.nick} da sala`}
+                              >
+                                <UserX className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+
+                            {p.isSharingScreen && (
+                              <span className="p-1 text-zinc-200" title="Transmitindo tela">
+                                <MonitorUp className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+
+                            {p.isCameraOn && (
+                              <span className="p-1 text-emerald-400" title="Câmera ligada">
+                                <Video className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+
+                            {p.isDeafened && (
+                              <span className="p-1 text-red-400" title="Fone mutado">
+                                <HeadphoneOff className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Local per-user audio volume (only affects your own device, available to everyone) */}
+                        {!isSelf && (
+                          <div
+                            className="flex items-center gap-2 pl-1 pt-1 border-t border-zinc-800/50"
+                            title="Ajustar volume deste usuário apenas para você"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => togglePeerMicMute(p.id)}
+                              className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
+                              title={peerMuted || peerVol === 0 ? 'Desmutar só para você' : 'Silenciar só para você'}
+                              aria-label={peerMuted || peerVol === 0 ? `Desmutar ${p.nick} para você` : `Silenciar ${p.nick} para você`}
+                            >
+                              {peerMuted || peerVol === 0 ? (
+                                <VolumeX className="w-3.5 h-3.5 text-red-400" />
+                              ) : (
+                                <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                              )}
+                            </button>
+
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={5}
+                              value={effectivePercent}
+                              onChange={(e) => setPeerVolume(p.id, Number(e.target.value) / 100)}
+                              aria-label={`Volume de ${p.nick} só para você`}
+                              className="flex-1 min-w-0 accent-white h-1 cursor-pointer"
+                            />
+
+                            <span className="text-[10px] font-mono text-zinc-400 w-9 text-right shrink-0">
+                              {effectivePercent}%
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="p-3.5 border-t border-zinc-800/80 space-y-2.5 bg-[#090A0D]">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-zinc-400">Convite da sala</span>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInviteBaseDraft(customInviteBase);
+                          setInviteBaseError(null);
+                          setEditingInviteBase((v) => !v);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-300 hover:text-white transition-colors"
+                        title="Alterar domínio/link base usado nos convites das calls"
+                      >
+                        <Link2 className="w-3 h-3" />
+                        <span>{editingInviteBase ? 'Fechar' : 'Mudar link'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCopyRoomCode}
+                        className="font-mono text-zinc-200 hover:text-white"
+                      >
+                        {copiedRoomCode ? 'Código copiado' : `Código: ${roomId}`}
+                      </button>
+                    </div>
+                  </div>
+
+                  {editingInviteBase && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        try {
+                          const saved = setCustomInviteBaseUrl(inviteBaseDraft);
+                          setCustomInviteBase(saved);
+                          setInviteBaseDraft(saved);
+                          setInviteBaseError(null);
+                          setEditingInviteBase(false);
+                        } catch (err) {
+                          setInviteBaseError(
+                            err instanceof Error ? err.message : 'URL inválida.'
+                          );
+                        }
+                      }}
+                      className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2"
+                    >
+                      <label className="block text-[11px] text-zinc-400">
+                        Site base para os links de convite
+                      </label>
+                      <input
+                        type="text"
+                        value={inviteBaseDraft}
+                        onChange={(e) => {
+                          setInviteBaseError(null);
+                          setInviteBaseDraft(e.target.value);
+                        }}
+                        placeholder="Ex: https://gangrec.onrender.com"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#070709] border border-zinc-800 text-xs font-mono text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+                      />
+                      {inviteBaseError && (
+                        <p className="text-[11px] text-red-400">{inviteBaseError}</p>
+                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const reset = setCustomInviteBaseUrl('');
+                            setCustomInviteBase(reset);
+                            setInviteBaseDraft('');
+                            setInviteBaseError(null);
+                            setEditingInviteBase(false);
+                          }}
+                          className="text-[11px] text-zinc-400 hover:text-white"
+                        >
+                          Usar automático
+                        </button>
+                        <button
+                          type="submit"
+                          className="px-3 py-1 rounded-lg bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 transition-colors"
+                        >
+                          Salvar link
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={inviteUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                      aria-label="Link de convite da sala"
+                      className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-300 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyInvite}
+                      className="p-2 rounded-xl bg-zinc-800 text-white hover:bg-zinc-700 transition-colors shrink-0"
+                      title="Copiar link"
+                      aria-label="Copiar link"
+                    >
+                      {copiedInvite ? (
+                        <Check className="w-4 h-4 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+
+                  {isAiStudioUrl && (
+                    <p className="text-[11px] text-amber-300/90 leading-snug">
+                      Links do AI Studio podem dar erro 403 para quem não tem acesso ao projeto. Hospede fora do AI Studio ou clique em <strong className="text-amber-200">Mudar link</strong> para usar seu próprio domínio.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'chat' && (
+              <div className="flex-1 flex flex-col min-h-0">
+                <div className="px-3.5 py-2 border-b border-zinc-800/60 bg-[#090A0D] text-[11px] text-zinc-500">
+                  Minichat temporário · mensagens excluídas quando a call acabar
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+                  {messages.length === 0 ? (
+                    <div className="text-center py-10 text-xs text-zinc-500">
+                      Nenhuma mensagem ainda. Mande um oi na call.
+                    </div>
+                  ) : (
+                    messages.map((m) =>
+                      m.kind === 'system' ? (
+                        <div
+                          key={m.id}
+                          className="text-[11px] text-zinc-500 text-center py-1"
+                        >
+                          {m.text}
+                        </div>
+                      ) : (
+                        <div key={m.id} className="flex items-start gap-2.5">
+                          <Avatar src={m.senderAvatar} nick={m.senderNick} size="xs" className="mt-0.5" />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-baseline gap-2">
+                              <OwnerName
+                                nick={m.senderNick}
+                                isAppOwner={m.senderIsAppOwner}
+                                className="text-xs font-semibold text-zinc-200"
+                              />
+                              <span className="text-[10px] font-mono text-zinc-600 shrink-0">
+                                {new Date(m.createdAt).toLocaleTimeString('pt-BR', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </div>
+                            <p className="text-xs text-zinc-300 leading-relaxed break-words mt-0.5">
+                              {m.text}
+                            </p>
+                          </div>
+                        </div>
+                      )
+                    )
+                  )}
+                  <div ref={chatBottomRef} />
+                </div>
+
+                <form
+                  onSubmit={handleSendChat}
+                  className="p-3 border-t border-zinc-800/80 flex items-center gap-2 bg-[#090A0D]"
+                >
+                  <input
+                    type="text"
+                    value={chatText}
+                    onChange={(e) => setChatText(e.target.value)}
+                    maxLength={500}
+                    placeholder="Mensagem na call..."
+                    className="flex-1 min-w-0 px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!chatText.trim()}
+                    className="p-2 rounded-xl bg-white text-black hover:bg-zinc-200 disabled:opacity-40 transition-colors shrink-0"
+                    aria-label="Enviar mensagem"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </form>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+
+      <ProfileModal
+        isOpen={profileModalOpen}
+        userCode={userCode}
+        initialNick={nick}
+        initialAvatar={avatar}
+        appearOffline={appearOffline}
+        onClose={() => setProfileModalOpen(false)}
+        onSave={handleProfileSave}
+        onToggleAppearOffline={onToggleAppearOffline}
+      />
+    </div>
+  );
+}

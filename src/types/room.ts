@@ -1,0 +1,411 @@
+export interface Participant {
+  id: string;
+  userCode: string;
+  nick: string;
+  avatar: string | null;
+  isAppOwner: boolean;
+  isHost: boolean;
+  isSharingScreen: boolean;
+  isCameraOn: boolean;
+  isMicOn: boolean;
+  isDeafened: boolean;
+  currentGame: string | null;
+  screenStreamId: string | null;
+  cameraStreamId: string | null;
+  micStreamId: string | null;
+  screenQuality: string | null;
+  joinedAt: number;
+}
+
+export interface FriendProfile {
+  userCode: string;
+  nick: string;
+  avatar: string | null;
+  isAppOwner: boolean;
+  online: boolean;
+  currentRoomId: string | null;
+  currentGame: string | null;
+  isSharingScreen?: boolean;
+}
+
+export interface IncomingFriendRequest {
+  id: string;
+  fromUserCode: string;
+  fromNick: string;
+  fromAvatar: string | null;
+  fromIsAppOwner: boolean;
+  createdAt: number;
+}
+
+export interface IncomingRoomInvite {
+  id: string;
+  roomId: string;
+  fromUserCode: string;
+  fromNick: string;
+  fromAvatar: string | null;
+  createdAt: number;
+}
+
+export interface IncomingJoinRequest {
+  requestId: string;
+  roomId: string;
+  requesterId: string;
+  userCode: string;
+  nick: string;
+  avatar: string | null;
+  isAppOwner: boolean;
+  createdAt: number;
+}
+
+export interface IncomingScreenRequest {
+  id: string;
+  fromUserCode: string;
+  fromNick: string;
+  fromAvatar: string | null;
+  fromIsAppOwner: boolean;
+  roomId: string | null;
+  createdAt: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderNick: string;
+  senderAvatar: string | null;
+  senderIsAppOwner?: boolean;
+  text: string;
+  createdAt: number;
+  kind: 'user' | 'system';
+}
+
+export interface RoomSummary {
+  roomId: string;
+  participantCount: number;
+  activeSharers: number;
+  maxParticipants: number | null;
+}
+
+export type ScreenQualityPreset = '1080p60' | '1080p30' | '720p30';
+export type JoinSource = 'link' | 'friends';
+
+export type ClientToServerMessage =
+  | {
+      type: 'user:register';
+      payload: {
+        userCode: string;
+        nick: string;
+        avatar: string | null;
+        appearOffline: boolean;
+        isAppOwner: boolean;
+        currentGame?: string | null;
+      };
+    }
+  | {
+      type: 'presence:visibility';
+      payload: {
+        appearOffline: boolean;
+      };
+    }
+  | {
+      type: 'presence:game';
+      payload: {
+        currentGame: string | null;
+      };
+    }
+  | {
+      type: 'friend:request';
+      payload: {
+        friendCode: string;
+      };
+    }
+  | {
+      type: 'friend:respond';
+      payload: {
+        requestId: string;
+        accept: boolean;
+      };
+    }
+  | {
+      type: 'friends:sync';
+      payload: {
+        friendCodes: string[];
+      };
+    }
+  | {
+      type: 'friend:invite';
+      payload: {
+        friendCode: string;
+        roomId: string;
+      };
+    }
+  | {
+      type: 'friend:request-screen';
+      payload: {
+        friendCode: string;
+        roomId?: string | null;
+      };
+    }
+  | {
+      type: 'room:join';
+      payload: {
+        roomId: string;
+        userCode: string;
+        nick: string;
+        avatar: string | null;
+        appearOffline: boolean;
+        isAppOwner: boolean;
+        currentGame?: string | null;
+        joinSource?: JoinSource;
+      };
+    }
+  | {
+      type: 'room:cancel-join';
+      payload: {
+        roomId: string;
+      };
+    }
+  | {
+      type: 'room:respond-join';
+      payload: {
+        requestId: string;
+        accept: boolean;
+      };
+    }
+  | {
+      type: 'room:set-limit';
+      payload: {
+        maxParticipants: number | null;
+      };
+    }
+  | {
+      type: 'room:transfer-host';
+      payload: {
+        targetParticipantId: string;
+      };
+    }
+  | {
+      type: 'room:mute-participant';
+      payload: {
+        targetParticipantId: string;
+      };
+    }
+  | {
+      type: 'room:kick-participant';
+      payload: {
+        targetParticipantId: string;
+      };
+    }
+  | {
+      type: 'room:leave';
+      payload: Record<string, never>;
+    }
+  | {
+      type: 'profile:update';
+      payload: {
+        nick: string;
+        avatar: string | null;
+        isAppOwner?: boolean;
+      };
+    }
+  | {
+      type: 'media:state';
+      payload: {
+        isSharingScreen: boolean;
+        isCameraOn: boolean;
+        isMicOn: boolean;
+        isDeafened: boolean;
+        screenStreamId: string | null;
+        cameraStreamId: string | null;
+        micStreamId: string | null;
+        screenQuality: string | null;
+      };
+    }
+  | {
+      type: 'chat:send';
+      payload: {
+        text: string;
+      };
+    }
+  | {
+      type: 'rtc:signal';
+      payload: {
+        targetId: string;
+        description?: {
+          type: 'offer' | 'answer' | 'pranswer' | 'rollback';
+          sdp?: string;
+        };
+        candidate?: {
+          candidate?: string;
+          sdpMid?: string | null;
+          sdpMLineIndex?: number | null;
+          usernameFragment?: string | null;
+        };
+      };
+    };
+
+export type ServerToClientMessage =
+  | {
+      type: 'user:registered';
+      payload: {
+        userCode: string;
+      };
+    }
+  | {
+      type: 'friend:request-sent';
+      payload: {
+        friendCode: string;
+        friendNick: string;
+      };
+    }
+  | {
+      type: 'friend:request-received';
+      payload: {
+        request: IncomingFriendRequest;
+      };
+    }
+  | {
+      type: 'friend:added';
+      payload: {
+        friend: FriendProfile;
+      };
+    }
+  | {
+      type: 'friend:error';
+      payload: {
+        message: string;
+      };
+    }
+  | {
+      type: 'friends:status';
+      payload: {
+        friends: FriendProfile[];
+      };
+    }
+  | {
+      type: 'friend:invite-received';
+      payload: {
+        invite: IncomingRoomInvite;
+      };
+    }
+  | {
+      type: 'friend:invite-sent';
+      payload: {
+        friendCode: string;
+        friendNick: string;
+      };
+    }
+  | {
+      type: 'friend:screen-requested';
+      payload: {
+        request: IncomingScreenRequest;
+      };
+    }
+  | {
+      type: 'friend:screen-request-sent';
+      payload: {
+        friendCode: string;
+        friendNick: string;
+      };
+    }
+  | {
+      type: 'room:pending';
+      payload: {
+        roomId: string;
+      };
+    }
+  | {
+      type: 'room:join-declined';
+      payload: {
+        roomId: string;
+        reason: string;
+      };
+    }
+  | {
+      type: 'room:join-request';
+      payload: {
+        request: IncomingJoinRequest;
+      };
+    }
+  | {
+      type: 'room:join-request-resolved';
+      payload: {
+        requestId: string;
+      };
+    }
+  | {
+      type: 'room:state';
+      payload: {
+        roomId: string;
+        selfId: string;
+        hostId: string;
+        maxParticipants: number | null;
+        participants: Participant[];
+        messages: ChatMessage[];
+      };
+    }
+  | {
+      type: 'room:settings';
+      payload: {
+        hostId: string;
+        maxParticipants: number | null;
+      };
+    }
+  | {
+      type: 'media:force-mute';
+      payload: {
+        byNick: string;
+      };
+    }
+  | {
+      type: 'room:kicked';
+      payload: {
+        roomId: string;
+        byNick: string;
+      };
+    }
+  | {
+      type: 'user:joined';
+      payload: {
+        participant: Participant;
+      };
+    }
+  | {
+      type: 'user:updated';
+      payload: {
+        participant: Participant;
+      };
+    }
+  | {
+      type: 'user:left';
+      payload: {
+        participantId: string;
+      };
+    }
+  | {
+      type: 'chat:message';
+      payload: {
+        message: ChatMessage;
+      };
+    }
+  | {
+      type: 'rtc:signal';
+      payload: {
+        fromId: string;
+        description?: {
+          type: 'offer' | 'answer' | 'pranswer' | 'rollback';
+          sdp?: string;
+        };
+        candidate?: {
+          candidate?: string;
+          sdpMid?: string | null;
+          sdpMLineIndex?: number | null;
+          usernameFragment?: string | null;
+        };
+      };
+    }
+  | {
+      type: 'error';
+      payload: {
+        message: string;
+      };
+    };

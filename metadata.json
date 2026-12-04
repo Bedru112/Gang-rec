@@ -1,0 +1,6 @@
+{
+  "name": "gang rec",
+  "description": "Compartilhe a tela do seu PC online com amigos em salas privadas por link de convite, com foto de perfil, nick, câmera e áudio.",
+  "requestFramePermissions": ["microphone", "camera", "display-capture"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

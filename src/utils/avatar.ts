@@ -1,0 +1,216 @@
+const PERMANENT_CODE_STORAGE_KEY = 'gangrec_permanent_code_v1';
+
+export function getOrCreatePermanentUserCode(): string {
+  try {
+    const existing = localStorage.getItem(PERMANENT_CODE_STORAGE_KEY);
+    if (existing && /^GR-[A-Z0-9]{6}$/.test(existing)) {
+      return existing;
+    }
+  } catch {
+    // Ignore storage error
+  }
+
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i++) {
+    suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  const code = `GR-${suffix}`;
+
+  try {
+    localStorage.setItem(PERMANENT_CODE_STORAGE_KEY, code);
+  } catch {
+    // Ignore storage error
+  }
+  return code;
+}
+
+export function normalizeUserCode(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/^#/, '')
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 16);
+}
+
+export function resizeImageToDataUrl(file: File, maxSize = 112): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não foi possível ler a imagem.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Arquivo de imagem inválido.'));
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = maxSize;
+        canvas.height = maxSize;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Erro ao processar imagem.'));
+          return;
+        }
+
+        const minDim = Math.min(img.width, img.height);
+        const sx = (img.width - minDim) / 2;
+        const sy = (img.height - minDim) / 2;
+
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(0, 0, maxSize, maxSize);
+        ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, maxSize, maxSize);
+
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.76);
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function generateRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 4; i++) {
+    suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return `GANG-${suffix}`;
+}
+
+export function extractRoomCode(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return '';
+
+  try {
+    const maybeUrl = trimmed.startsWith('http')
+      ? new URL(trimmed)
+      : trimmed.includes('?sala=') || trimmed.includes('/sala/')
+        ? new URL(trimmed, window.location.origin)
+        : null;
+
+    if (maybeUrl) {
+      const param = maybeUrl.searchParams.get('sala') || maybeUrl.searchParams.get('room');
+      if (param) {
+        return param.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+      }
+      const pathMatch = maybeUrl.pathname.match(/\/(?:sala|room)\/([A-Za-z0-9_-]+)/i);
+      if (pathMatch?.[1]) {
+        return pathMatch[1].trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+      }
+    }
+  } catch {
+    // Fallback to raw code parsing
+  }
+
+  return trimmed.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+}
+
+const CUSTOM_INVITE_BASE_STORAGE_KEY = 'gangrec_custom_invite_base_v1';
+
+export function normalizeInviteBaseUrl(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.origin}${cleanPath === '/' ? '' : cleanPath}`;
+  } catch {
+    return null;
+  }
+}
+
+export function getCustomInviteBaseUrl(): string {
+  try {
+    const raw = localStorage.getItem(CUSTOM_INVITE_BASE_STORAGE_KEY);
+    if (!raw) return '';
+    return normalizeInviteBaseUrl(raw) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setCustomInviteBaseUrl(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    try {
+      localStorage.removeItem(CUSTOM_INVITE_BASE_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    return '';
+  }
+  const normalized = normalizeInviteBaseUrl(trimmed);
+  if (!normalized) {
+    throw new Error('Link inválido. Use algo como https://seusite.com');
+  }
+  try {
+    localStorage.setItem(CUSTOM_INVITE_BASE_STORAGE_KEY, normalized);
+  } catch {
+    // ignore
+  }
+  return normalized;
+}
+
+export function getPublicAppBaseUrl(
+  serverAppUrl?: string,
+  customBaseUrl?: string
+): string {
+  const custom =
+    customBaseUrl !== undefined
+      ? normalizeInviteBaseUrl(customBaseUrl)
+      : normalizeInviteBaseUrl(getCustomInviteBaseUrl());
+  if (custom) {
+    return custom;
+  }
+
+  const origin = window.location.origin;
+  if (
+    serverAppUrl &&
+    serverAppUrl.startsWith('http') &&
+    !serverAppUrl.includes('aistudio.google.com')
+  ) {
+    const normalizedServer = serverAppUrl.replace('://ais-dev-', '://ais-pre-').replace(/\/+$/, '');
+    if (origin.includes('ais-dev-') || origin.includes('aistudio.google.com')) {
+      return normalizedServer;
+    }
+    return normalizedServer;
+  }
+
+  if (origin.includes('://ais-dev-')) {
+    return origin.replace('://ais-dev-', '://ais-pre-');
+  }
+
+  return origin;
+}
+
+export function buildInviteUrl(
+  roomId: string,
+  serverAppUrl?: string,
+  customBaseUrl?: string
+): string {
+  const base = getPublicAppBaseUrl(serverAppUrl, customBaseUrl);
+  const url = new URL(base);
+  if (url.pathname === '/' || !url.pathname) {
+    url.pathname = '/';
+  }
+  url.search = '';
+  url.searchParams.set('sala', roomId);
+  return url.toString();
+}
+
+export function buildCurrentOriginRoomUrl(roomId: string): string {
+  const url = new URL(window.location.origin);
+  url.pathname = '/';
+  url.search = '';
+  url.searchParams.set('sala', roomId);
+  return url.toString();
+}
+
+export function getInitials(nick: string): string {
+  const parts = nick.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'GR';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}

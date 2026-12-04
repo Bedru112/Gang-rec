@@ -1,0 +1,648 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Camera,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Link2,
+  Loader2,
+  Lock,
+  MonitorUp,
+  Plus,
+  ShieldAlert,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import type { JoinStatus } from '../hooks/useGangRoom';
+import type { FriendProfile, JoinSource, RoomSummary } from '../types/room';
+import {
+  extractRoomCode,
+  generateRoomCode,
+  resizeImageToDataUrl,
+} from '../utils/avatar';
+import { Avatar } from './Avatar';
+import { OwnerName } from './OwnerName';
+import { TopLeftFriendBar } from './TopLeftFriendBar';
+
+interface LobbyViewProps {
+  userCode: string;
+  nick: string;
+  avatar: string | null;
+  appearOffline: boolean;
+  isAppOwner: boolean;
+  invitedRoomCode: string | null;
+  pendingRoomId: string | null;
+  joinStatus: JoinStatus;
+  joinDeclinedReason: string | null;
+  friends: FriendProfile[];
+  friendFeedback: { type: 'error' | 'success'; text: string } | null;
+  onUpdateProfile: (nick: string, avatar: string | null) => void;
+  onToggleAppearOffline: (next: boolean) => void;
+  onEnterRoom: (roomId: string, source?: JoinSource) => void;
+  onCancelPendingJoin: () => void;
+  onClearInvite: () => void;
+  onAddFriend: (code: string) => void;
+  onRemoveFriend: (code: string) => void;
+  onRequestFriendScreen: (friendCode: string) => void;
+  onClearFriendFeedback: () => void;
+}
+
+export function LobbyView({
+  userCode,
+  nick,
+  avatar,
+  appearOffline,
+  isAppOwner,
+  invitedRoomCode,
+  pendingRoomId,
+  joinStatus,
+  joinDeclinedReason,
+  friends,
+  friendFeedback,
+  onUpdateProfile,
+  onToggleAppearOffline,
+  onEnterRoom,
+  onCancelPendingJoin,
+  onClearInvite,
+  onAddFriend,
+  onRemoveFriend,
+  onRequestFriendScreen,
+  onClearFriendFeedback,
+}: LobbyViewProps) {
+  const [roomInput, setRoomInput] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [inviteSummary, setInviteSummary] = useState<RoomSummary | null>(null);
+  const [loadingSummary, setLoadingSummary] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!invitedRoomCode) {
+      setInviteSummary(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingSummary(true);
+    fetch(`/api/rooms/${encodeURIComponent(invitedRoomCode)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: RoomSummary | null) => {
+        if (!cancelled && data) {
+          setInviteSummary(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingSummary(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [invitedRoomCode]);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Escolha uma imagem PNG, JPG ou WebP.');
+      return;
+    }
+    try {
+      setUploadError(null);
+      const dataUrl = await resizeImageToDataUrl(file, 112);
+      onUpdateProfile(nick, dataUrl);
+    } catch {
+      setUploadError('Não foi possível processar a imagem.');
+    }
+    e.target.value = '';
+  };
+
+  const handleCopyUserCode = async () => {
+    try {
+      await navigator.clipboard.writeText(userCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  const ensureValidNick = (): boolean => {
+    if (!nick.trim()) {
+      setFormError('Digite seu nick antes de entrar na sala.');
+      return false;
+    }
+    setFormError(null);
+    return true;
+  };
+
+  const handleCreateRoom = () => {
+    if (!ensureValidNick()) return;
+    const code = generateRoomCode();
+    onEnterRoom(code, 'link');
+  };
+
+  const handleJoinInvited = () => {
+    if (!invitedRoomCode || !ensureValidNick()) return;
+    onEnterRoom(invitedRoomCode, 'link');
+  };
+
+  const handleJoinByInput = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ensureValidNick()) return;
+    const extracted = extractRoomCode(roomInput);
+    if (!extracted || extracted.length < 2) {
+      setFormError('Cole um link de convite válido ou código da sala.');
+      return;
+    }
+    onEnterRoom(extracted, 'link');
+  };
+
+  return (
+    <div className="min-h-screen bg-[#070709] text-zinc-100 flex flex-col">
+      {/* Pending Approval / Declined Modal when trying to enter via Friends list */}
+      {pendingRoomId && (joinStatus === 'pending' || joinStatus === 'declined') && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[#101116] border border-zinc-800 p-6 text-center space-y-5 shadow-2xl">
+            {joinStatus === 'pending' ? (
+              <>
+                <div className="mx-auto w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center">
+                  <Loader2 className="w-6 h-6 text-white animate-spin" />
+                </div>
+                <div className="space-y-1.5">
+                  <h2 className="text-lg font-display font-semibold text-white">
+                    Pedindo para entrar na sala{' '}
+                    <span className="font-mono">{pendingRoomId}</span>
+                  </h2>
+                  <p className="text-sm text-zinc-400">
+                    Aguardando o anfitrião da call aceitar o seu pedido de entrada.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onCancelPendingJoin}
+                  className="px-5 py-2.5 rounded-xl bg-zinc-800 text-zinc-200 text-sm font-medium hover:bg-zinc-700 transition-colors"
+                >
+                  Cancelar pedido
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="mx-auto w-12 h-12 rounded-2xl bg-red-950/60 border border-red-900/60 flex items-center justify-center">
+                  <ShieldAlert className="w-6 h-6 text-red-400" />
+                </div>
+                <div className="space-y-1.5">
+                  <h2 className="text-lg font-display font-semibold text-white">
+                    Não foi possível entrar na sala
+                  </h2>
+                  <p className="text-sm text-zinc-400">
+                    {joinDeclinedReason || 'O anfitrião recusou seu pedido.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onCancelPendingJoin}
+                  className="px-5 py-2.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors"
+                >
+                  Voltar
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Top Bar: Top-Left has logo + Add Friend by Code right at upper-left */}
+      <header className="border-b border-zinc-800/80 bg-[#070709] sticky top-0 z-30">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-5 min-w-0">
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                onClearInvite();
+              }}
+              className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
+            >
+              <img
+                src="/assets/aistudio/gang_2_9d84c34e.jpg"
+                alt="gang rec"
+                referrerPolicy="no-referrer"
+                className="h-9 w-9 rounded-lg object-cover bg-black border border-zinc-800"
+              />
+              <span className="text-lg font-display font-bold tracking-tight text-white">
+                gang rec
+              </span>
+            </a>
+
+            <TopLeftFriendBar
+              userCode={userCode}
+              friends={friends}
+              friendFeedback={friendFeedback}
+              activeRoomId={null}
+              onAddFriend={onAddFriend}
+              onRemoveFriend={onRemoveFriend}
+              onInviteFriend={() => {}}
+              onJoinFriendRoom={(targetRoomId) => {
+                if (!ensureValidNick()) return;
+                onEnterRoom(targetRoomId, 'friends');
+              }}
+              onRequestFriendScreen={onRequestFriendScreen}
+              onClearFeedback={onClearFriendFeedback}
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCreateRoom}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            Criar sala
+          </button>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-10 md:py-14 space-y-12">
+        <section className="max-w-2xl space-y-3">
+          <h1
+            className="text-3xl sm:text-4xl md:text-5xl font-display font-bold tracking-tight text-white leading-[1.12]"
+            style={{ textWrap: 'balance' }}
+          >
+            Compartilhe a tela do seu PC online com amigos.
+          </h1>
+          <p className="text-base text-zinc-400 leading-relaxed max-w-xl">
+            Crie uma sala privada com controle de anfitrião, ligue sua câmera ou tela, adicione amigos pelo código fixo e converse no minichat da call.
+          </p>
+        </section>
+
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Left Column: Profile + Unchangeable Code Underneath Name + Appear Offline */}
+          <div className="lg:col-span-5 rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-7 flex flex-col justify-between gap-6">
+            <div className="space-y-5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-display font-semibold text-white">
+                    Seu perfil
+                  </h2>
+                  <p className="text-sm text-zinc-400">
+                    Foto, nick, código fixo e visibilidade online.
+                  </p>
+                </div>
+                {nick.trim() && (
+                  <OwnerName
+                    nick={nick.trim()}
+                    isAppOwner={isAppOwner}
+                    className="text-sm font-medium max-w-[140px]"
+                  />
+                )}
+              </div>
+
+              <div className="flex items-center gap-5">
+                <div className="relative shrink-0">
+                  <Avatar src={avatar} nick={nick || 'GR'} size="xl" />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="absolute -bottom-1 -right-1 p-2 rounded-full bg-white text-black hover:bg-zinc-200 transition-colors shadow-md"
+                    title="Enviar foto de perfil"
+                    aria-label="Enviar foto de perfil"
+                  >
+                    <Camera className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="space-y-2 min-w-0">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-3.5 py-2 rounded-xl bg-zinc-800 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors whitespace-nowrap"
+                    >
+                      {avatar ? 'Trocar foto' : 'Escolher foto'}
+                    </button>
+                    {avatar && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateProfile(nick, null)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-red-400 hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Remover
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-xs text-zinc-500">
+                    JPG, PNG ou WebP · ajustada automaticamente
+                  </p>
+                  {uploadError && <p className="text-xs text-red-400">{uploadError}</p>}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div>
+                  <label
+                    htmlFor="lobby-nick"
+                    className="block text-xs font-medium text-zinc-400 mb-1.5"
+                  >
+                    Seu nick
+                  </label>
+                  <input
+                    id="lobby-nick"
+                    type="text"
+                    value={nick}
+                    onChange={(e) => {
+                      setFormError(null);
+                      onUpdateProfile(e.target.value, avatar);
+                    }}
+                    maxLength={24}
+                    placeholder="Ex: Pedro, Rafa, Luiza..."
+                    className={`w-full px-4 py-3 rounded-xl bg-[#070709] border border-zinc-800 text-sm placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors ${
+                      isAppOwner ? 'text-purple-400 font-semibold' : 'text-white'
+                    }`}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800/80">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-zinc-500">
+                        Seu código de amigo (fixo)
+                      </div>
+                      <div className="text-sm font-mono font-semibold text-white tracking-wide select-all">
+                        {userCode}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyUserCode}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {copiedCode ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Copiado</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copiar</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleAppearOffline(!appearOffline)}
+                  className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800/80 hover:border-zinc-700 transition-colors text-left"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {appearOffline ? (
+                      <EyeOff className="w-4 h-4 text-amber-400 shrink-0" />
+                    ) : (
+                      <Eye className="w-4 h-4 text-emerald-400 shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-white">
+                        {appearOffline
+                          ? 'Invisível (esconder que estou online)'
+                          : 'Online visível para amigos'}
+                      </div>
+                      <div className="text-[11px] text-zinc-500">
+                        {appearOffline
+                          ? 'Seus amigos veem você como Offline'
+                          : 'Seus amigos veem quando você está online'}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[11px] font-medium px-2.5 py-1 rounded-lg shrink-0 ${
+                      appearOffline
+                        ? 'bg-zinc-800 text-zinc-200'
+                        : 'bg-emerald-950/60 text-emerald-300'
+                    }`}
+                  >
+                    {appearOffline ? 'Invisível' : 'Online'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {formError && (
+              <p className="text-xs text-red-400 font-medium">{formError}</p>
+            )}
+          </div>
+
+          {/* Right Column: Rooms (Amigos stays in top bar for lighter UI) */}
+          <div className="lg:col-span-7 rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-7 flex flex-col gap-6">
+            {invitedRoomCode ? (
+              <div className="flex-1 flex flex-col justify-between gap-6">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <span className="text-xs font-medium text-zinc-400">
+                        Convite de sala
+                      </span>
+                      <h2 className="text-2xl font-display font-bold text-white tracking-tight">
+                        Sala <span className="font-mono">{invitedRoomCode}</span>
+                      </h2>
+                    </div>
+
+                    <div className="w-12 h-12 rounded-xl bg-black border border-zinc-800 flex items-center justify-center shrink-0 overflow-hidden">
+                      <img
+                        src="/assets/aistudio/gang_2_9d84c34e.jpg"
+                        alt="gang rec"
+                        referrerPolicy="no-referrer"
+                        className="w-10 h-10 object-contain"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-sm text-zinc-400 py-3 border-y border-zinc-800/80">
+                    <Users className="w-4 h-4 text-zinc-400 shrink-0" />
+                    {loadingSummary ? (
+                      <span>Verificando participantes na sala...</span>
+                    ) : inviteSummary && inviteSummary.participantCount > 0 ? (
+                      <span>
+                        <strong className="text-white font-medium font-mono">
+                          {inviteSummary.participantCount}
+                          {inviteSummary.maxParticipants !== null
+                            ? `/${inviteSummary.maxParticipants}`
+                            : ''}
+                        </strong>{' '}
+                        {inviteSummary.participantCount === 1
+                          ? 'pessoa conectada agora'
+                          : 'pessoas conectadas agora'}
+                        {inviteSummary.activeSharers > 0 &&
+                          ` · ${inviteSummary.activeSharers} compartilhando tela`}
+                      </span>
+                    ) : (
+                      <span>Sala aberta · seja o primeiro a entrar</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={handleJoinInvited}
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors"
+                  >
+                    <span>Entrar na sala {invitedRoomCode}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <button
+                      type="button"
+                      onClick={onClearInvite}
+                      className="text-xs text-zinc-400 hover:text-white transition-colors"
+                    >
+                      Entrar em outra sala ou criar nova
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCreateRoom}
+                      className="text-xs font-medium text-zinc-300 hover:text-white transition-colors"
+                    >
+                      Criar nova sala
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex-1 flex flex-col justify-between gap-6">
+                <div className="space-y-5">
+                  <div className="space-y-1">
+                    <h2 className="text-lg font-display font-semibold text-white">
+                      Abrir ou entrar em uma sala
+                    </h2>
+                    <p className="text-sm text-zinc-400">
+                      Quem tiver o link ou código entra direto na call. Pela lista de amigos, o anfitrião aprova o pedido de entrada.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCreateRoom}
+                    className="w-full flex items-center justify-between px-5 py-4 rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors group"
+                  >
+                    <div className="flex items-center gap-3 text-left">
+                      <MonitorUp className="w-5 h-5 shrink-0" />
+                      <div>
+                        <div className="text-sm font-semibold">Criar nova sala</div>
+                        <div className="text-xs text-zinc-700">
+                          Gera código e link de convite na hora
+                        </div>
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-3 text-xs text-zinc-500">
+                  <div className="h-px flex-1 bg-zinc-800/80" />
+                  <span>ou entre direto com link ou código</span>
+                  <div className="h-px flex-1 bg-zinc-800/80" />
+                </div>
+
+                <form onSubmit={handleJoinByInput} className="space-y-2.5">
+                  <label
+                    htmlFor="room-link-input"
+                    className="block text-xs font-medium text-zinc-400"
+                  >
+                    Link ou código da sala
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <div className="relative flex-1">
+                      <Link2 className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="room-link-input"
+                        type="text"
+                        value={roomInput}
+                        onChange={(e) => {
+                          setFormError(null);
+                          setRoomInput(e.target.value);
+                        }}
+                        placeholder="Cole o link da sala ou código (ex: GANG-4X9K)"
+                        className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="px-5 py-3 rounded-xl bg-zinc-800 text-white text-sm font-semibold hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      Entrar na sala
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section id="como-funciona" className="pt-4 border-t border-zinc-800/80">
+          <div id="recursos" className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="space-y-2">
+              <div className="text-xs font-mono text-zinc-500">01</div>
+              <h3 className="text-base font-display font-semibold text-white">
+                Link direto ou controle de anfitrião
+              </h3>
+              <p className="text-sm text-zinc-400 leading-relaxed">
+                Quem recebe o link ou código entra direto. Pela aba Amigos o anfitrião (coroa) aprova a entrada, define limite e muta microfones.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-mono text-zinc-500">02</div>
+              <h3 className="text-base font-display font-semibold text-white">
+                Tela, câmera, mic e fone
+              </h3>
+              <p className="text-sm text-zinc-400 leading-relaxed">
+                Compartilhe a tela do seu PC com áudio, ligue sua câmera, mute seu microfone ou fone quando quiser e veja o que seus amigos estão jogando.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-mono text-zinc-500">03</div>
+              <h3 className="text-base font-display font-semibold text-white">
+                Minichat temporário da call
+              </h3>
+              <p className="text-sm text-zinc-400 leading-relaxed">
+                Troque mensagens e links no minichat durante a chamada — todo o histórico é apagado automaticamente quando a call termina.
+              </p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-zinc-900 py-6 px-6">
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
+          <span className="font-display font-medium text-zinc-300">
+            gang rec by bedru
+          </span>
+          <span>Desenvolvido por bedru · Compartilhamento de tela online</span>
+        </div>
+      </footer>
+    </div>
+  );
+}

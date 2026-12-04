@@ -1,0 +1,1608 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  ChatMessage,
+  ClientToServerMessage,
+  FriendProfile,
+  IncomingFriendRequest,
+  IncomingJoinRequest,
+  IncomingRoomInvite,
+  IncomingScreenRequest,
+  JoinSource,
+  Participant,
+  ScreenQualityPreset,
+  ServerToClientMessage,
+} from '../types/room';
+import { normalizeUserCode } from '../utils/avatar';
+import {
+  playCallJoinSound,
+  playCallLeaveSound,
+  playCameraSound,
+  playDeafenSound,
+  playFriendRequestSound,
+  playJoinRequestSound,
+  playMicSound,
+  playRoomInviteSound,
+  playScreenNudgeSound,
+  playScreenShareSound,
+} from '../utils/sounds';
+
+const RTC_CONFIG: RTCConfiguration = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
+  ],
+};
+
+const FRIENDS_STORAGE_KEY = 'gangrec_friends_v1';
+
+export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting';
+export type JoinStatus = 'idle' | 'pending' | 'joined' | 'declined';
+
+interface PeerEntry {
+  pc: RTCPeerConnection;
+  makingOffer: boolean;
+  pendingNegotiation: boolean;
+  ignoreOffer: boolean;
+  isSettingRemoteAnswerPending: boolean;
+  pendingCandidates: RTCIceCandidateInit[];
+  screenSenders: RTCRtpSender[];
+  cameraSenders: RTCRtpSender[];
+  micSenders: RTCRtpSender[];
+}
+
+function getScreenBitrateBps(preset: ScreenQualityPreset): number {
+  if (preset === '1080p60') return 4_000_000;
+  if (preset === '1080p30') return 2_500_000;
+  return 1_500_000;
+}
+
+async function applyVideoSenderLimits(sender: RTCRtpSender, maxBitrate: number) {
+  try {
+    const params = sender.getParameters();
+    if (!params.encodings || params.encodings.length === 0) {
+      params.encodings = [{}];
+    }
+    params.encodings[0].maxBitrate = maxBitrate;
+    params.degradationPreference = 'balanced';
+    await sender.setParameters(params);
+  } catch {
+    // Ignore if browser rejects parameter update
+  }
+}
+
+interface UseGangRoomOptions {
+  roomId: string | null;
+  joinSource: JoinSource;
+  userCode: string;
+  nick: string;
+  avatar: string | null;
+  appearOffline: boolean;
+  isAppOwner: boolean;
+  currentGame: string | null;
+  onAutoSetGame: (game: string) => void;
+  onUnlockAppOwner: () => void;
+  onTriggerJumpscare: () => void;
+  onKickedFromRoom?: (roomId: string, byNick: string) => void;
+}
+
+function areFriendListsEqual(a: FriendProfile[], b: FriendProfile[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const fa = a[i];
+    const fb = b[i];
+    if (
+      fa.userCode !== fb.userCode ||
+      fa.nick !== fb.nick ||
+      fa.avatar !== fb.avatar ||
+      fa.isAppOwner !== fb.isAppOwner ||
+      fa.online !== fb.online ||
+      fa.currentRoomId !== fb.currentRoomId ||
+      fa.currentGame !== fb.currentGame ||
+      Boolean(fa.isSharingScreen) !== Boolean(fb.isSharingScreen)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function extractGameNameFromTrackLabel(label: string): string | null {
+  let cleaned = label.trim();
+  if (!cleaned) return null;
+  const lower = cleaned.toLowerCase();
+  if (
+    lower.startsWith('screen:') ||
+    lower.startsWith('window:') ||
+    lower.startsWith('web-contents-media-stream') ||
+    lower.includes('entire screen') ||
+    lower.includes('tela inteira') ||
+    lower === 'monitor' ||
+    lower.startsWith('monitor ') ||
+    lower.startsWith('display ') ||
+    lower === 'tab' ||
+    lower.startsWith('tab:') ||
+    lower.includes('gang rec')
+  ) {
+    return null;
+  }
+  cleaned = cleaned
+    .replace(/\s*[-–—]\s*(Google Chrome|Microsoft Edge|Mozilla Firefox|Opera|Brave)$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned ? cleaned.slice(0, 40) : null;
+}
+
+function getDisplayConstraints(preset: ScreenQualityPreset): DisplayMediaStreamOptions {
+  const video: MediaTrackConstraints =
+    preset === '1080p60'
+      ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, max: 60 } }
+      : preset === '1080p30'
+        ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } }
+        : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+
+  return {
+    video,
+    audio: true,
+  };
+}
+
+function loadStoredFriendCodes(): string[] {
+  try {
+    const raw = localStorage.getItem(FRIENDS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.map((c) => normalizeUserCode(String(c))).filter(Boolean);
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function saveStoredFriendCodes(codes: string[]) {
+  try {
+    localStorage.setItem(FRIENDS_STORAGE_KEY, JSON.stringify(codes));
+  } catch {
+    // ignore
+  }
+}
+
+export function useGangRoom({
+  roomId,
+  joinSource,
+  userCode,
+  nick,
+  avatar,
+  appearOffline,
+  isAppOwner,
+  currentGame,
+  onAutoSetGame,
+  onUnlockAppOwner,
+  onTriggerJumpscare,
+  onKickedFromRoom,
+}: UseGangRoomOptions) {
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
+  const [joinStatus, setJoinStatus] = useState<JoinStatus>('idle');
+  const [joinDeclinedReason, setJoinDeclinedReason] = useState<string | null>(null);
+  const [selfId, setSelfId] = useState<string | null>(null);
+  const [hostId, setHostId] = useState<string | null>(null);
+  const [maxParticipants, setMaxParticipants] = useState<number | null>(null);
+  const [participants, setParticipants] = useState<Participant[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [screenBlockedByIframe, setScreenBlockedByIframe] = useState(false);
+
+  const [friendCodes, setFriendCodes] = useState<string[]>(() => loadStoredFriendCodes());
+  const [friends, setFriends] = useState<FriendProfile[]>([]);
+  const [friendFeedback, setFriendFeedback] = useState<{
+    type: 'error' | 'success';
+    text: string;
+  } | null>(null);
+  const [incomingFriendRequests, setIncomingFriendRequests] = useState<IncomingFriendRequest[]>([]);
+  const [incomingInvites, setIncomingInvites] = useState<IncomingRoomInvite[]>([]);
+  const [incomingJoinRequests, setIncomingJoinRequests] = useState<IncomingJoinRequest[]>([]);
+  const [incomingScreenRequests, setIncomingScreenRequests] = useState<IncomingScreenRequest[]>([]);
+
+  const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
+  const [localCameraStream, setLocalCameraStream] = useState<MediaStream | null>(null);
+  const [localMicStream, setLocalMicStream] = useState<MediaStream | null>(null);
+  const [isDeafened, setIsDeafened] = useState(false);
+  const [screenQuality, setScreenQuality] = useState<ScreenQualityPreset>('720p30');
+  const [remoteStreamsByPeer, setRemoteStreamsByPeer] = useState<Record<string, MediaStream[]>>({});
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const selfIdRef = useRef<string | null>(null);
+  const peersRef = useRef<Map<string, PeerEntry>>(new Map());
+  const localScreenRef = useRef<MediaStream | null>(null);
+  const localCameraRef = useRef<MediaStream | null>(null);
+  const localMicRef = useRef<MediaStream | null>(null);
+  const isDeafenedRef = useRef(false);
+  const screenQualityRef = useRef<ScreenQualityPreset>('720p30');
+  const roomIdRef = useRef<string | null>(roomId);
+  const joinSourceRef = useRef<JoinSource>(joinSource);
+  const prevRoomIdRef = useRef<string | null>(null);
+  const playedJoinForRoomRef = useRef<string | null>(null);
+  const userCodeRef = useRef(userCode);
+  const nickRef = useRef(nick);
+  const avatarRef = useRef(avatar);
+  const appearOfflineRef = useRef(appearOffline);
+  const isAppOwnerRef = useRef(isAppOwner);
+  const currentGameRef = useRef(currentGame);
+  const friendCodesRef = useRef(friendCodes);
+  const onKickedFromRoomRef = useRef(onKickedFromRoom);
+  const reconnectTimerRef = useRef<number | null>(null);
+
+  roomIdRef.current = roomId;
+  joinSourceRef.current = joinSource;
+  userCodeRef.current = userCode;
+  nickRef.current = nick;
+  avatarRef.current = avatar;
+  appearOfflineRef.current = appearOffline;
+  isAppOwnerRef.current = isAppOwner;
+  currentGameRef.current = currentGame;
+  friendCodesRef.current = friendCodes;
+  onKickedFromRoomRef.current = onKickedFromRoom;
+  screenQualityRef.current = screenQuality;
+  isDeafenedRef.current = isDeafened;
+
+  const sendWs = useCallback((msg: ClientToServerMessage) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(msg));
+    }
+  }, []);
+
+  const syncMediaStateToServer = useCallback(() => {
+    const screen = localScreenRef.current;
+    const camera = localCameraRef.current;
+    const mic = localMicRef.current;
+    sendWs({
+      type: 'media:state',
+      payload: {
+        isSharingScreen: Boolean(screen && screen.getVideoTracks().some((t) => t.readyState === 'live')),
+        isCameraOn: Boolean(camera && camera.getVideoTracks().some((t) => t.readyState === 'live')),
+        isMicOn: Boolean(mic && mic.getAudioTracks().some((t) => t.readyState === 'live' && t.enabled)),
+        isDeafened: isDeafenedRef.current,
+        screenStreamId: screen ? screen.id : null,
+        cameraStreamId: camera ? camera.id : null,
+        micStreamId: mic ? mic.id : null,
+        screenQuality: screen ? screenQualityRef.current : null,
+      },
+    });
+  }, [sendWs]);
+
+  const removePeer = useCallback((peerId: string) => {
+    const entry = peersRef.current.get(peerId);
+    if (entry) {
+      entry.pc.onnegotiationneeded = null;
+      entry.pc.onicecandidate = null;
+      entry.pc.ontrack = null;
+      entry.pc.oniceconnectionstatechange = null;
+      entry.pc.close();
+      peersRef.current.delete(peerId);
+    }
+    setRemoteStreamsByPeer((prev) => {
+      if (!(peerId in prev)) return prev;
+      const next = { ...prev };
+      delete next[peerId];
+      return next;
+    });
+  }, []);
+
+  const cleanupAllRoomMediaAndPeers = useCallback(() => {
+    for (const peerId of Array.from(peersRef.current.keys())) {
+      removePeer(peerId);
+    }
+    if (localScreenRef.current) {
+      for (const t of localScreenRef.current.getTracks()) {
+        t.onended = null;
+        t.stop();
+      }
+      localScreenRef.current = null;
+      setLocalScreenStream(null);
+    }
+    if (localCameraRef.current) {
+      for (const t of localCameraRef.current.getTracks()) {
+        t.onended = null;
+        t.stop();
+      }
+      localCameraRef.current = null;
+      setLocalCameraStream(null);
+    }
+    if (localMicRef.current) {
+      for (const t of localMicRef.current.getTracks()) {
+        t.stop();
+      }
+      localMicRef.current = null;
+      setLocalMicStream(null);
+    }
+    setParticipants([]);
+    setMessages([]);
+    setIncomingJoinRequests([]);
+    setIsDeafened(false);
+    isDeafenedRef.current = false;
+    setSelfId(null);
+    setHostId(null);
+    setMaxParticipants(null);
+    selfIdRef.current = null;
+    setScreenBlockedByIframe(false);
+  }, [removePeer]);
+
+  const syncLocalTracksToPeer = useCallback((entry: PeerEntry) => {
+    const { pc } = entry;
+
+    const screen = localScreenRef.current;
+    for (const sender of entry.screenSenders) {
+      try {
+        pc.removeTrack(sender);
+      } catch {
+        // ignore
+      }
+    }
+    entry.screenSenders = [];
+    if (screen) {
+      const bitrate = getScreenBitrateBps(screenQualityRef.current);
+      for (const track of screen.getTracks()) {
+        if (track.readyState === 'live') {
+          const sender = pc.addTrack(track, screen);
+          entry.screenSenders.push(sender);
+          if (track.kind === 'video') {
+            void applyVideoSenderLimits(sender, bitrate);
+          }
+        }
+      }
+    }
+
+    const camera = localCameraRef.current;
+    for (const sender of entry.cameraSenders) {
+      try {
+        pc.removeTrack(sender);
+      } catch {
+        // ignore
+      }
+    }
+    entry.cameraSenders = [];
+    if (camera) {
+      for (const track of camera.getVideoTracks()) {
+        if (track.readyState === 'live') {
+          const sender = pc.addTrack(track, camera);
+          entry.cameraSenders.push(sender);
+          void applyVideoSenderLimits(sender, 700_000);
+        }
+      }
+    }
+
+    const mic = localMicRef.current;
+    for (const sender of entry.micSenders) {
+      try {
+        pc.removeTrack(sender);
+      } catch {
+        // ignore
+      }
+    }
+    entry.micSenders = [];
+    if (mic) {
+      for (const track of mic.getAudioTracks()) {
+        if (track.readyState === 'live') {
+          entry.micSenders.push(pc.addTrack(track, mic));
+        }
+      }
+    }
+  }, []);
+
+  const negotiatePeer = useCallback(
+    async (peerId: string, entry: PeerEntry) => {
+      const { pc } = entry;
+      if (pc.signalingState === 'closed') return;
+      if (entry.makingOffer || pc.signalingState !== 'stable') {
+        entry.pendingNegotiation = true;
+        return;
+      }
+      try {
+        entry.makingOffer = true;
+        entry.pendingNegotiation = false;
+        await pc.setLocalDescription();
+        if (pc.localDescription) {
+          sendWs({
+            type: 'rtc:signal',
+            payload: {
+              targetId: peerId,
+              description: {
+                type: pc.localDescription.type,
+                sdp: pc.localDescription.sdp,
+              },
+            },
+          });
+        }
+      } catch (err) {
+        console.error('Negotiation error with peer', peerId, err);
+      } finally {
+        entry.makingOffer = false;
+        if (entry.pendingNegotiation && pc.signalingState === 'stable') {
+          entry.pendingNegotiation = false;
+          void negotiatePeer(peerId, entry);
+        }
+      }
+    },
+    [sendWs]
+  );
+
+  const getOrCreatePeer = useCallback(
+    (peerId: string): PeerEntry => {
+      const existing = peersRef.current.get(peerId);
+      if (existing) return existing;
+
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+      const entry: PeerEntry = {
+        pc,
+        makingOffer: false,
+        pendingNegotiation: false,
+        ignoreOffer: false,
+        isSettingRemoteAnswerPending: false,
+        pendingCandidates: [],
+        screenSenders: [],
+        cameraSenders: [],
+        micSenders: [],
+      };
+
+      pc.onnegotiationneeded = () => {
+        void negotiatePeer(peerId, entry);
+      };
+
+      pc.onicecandidate = ({ candidate }) => {
+        if (candidate) {
+          sendWs({
+            type: 'rtc:signal',
+            payload: {
+              targetId: peerId,
+              candidate: candidate.toJSON(),
+            },
+          });
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'failed') {
+          pc.restartIce();
+        }
+      };
+
+      pc.ontrack = (event) => {
+        const incomingStream = event.streams[0] ?? new MediaStream([event.track]);
+
+        const refreshPeerStreams = () => {
+          setRemoteStreamsByPeer((prev) => {
+            const currentList = prev[peerId] ?? [];
+            const activeStreams = currentList.filter((s) =>
+              s.getTracks().some((t) => t.readyState === 'live')
+            );
+            const exists = activeStreams.some((s) => s.id === incomingStream.id);
+            const nextList = exists ? [...activeStreams] : [...activeStreams, incomingStream];
+            return {
+              ...prev,
+              [peerId]: nextList,
+            };
+          });
+        };
+
+        refreshPeerStreams();
+
+        incomingStream.onaddtrack = () => {
+          refreshPeerStreams();
+        };
+
+        incomingStream.onremovetrack = () => {
+          setRemoteStreamsByPeer((prev) => {
+            const currentList = prev[peerId] ?? [];
+            const filtered = currentList.filter((s) =>
+              s.getTracks().some((t) => t.readyState === 'live')
+            );
+            return { ...prev, [peerId]: filtered };
+          });
+        };
+
+        event.track.onunmute = () => {
+          refreshPeerStreams();
+        };
+
+        event.track.onended = () => {
+          setRemoteStreamsByPeer((prev) => {
+            const currentList = prev[peerId] ?? [];
+            const filtered = currentList.filter((s) =>
+              s.getTracks().some((t) => t.readyState === 'live')
+            );
+            return { ...prev, [peerId]: filtered };
+          });
+        };
+      };
+
+      peersRef.current.set(peerId, entry);
+
+      if (localScreenRef.current || localCameraRef.current || localMicRef.current) {
+        syncLocalTracksToPeer(entry);
+      }
+
+      return entry;
+    },
+    [negotiatePeer, sendWs, syncLocalTracksToPeer]
+  );
+
+  const handleRtcSignal = useCallback(
+    async (
+      fromId: string,
+      description?: { type: 'offer' | 'answer' | 'pranswer' | 'rollback'; sdp?: string },
+      candidate?: RTCIceCandidateInit
+    ) => {
+      const entry = getOrCreatePeer(fromId);
+      const { pc } = entry;
+      const myId = selfIdRef.current ?? '';
+      const polite = myId < fromId;
+
+      try {
+        if (description) {
+          const readyForOffer =
+            !entry.makingOffer &&
+            (pc.signalingState === 'stable' || entry.isSettingRemoteAnswerPending);
+          const offerCollision = description.type === 'offer' && !readyForOffer;
+
+          entry.ignoreOffer = !polite && offerCollision;
+          if (entry.ignoreOffer) {
+            return;
+          }
+
+          if (offerCollision && polite && pc.signalingState !== 'stable') {
+            try {
+              await pc.setLocalDescription({ type: 'rollback' });
+            } catch {
+              // Ignore if implicit rollback applies
+            }
+          }
+
+          entry.isSettingRemoteAnswerPending = description.type === 'answer';
+          await pc.setRemoteDescription(description);
+          entry.isSettingRemoteAnswerPending = false;
+
+          if (entry.pendingCandidates.length > 0) {
+            const queued = [...entry.pendingCandidates];
+            entry.pendingCandidates = [];
+            for (const c of queued) {
+              try {
+                await pc.addIceCandidate(c);
+              } catch {
+                // ignore stale candidate
+              }
+            }
+          }
+
+          if (description.type === 'offer') {
+            await pc.setLocalDescription();
+            if (pc.localDescription) {
+              sendWs({
+                type: 'rtc:signal',
+                payload: {
+                  targetId: fromId,
+                  description: {
+                    type: pc.localDescription.type,
+                    sdp: pc.localDescription.sdp,
+                  },
+                },
+              });
+            }
+          }
+
+          if (entry.pendingNegotiation && pc.signalingState === 'stable') {
+            entry.pendingNegotiation = false;
+            void negotiatePeer(fromId, entry);
+          }
+        } else if (candidate) {
+          if (!pc.remoteDescription) {
+            entry.pendingCandidates.push(candidate);
+            return;
+          }
+          try {
+            await pc.addIceCandidate(candidate);
+          } catch (err) {
+            if (!entry.ignoreOffer) {
+              throw err;
+            }
+          }
+        }
+      } catch (err) {
+        entry.isSettingRemoteAnswerPending = false;
+        console.error('Error handling RTC signal from', fromId, err);
+      }
+    },
+    [getOrCreatePeer, negotiatePeer, sendWs]
+  );
+
+  const stopScreenShare = useCallback(() => {
+    const current = localScreenRef.current;
+    if (current) {
+      for (const track of current.getTracks()) {
+        track.onended = null;
+        track.stop();
+      }
+      localScreenRef.current = null;
+      setLocalScreenStream(null);
+      for (const entry of peersRef.current.values()) {
+        for (const sender of entry.screenSenders) {
+          try {
+            entry.pc.removeTrack(sender);
+          } catch {
+            // ignore
+          }
+        }
+        entry.screenSenders = [];
+      }
+      playScreenShareSound(false);
+      syncMediaStateToServer();
+    }
+  }, [syncMediaStateToServer]);
+
+  const startScreenShare = useCallback(
+    async (preset?: ScreenQualityPreset) => {
+      const targetPreset = preset ?? screenQualityRef.current;
+      if (preset) {
+        setScreenQuality(preset);
+        screenQualityRef.current = preset;
+      }
+
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+        setErrorMsg(
+          'Seu navegador atual não permite compartilhar tela (em celulares o compartilhamento de tela do navegador não é suportado — use um navegador de PC).'
+        );
+        return false;
+      }
+
+      try {
+        setErrorMsg(null);
+        setScreenBlockedByIframe(false);
+
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getDisplayMedia(
+            getDisplayConstraints(targetPreset)
+          );
+        } catch (firstErr) {
+          const errName = firstErr instanceof Error ? firstErr.name : '';
+          if (errName === 'OverconstrainedError' || errName === 'NotSupportedError' || errName === 'TypeError') {
+            stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+          } else {
+            throw firstErr;
+          }
+        }
+
+        if (localScreenRef.current) {
+          for (const t of localScreenRef.current.getTracks()) {
+            t.onended = null;
+            t.stop();
+          }
+        }
+
+        localScreenRef.current = stream;
+        setLocalScreenStream(stream);
+
+        const videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack) {
+          try {
+            videoTrack.contentHint = 'detail';
+          } catch {
+            // Ignore unsupported hint
+          }
+          videoTrack.onended = () => {
+            stopScreenShare();
+          };
+          const settings = videoTrack.getSettings() as MediaTrackSettings & {
+            displaySurface?: string;
+          };
+          if (videoTrack.label) {
+            const detected = extractGameNameFromTrackLabel(videoTrack.label);
+            if (detected && (settings.displaySurface === 'window' || !currentGameRef.current)) {
+              onAutoSetGame(detected);
+              sendWs({
+                type: 'presence:game',
+                payload: { currentGame: detected },
+              });
+            }
+          }
+        }
+
+        const bitrate = getScreenBitrateBps(targetPreset);
+        for (const entry of peersRef.current.values()) {
+          for (const sender of entry.screenSenders) {
+            try {
+              entry.pc.removeTrack(sender);
+            } catch {
+              // ignore
+            }
+          }
+          entry.screenSenders = [];
+          for (const track of stream.getTracks()) {
+            const sender = entry.pc.addTrack(track, stream);
+            entry.screenSenders.push(sender);
+            if (track.kind === 'video') {
+              void applyVideoSenderLimits(sender, bitrate);
+            }
+          }
+        }
+
+        playScreenShareSound(true);
+        syncMediaStateToServer();
+        return true;
+      } catch (err) {
+        const errName = err instanceof Error ? err.name : '';
+        const errMsg = err instanceof Error ? err.message.toLowerCase() : '';
+        const inIframe = typeof window !== 'undefined' && window.self !== window.top;
+
+        if (
+          errMsg.includes('policy') ||
+          errMsg.includes('disallowed') ||
+          (inIframe && (errName === 'NotAllowedError' || errName === 'SecurityError'))
+        ) {
+          setScreenBlockedByIframe(true);
+          setErrorMsg(
+            'O compartilhamento de tela foi bloqueado dentro desta janela incorporada. Abra o gang rec em uma nova aba para compartilhar sua tela.'
+          );
+        } else if (errName === 'NotAllowedError') {
+          setErrorMsg(
+            'Compartilhamento cancelado ou sem permissão. Permita a captura de tela no navegador para transmitir.'
+          );
+        } else if (errName !== 'AbortError') {
+          setErrorMsg('Não foi possível iniciar o compartilhamento de tela neste dispositivo.');
+        }
+        return false;
+      }
+    },
+    [onAutoSetGame, sendWs, stopScreenShare, syncMediaStateToServer]
+  );
+
+  const detectOpenGame = useCallback(async () => {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+      setErrorMsg('Seu navegador não suporta detectar a janela do jogo aberto.');
+      return;
+    }
+
+    try {
+      const probeStream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
+      const track = probeStream.getVideoTracks()[0];
+      const detected = track?.label ? extractGameNameFromTrackLabel(track.label) : null;
+      for (const t of probeStream.getTracks()) {
+        t.stop();
+      }
+
+      if (detected) {
+        onAutoSetGame(detected);
+        sendWs({
+          type: 'presence:game',
+          payload: { currentGame: detected },
+        });
+      } else {
+        setErrorMsg(
+          'Selecione a janela específica do jogo (não a tela inteira) para que o app detecte o nome automaticamente, ou digite o nome manualmente.'
+        );
+      }
+    } catch (err) {
+      const errName = err instanceof Error ? err.name : '';
+      const errMsg = err instanceof Error ? err.message.toLowerCase() : '';
+      const inIframe = typeof window !== 'undefined' && window.self !== window.top;
+      if (
+        errMsg.includes('policy') ||
+        errMsg.includes('disallowed') ||
+        (inIframe && (errName === 'NotAllowedError' || errName === 'SecurityError'))
+      ) {
+        setScreenBlockedByIframe(true);
+        setErrorMsg(
+          'A detecção de janela foi bloqueada nesta janela incorporada. Abra o gang rec em uma nova aba.'
+        );
+      }
+    }
+  }, [onAutoSetGame, sendWs]);
+
+  const stopCamera = useCallback(() => {
+    const existing = localCameraRef.current;
+    if (!existing) return;
+    for (const t of existing.getTracks()) {
+      t.onended = null;
+      t.stop();
+    }
+    localCameraRef.current = null;
+    setLocalCameraStream(null);
+    for (const entry of peersRef.current.values()) {
+      for (const sender of entry.cameraSenders) {
+        try {
+          entry.pc.removeTrack(sender);
+        } catch {
+          // ignore
+        }
+      }
+      entry.cameraSenders = [];
+    }
+    playCameraSound(false);
+    syncMediaStateToServer();
+  }, [syncMediaStateToServer]);
+
+  const toggleCamera = useCallback(async () => {
+    if (localCameraRef.current) {
+      stopCamera();
+      return;
+    }
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      setErrorMsg('Câmera não disponível neste navegador.');
+      return;
+    }
+
+    try {
+      setErrorMsg(null);
+      const camStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          width: { ideal: 960 },
+          height: { ideal: 540 },
+          frameRate: { ideal: 24, max: 30 },
+        },
+        audio: false,
+      });
+
+      localCameraRef.current = camStream;
+      setLocalCameraStream(camStream);
+
+      const videoTrack = camStream.getVideoTracks()[0];
+      if (videoTrack) {
+        try {
+          videoTrack.contentHint = 'motion';
+        } catch {
+          // ignore
+        }
+        videoTrack.onended = () => {
+          stopCamera();
+        };
+      }
+
+      for (const entry of peersRef.current.values()) {
+        for (const sender of entry.cameraSenders) {
+          try {
+            entry.pc.removeTrack(sender);
+          } catch {
+            // ignore
+          }
+        }
+        entry.cameraSenders = [];
+        for (const track of camStream.getVideoTracks()) {
+          const sender = entry.pc.addTrack(track, camStream);
+          entry.cameraSenders.push(sender);
+          void applyVideoSenderLimits(sender, 700_000);
+        }
+      }
+
+      playCameraSound(true);
+      syncMediaStateToServer();
+    } catch {
+      setErrorMsg('Permissão de câmera negada ou nenhuma webcam encontrada.');
+    }
+  }, [stopCamera, syncMediaStateToServer]);
+
+  const forceMuteLocalMic = useCallback(() => {
+    const existing = localMicRef.current;
+    if (!existing) return;
+    for (const t of existing.getTracks()) {
+      t.stop();
+    }
+    localMicRef.current = null;
+    setLocalMicStream(null);
+    for (const entry of peersRef.current.values()) {
+      for (const sender of entry.micSenders) {
+        try {
+          entry.pc.removeTrack(sender);
+        } catch {
+          // ignore
+        }
+      }
+      entry.micSenders = [];
+    }
+  }, []);
+
+  const toggleMic = useCallback(async () => {
+    if (localMicRef.current) {
+      forceMuteLocalMic();
+      playMicSound(false);
+      syncMediaStateToServer();
+      return;
+    }
+
+    try {
+      setErrorMsg(null);
+      const micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
+
+      localMicRef.current = micStream;
+      setLocalMicStream(micStream);
+
+      for (const entry of peersRef.current.values()) {
+        for (const sender of entry.micSenders) {
+          try {
+            entry.pc.removeTrack(sender);
+          } catch {
+            // ignore
+          }
+        }
+        entry.micSenders = [];
+        for (const track of micStream.getAudioTracks()) {
+          entry.micSenders.push(entry.pc.addTrack(track, micStream));
+        }
+      }
+
+      playMicSound(true);
+      syncMediaStateToServer();
+    } catch {
+      setErrorMsg('Permissão de microfone negada ou dispositivo indisponível.');
+    }
+  }, [forceMuteLocalMic, syncMediaStateToServer]);
+
+  const toggleDeafen = useCallback(() => {
+    const next = !isDeafenedRef.current;
+    isDeafenedRef.current = next;
+    setIsDeafened(next);
+    playDeafenSound(next);
+    syncMediaStateToServer();
+  }, [syncMediaStateToServer]);
+
+  const updateProfile = useCallback(
+    (nextNick: string, nextAvatar: string | null, nextOwner?: boolean) => {
+      sendWs({
+        type: 'profile:update',
+        payload: {
+          nick: nextNick,
+          avatar: nextAvatar,
+          isAppOwner: typeof nextOwner === 'boolean' ? nextOwner : isAppOwnerRef.current,
+        },
+      });
+    },
+    [sendWs]
+  );
+
+  const setVisibility = useCallback(
+    (nextAppearOffline: boolean) => {
+      sendWs({
+        type: 'presence:visibility',
+        payload: { appearOffline: nextAppearOffline },
+      });
+    },
+    [sendWs]
+  );
+
+  const updateGamePresence = useCallback(
+    (nextGame: string | null) => {
+      sendWs({
+        type: 'presence:game',
+        payload: { currentGame: nextGame },
+      });
+    },
+    [sendWs]
+  );
+
+  const sendChatMessage = useCallback(
+    (text: string) => {
+      const cleaned = text.trim();
+      if (!cleaned) return;
+      sendWs({
+        type: 'chat:send',
+        payload: { text: cleaned },
+      });
+    },
+    [sendWs]
+  );
+
+  const addFriendByCode = useCallback(
+    (rawCode: string) => {
+      const normalized = normalizeUserCode(rawCode);
+
+      // Secret codes
+      if (normalized === 'GH-67674L') {
+        onUnlockAppOwner();
+        sendWs({
+          type: 'profile:update',
+          payload: {
+            nick: nickRef.current.trim() || 'Convidado',
+            avatar: avatarRef.current,
+            isAppOwner: true,
+          },
+        });
+        setFriendFeedback(null);
+        return;
+      }
+
+      if (normalized === 'HE-4255I') {
+        onTriggerJumpscare();
+        setFriendFeedback(null);
+        return;
+      }
+
+      if (normalized.length < 4) {
+        setFriendFeedback({ type: 'error', text: 'Digite um código válido (ex: GR-7K4M92).' });
+        return;
+      }
+      if (normalized === userCodeRef.current) {
+        setFriendFeedback({ type: 'error', text: 'Esse é o seu próprio código.' });
+        return;
+      }
+      setFriendFeedback(null);
+      sendWs({
+        type: 'friend:request',
+        payload: { friendCode: normalized },
+      });
+    },
+    [onUnlockAppOwner, onTriggerJumpscare, sendWs]
+  );
+
+  const respondToFriendRequest = useCallback(
+    (requestId: string, accept: boolean) => {
+      setIncomingFriendRequests((prev) => prev.filter((r) => r.id !== requestId));
+      sendWs({
+        type: 'friend:respond',
+        payload: { requestId, accept },
+      });
+    },
+    [sendWs]
+  );
+
+  const removeFriend = useCallback((targetCode: string) => {
+    const nextCodes = friendCodesRef.current.filter((c) => c !== targetCode);
+    setFriendCodes(nextCodes);
+    saveStoredFriendCodes(nextCodes);
+    setFriends((prev) => prev.filter((f) => f.userCode !== targetCode));
+  }, []);
+
+  const inviteFriendToRoom = useCallback(
+    (friendCode: string, targetRoomId: string) => {
+      sendWs({
+        type: 'friend:invite',
+        payload: { friendCode, roomId: targetRoomId },
+      });
+    },
+    [sendWs]
+  );
+
+  const dismissInvite = useCallback((inviteId: string) => {
+    setIncomingInvites((prev) => prev.filter((inv) => inv.id !== inviteId));
+  }, []);
+
+  const requestFriendScreenShare = useCallback(
+    (friendCode: string, targetRoomId?: string | null) => {
+      sendWs({
+        type: 'friend:request-screen',
+        payload: { friendCode, roomId: targetRoomId ?? roomIdRef.current },
+      });
+    },
+    [sendWs]
+  );
+
+  const dismissScreenRequest = useCallback((requestId: string) => {
+    setIncomingScreenRequests((prev) => prev.filter((r) => r.id !== requestId));
+  }, []);
+
+  // Host powers
+  const respondToJoinRequest = useCallback(
+    (requestId: string, accept: boolean) => {
+      setIncomingJoinRequests((prev) => prev.filter((r) => r.requestId !== requestId));
+      sendWs({
+        type: 'room:respond-join',
+        payload: { requestId, accept },
+      });
+    },
+    [sendWs]
+  );
+
+  const setRoomLimit = useCallback(
+    (limit: number | null) => {
+      sendWs({
+        type: 'room:set-limit',
+        payload: { maxParticipants: limit },
+      });
+    },
+    [sendWs]
+  );
+
+  const transferHost = useCallback(
+    (targetParticipantId: string) => {
+      sendWs({
+        type: 'room:transfer-host',
+        payload: { targetParticipantId },
+      });
+    },
+    [sendWs]
+  );
+
+  const muteParticipant = useCallback(
+    (targetParticipantId: string) => {
+      sendWs({
+        type: 'room:mute-participant',
+        payload: { targetParticipantId },
+      });
+    },
+    [sendWs]
+  );
+
+  const kickParticipant = useCallback(
+    (targetParticipantId: string) => {
+      sendWs({
+        type: 'room:kick-participant',
+        payload: { targetParticipantId },
+      });
+    },
+    [sendWs]
+  );
+
+  const cancelPendingJoin = useCallback(() => {
+    if (roomIdRef.current) {
+      sendWs({
+        type: 'room:cancel-join',
+        payload: { roomId: roomIdRef.current },
+      });
+    }
+    setJoinStatus('idle');
+    setJoinDeclinedReason(null);
+  }, [sendWs]);
+
+  // Persistent WebSocket connection
+  useEffect(() => {
+    let disposed = false;
+    let attempt = 0;
+
+    const connect = () => {
+      if (disposed) return;
+      setConnectionStatus(attempt === 0 ? 'connecting' : 'reconnecting');
+
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws`;
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        attempt = 0;
+        setConnectionStatus('connected');
+        setErrorMsg(null);
+
+        ws.send(
+          JSON.stringify({
+            type: 'user:register',
+            payload: {
+              userCode: userCodeRef.current,
+              nick: nickRef.current.trim() || 'Convidado',
+              avatar: avatarRef.current,
+              appearOffline: appearOfflineRef.current,
+              isAppOwner: isAppOwnerRef.current,
+              currentGame: currentGameRef.current,
+            },
+          } satisfies ClientToServerMessage)
+        );
+
+        if (friendCodesRef.current.length > 0) {
+          ws.send(
+            JSON.stringify({
+              type: 'friends:sync',
+              payload: { friendCodes: friendCodesRef.current },
+            } satisfies ClientToServerMessage)
+          );
+        }
+
+        if (roomIdRef.current) {
+          ws.send(
+            JSON.stringify({
+              type: 'room:join',
+              payload: {
+                roomId: roomIdRef.current,
+                userCode: userCodeRef.current,
+                nick: nickRef.current.trim() || 'Convidado',
+                avatar: avatarRef.current,
+                appearOffline: appearOfflineRef.current,
+                isAppOwner: isAppOwnerRef.current,
+                currentGame: currentGameRef.current,
+                joinSource: joinSourceRef.current,
+              },
+            } satisfies ClientToServerMessage)
+          );
+        }
+      };
+
+      ws.onmessage = (event) => {
+        let msg: ServerToClientMessage;
+        try {
+          msg = JSON.parse(event.data) as ServerToClientMessage;
+        } catch {
+          return;
+        }
+
+        if (msg.type === 'friend:request-sent') {
+          setFriendFeedback({
+            type: 'success',
+            text: `Convite de amizade enviado para ${msg.payload.friendNick}.`,
+          });
+          return;
+        }
+
+        if (msg.type === 'friend:request-received') {
+          const req = msg.payload.request;
+          setIncomingFriendRequests((prev) => {
+            if (prev.some((r) => r.id === req.id)) return prev;
+            playFriendRequestSound();
+            return [req, ...prev];
+          });
+          return;
+        }
+
+        if (msg.type === 'friend:added') {
+          const added = msg.payload.friend;
+          setFriendCodes((prev) => {
+            if (prev.includes(added.userCode)) return prev;
+            const next = [added.userCode, ...prev];
+            saveStoredFriendCodes(next);
+            return next;
+          });
+          setFriends((prev) => {
+            const exists = prev.some((f) => f.userCode === added.userCode);
+            if (exists) {
+              return prev.map((f) => (f.userCode === added.userCode ? added : f));
+            }
+            return [added, ...prev];
+          });
+          setFriendFeedback({
+            type: 'success',
+            text: `${added.nick} (${added.userCode}) agora está na sua lista de amigos.`,
+          });
+          return;
+        }
+
+        if (msg.type === 'friend:error') {
+          setFriendFeedback({ type: 'error', text: msg.payload.message });
+          return;
+        }
+
+        if (msg.type === 'friends:status') {
+          setFriends((prev) =>
+            areFriendListsEqual(prev, msg.payload.friends) ? prev : msg.payload.friends
+          );
+          return;
+        }
+
+        if (msg.type === 'friend:invite-received') {
+          const inv = msg.payload.invite;
+          setIncomingInvites((prev) => {
+            if (prev.some((i) => i.id === inv.id)) return prev;
+            playRoomInviteSound();
+            return [inv, ...prev];
+          });
+          return;
+        }
+
+        if (msg.type === 'friend:invite-sent') {
+          setFriendFeedback({
+            type: 'success',
+            text: `Convite enviado para ${msg.payload.friendNick}.`,
+          });
+          return;
+        }
+
+        if (msg.type === 'friend:screen-requested') {
+          const req = msg.payload.request;
+          setIncomingScreenRequests((prev) => {
+            if (prev.some((r) => r.id === req.id)) return prev;
+            playScreenNudgeSound();
+            return [req, ...prev];
+          });
+          return;
+        }
+
+        if (msg.type === 'friend:screen-request-sent') {
+          setFriendFeedback({
+            type: 'success',
+            text: `Pedido de tela enviado para ${msg.payload.friendNick}.`,
+          });
+          return;
+        }
+
+        if (msg.type === 'room:pending') {
+          setJoinStatus('pending');
+          setJoinDeclinedReason(null);
+          return;
+        }
+
+        if (msg.type === 'room:join-declined') {
+          setJoinStatus('declined');
+          setJoinDeclinedReason(msg.payload.reason);
+          return;
+        }
+
+        if (msg.type === 'room:join-request') {
+          const req = msg.payload.request;
+          setIncomingJoinRequests((prev) => {
+            if (prev.some((r) => r.requestId === req.requestId)) return prev;
+            playJoinRequestSound();
+            return [req, ...prev];
+          });
+          return;
+        }
+
+        if (msg.type === 'room:join-request-resolved') {
+          setIncomingJoinRequests((prev) =>
+            prev.filter((r) => r.requestId !== msg.payload.requestId)
+          );
+          return;
+        }
+
+        if (msg.type === 'room:state') {
+          selfIdRef.current = msg.payload.selfId;
+          setSelfId(msg.payload.selfId);
+          setHostId(msg.payload.hostId);
+          setMaxParticipants(msg.payload.maxParticipants);
+          setJoinStatus('joined');
+          setJoinDeclinedReason(null);
+          setParticipants(msg.payload.participants);
+          setMessages(msg.payload.messages);
+
+          if (playedJoinForRoomRef.current !== msg.payload.roomId) {
+            playedJoinForRoomRef.current = msg.payload.roomId;
+            playCallJoinSound();
+          }
+
+          const activePeerIds = new Set<string>();
+          for (const p of msg.payload.participants) {
+            if (p.id !== msg.payload.selfId) {
+              activePeerIds.add(p.id);
+              getOrCreatePeer(p.id);
+            }
+          }
+          for (const existingPeerId of Array.from(peersRef.current.keys())) {
+            if (!activePeerIds.has(existingPeerId)) {
+              removePeer(existingPeerId);
+            }
+          }
+          if (localScreenRef.current || localCameraRef.current || localMicRef.current) {
+            syncMediaStateToServer();
+          }
+          return;
+        }
+
+        if (msg.type === 'room:settings') {
+          setHostId(msg.payload.hostId);
+          setMaxParticipants(msg.payload.maxParticipants);
+          return;
+        }
+
+        if (msg.type === 'media:force-mute') {
+          forceMuteLocalMic();
+          playMicSound(false);
+          setErrorMsg(`O anfitrião ${msg.payload.byNick} silenciou o seu microfone.`);
+          return;
+        }
+
+        if (msg.type === 'room:kicked') {
+          playedJoinForRoomRef.current = null;
+          playCallLeaveSound();
+          cleanupAllRoomMediaAndPeers();
+          setJoinStatus('idle');
+          setErrorMsg(
+            `Você foi expulso da sala ${msg.payload.roomId} pelo anfitrião ${msg.payload.byNick}.`
+          );
+          onKickedFromRoomRef.current?.(msg.payload.roomId, msg.payload.byNick);
+          return;
+        }
+
+        if (msg.type === 'user:joined') {
+          const joined = msg.payload.participant;
+          setParticipants((prev) => {
+            if (prev.some((p) => p.id === joined.id)) {
+              return prev.map((p) => (p.id === joined.id ? joined : p));
+            }
+            return [...prev, joined];
+          });
+          if (joined.id !== selfIdRef.current) {
+            playCallJoinSound();
+            getOrCreatePeer(joined.id);
+          }
+          return;
+        }
+
+        if (msg.type === 'user:updated') {
+          const updated = msg.payload.participant;
+          setParticipants((prev) =>
+            prev.map((p) => (p.id === updated.id ? updated : p))
+          );
+          if (updated.id !== selfIdRef.current) {
+            setRemoteStreamsByPeer((prev) => {
+              const streams = prev[updated.id];
+              if (!streams) return prev;
+              const filtered = streams.filter((s) => {
+                if (updated.screenStreamId && s.id === updated.screenStreamId) {
+                  return updated.isSharingScreen && s.getTracks().some((t) => t.readyState === 'live');
+                }
+                if (updated.cameraStreamId && s.id === updated.cameraStreamId) {
+                  return updated.isCameraOn && s.getTracks().some((t) => t.readyState === 'live');
+                }
+                if (updated.micStreamId && s.id === updated.micStreamId) {
+                  return updated.isMicOn && s.getTracks().some((t) => t.readyState === 'live');
+                }
+                const hasVideo = s.getVideoTracks().length > 0;
+                if (hasVideo && !updated.isSharingScreen && !updated.isCameraOn) return false;
+                if (!hasVideo && !updated.isMicOn) return false;
+                return s.getTracks().some((t) => t.readyState === 'live');
+              });
+              return { ...prev, [updated.id]: filtered };
+            });
+          }
+          return;
+        }
+
+        if (msg.type === 'user:left') {
+          const leftId = msg.payload.participantId;
+          setParticipants((prev) => prev.filter((p) => p.id !== leftId));
+          if (leftId !== selfIdRef.current) {
+            playCallLeaveSound();
+          }
+          removePeer(leftId);
+          return;
+        }
+
+        if (msg.type === 'chat:message') {
+          const chatMsg = msg.payload.message;
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === chatMsg.id)) return prev;
+            return [...prev, chatMsg];
+          });
+          return;
+        }
+
+        if (msg.type === 'rtc:signal') {
+          void handleRtcSignal(
+            msg.payload.fromId,
+            msg.payload.description,
+            msg.payload.candidate
+          );
+          return;
+        }
+
+        if (msg.type === 'error') {
+          setErrorMsg(msg.payload.message);
+        }
+      };
+
+      ws.onclose = () => {
+        if (disposed) return;
+        attempt += 1;
+        setConnectionStatus('reconnecting');
+        const delay = Math.min(1000 * Math.pow(1.5, attempt), 6000);
+        reconnectTimerRef.current = window.setTimeout(connect, delay);
+      };
+
+      ws.onerror = () => {
+        setConnectionStatus('reconnecting');
+      };
+    };
+
+    connect();
+
+    const syncFriendsNow = () => {
+      if (friendCodesRef.current.length > 0 && document.visibilityState === 'visible') {
+        sendWs({
+          type: 'friends:sync',
+          payload: { friendCodes: friendCodesRef.current },
+        });
+      }
+    };
+
+    const friendsSyncTimer = window.setInterval(syncFriendsNow, 12000);
+    document.addEventListener('visibilitychange', syncFriendsNow);
+
+    return () => {
+      disposed = true;
+      clearInterval(friendsSyncTimer);
+      document.removeEventListener('visibilitychange', syncFriendsNow);
+      if (reconnectTimerRef.current !== null) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      cleanupAllRoomMediaAndPeers();
+    };
+  }, [cleanupAllRoomMediaAndPeers, forceMuteLocalMic, getOrCreatePeer, handleRtcSignal, removePeer, sendWs, syncMediaStateToServer]);
+
+  useEffect(() => {
+    const prevRoomId = prevRoomIdRef.current;
+    prevRoomIdRef.current = roomId;
+
+    if (roomId) {
+      setJoinStatus('pending');
+      setJoinDeclinedReason(null);
+      sendWs({
+        type: 'room:join',
+        payload: {
+          roomId,
+          userCode: userCodeRef.current,
+          nick: nickRef.current.trim() || 'Convidado',
+          avatar: avatarRef.current,
+          appearOffline: appearOfflineRef.current,
+          isAppOwner: isAppOwnerRef.current,
+          currentGame: currentGameRef.current,
+          joinSource: joinSourceRef.current,
+        },
+      });
+    } else {
+      if (prevRoomId && playedJoinForRoomRef.current === prevRoomId) {
+        playedJoinForRoomRef.current = null;
+        playCallLeaveSound();
+      }
+      setJoinStatus('idle');
+      setJoinDeclinedReason(null);
+      sendWs({ type: 'room:leave', payload: {} });
+      cleanupAllRoomMediaAndPeers();
+    }
+  }, [roomId, sendWs, cleanupAllRoomMediaAndPeers]);
+
+  return {
+    connectionStatus,
+    joinStatus,
+    joinDeclinedReason,
+    selfId,
+    hostId,
+    maxParticipants,
+    participants,
+    messages,
+    errorMsg,
+    screenBlockedByIframe,
+    friends,
+    friendFeedback,
+    incomingFriendRequests,
+    incomingInvites,
+    incomingJoinRequests,
+    incomingScreenRequests,
+    localScreenStream,
+    localCameraStream,
+    localMicStream,
+    isDeafened,
+    screenQuality,
+    setScreenQuality,
+    remoteStreamsByPeer,
+    startScreenShare,
+    stopScreenShare,
+    detectOpenGame,
+    toggleCamera,
+    toggleMic,
+    toggleDeafen,
+    updateProfile,
+    setVisibility,
+    updateGamePresence,
+    sendChatMessage,
+    addFriendByCode,
+    respondToFriendRequest,
+    removeFriend,
+    inviteFriendToRoom,
+    dismissInvite,
+    requestFriendScreenShare,
+    dismissScreenRequest,
+    respondToJoinRequest,
+    setRoomLimit,
+    transferHost,
+    muteParticipant,
+    kickParticipant,
+    cancelPendingJoin,
+    clearFriendFeedback: () => setFriendFeedback(null),
+    clearError: () => {
+      setErrorMsg(null);
+      setScreenBlockedByIframe(false);
+    },
+  };
+}

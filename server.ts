@@ -1,0 +1,1320 @@
+import express from 'express';
+import http from 'http';
+import path from 'path';
+import fs from 'fs';
+import { randomUUID } from 'crypto';
+import { WebSocketServer, WebSocket } from 'ws';
+import type {
+  Participant,
+  ChatMessage,
+  FriendProfile,
+  IncomingFriendRequest,
+  IncomingJoinRequest,
+  ClientToServerMessage,
+  ServerToClientMessage,
+} from './src/types/room.ts';
+
+interface StoredUserRecord {
+  userCode: string;
+  nick: string;
+  avatar: string | null;
+  isAppOwner: boolean;
+  lastSeen: number;
+}
+
+interface PendingFriendRequestRecord {
+  id: string;
+  fromUserCode: string;
+  fromNick: string;
+  fromAvatar: string | null;
+  fromIsAppOwner: boolean;
+  toUserCode: string;
+  createdAt: number;
+}
+
+interface PendingJoinEntry {
+  request: IncomingJoinRequest;
+  requesterClient: ConnectedClient;
+  appearOffline: boolean;
+}
+
+interface ConnectedClient {
+  id: string;
+  ws: WebSocket;
+  userCode: string | null;
+  nick: string;
+  avatar: string | null;
+  appearOffline: boolean;
+  isAppOwner: boolean;
+  currentGame: string | null;
+  roomId: string | null;
+  pendingRoomId: string | null;
+  participant: Participant | null;
+}
+
+interface RoomState {
+  id: string;
+  hostId: string | null;
+  maxParticipants: number | null;
+  clients: Map<string, ConnectedClient>;
+  invitedUserCodes: Set<string>;
+  pendingRequests: Map<string, PendingJoinEntry>;
+  messages: ChatMessage[];
+}
+
+const PORT = process.env.NODE_ENV === 'production' ? Number(process.env.PORT) || 3000 : 3000;
+const MAX_CHAT_HISTORY = 80;
+const MAX_AVATAR_BYTES = 200_000;
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+
+const rooms = new Map<string, RoomState>();
+const onlineByUserCode = new Map<string, Set<ConnectedClient>>();
+const userRegistry = new Map<string, StoredUserRecord>();
+const pendingFriendRequests = new Map<string, PendingFriendRequestRecord>();
+const queuedAddedFriends = new Map<string, FriendProfile[]>();
+
+function loadUsersFromDisk() {
+  try {
+    if (!fs.existsSync(USERS_FILE)) return;
+    const raw = fs.readFileSync(USERS_FILE, 'utf-8');
+    const parsed = JSON.parse(raw) as Record<string, StoredUserRecord>;
+    for (const [code, rec] of Object.entries(parsed)) {
+      if (rec && typeof rec.userCode === 'string') {
+        userRegistry.set(code, {
+          ...rec,
+          isAppOwner: Boolean(rec.isAppOwner),
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load users registry:', err);
+  }
+}
+
+let saveTimer: NodeJS.Timeout | null = null;
+function scheduleSaveUsersToDisk() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      const obj: Record<string, StoredUserRecord> = {};
+      for (const [code, rec] of userRegistry.entries()) {
+        obj[code] = rec;
+      }
+      fs.writeFileSync(USERS_FILE, JSON.stringify(obj), 'utf-8');
+    } catch (err) {
+      console.warn('Could not persist users registry:', err);
+    }
+  }, 500);
+}
+
+loadUsersFromDisk();
+
+function sanitizeRoomId(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 24);
+  return cleaned.length >= 2 ? cleaned : `GANG-${randomUUID().slice(0, 4).toUpperCase()}`;
+}
+
+function sanitizeUserCode(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/^#/, '')
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 16);
+}
+
+function sanitizeNick(raw: string): string {
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 24);
+  return cleaned || 'Convidado';
+}
+
+function sanitizeAvatar(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  if (raw.length > MAX_AVATAR_BYTES) return null;
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(raw)) {
+    return raw;
+  }
+  return null;
+}
+
+function sanitizeGame(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 40);
+  return cleaned || null;
+}
+
+function sendJson(ws: WebSocket, message: ServerToClientMessage) {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(message));
+  }
+}
+
+function broadcastToRoom(
+  room: RoomState,
+  message: ServerToClientMessage,
+  excludeClientId?: string
+) {
+  for (const [id, client] of room.clients.entries()) {
+    if (excludeClientId && id === excludeClientId) continue;
+    sendJson(client.ws, message);
+  }
+}
+
+function registerClientCode(
+  client: ConnectedClient,
+  userCode: string,
+  nick: string,
+  avatar: string | null,
+  appearOffline: boolean,
+  isAppOwner: boolean,
+  currentGame: string | null
+) {
+  if (!userCode) return;
+
+  if (!client.userCode) {
+    client.userCode = userCode;
+    let set = onlineByUserCode.get(userCode);
+    if (!set) {
+      set = new Set();
+      onlineByUserCode.set(userCode, set);
+    }
+    set.add(client);
+  }
+
+  client.nick = nick;
+  client.avatar = avatar;
+  client.appearOffline = appearOffline;
+  client.isAppOwner = isAppOwner;
+  client.currentGame = currentGame;
+
+  userRegistry.set(client.userCode, {
+    userCode: client.userCode,
+    nick,
+    avatar,
+    isAppOwner,
+    lastSeen: Date.now(),
+  });
+  scheduleSaveUsersToDisk();
+
+  // Deliver any pending friend requests waiting for this userCode
+  for (const req of pendingFriendRequests.values()) {
+    if (req.toUserCode === client.userCode) {
+      const payloadReq: IncomingFriendRequest = {
+        id: req.id,
+        fromUserCode: req.fromUserCode,
+        fromNick: req.fromNick,
+        fromAvatar: req.fromAvatar,
+        fromIsAppOwner: req.fromIsAppOwner,
+        createdAt: req.createdAt,
+      };
+      sendJson(client.ws, {
+        type: 'friend:request-received',
+        payload: { request: payloadReq },
+      });
+    }
+  }
+
+  // Deliver any accepted friend additions that happened while offline
+  const queued = queuedAddedFriends.get(client.userCode);
+  if (queued && queued.length > 0) {
+    for (const friend of queued) {
+      sendJson(client.ws, {
+        type: 'friend:added',
+        payload: { friend },
+      });
+    }
+    queuedAddedFriends.delete(client.userCode);
+  }
+}
+
+function unregisterClientCode(client: ConnectedClient) {
+  if (!client.userCode) return;
+  const set = onlineByUserCode.get(client.userCode);
+  if (set) {
+    set.delete(client);
+    if (set.size === 0) {
+      onlineByUserCode.delete(client.userCode);
+    }
+  }
+}
+
+function buildFriendProfile(code: string): FriendProfile | null {
+  const activeSet = onlineByUserCode.get(code);
+  if (activeSet && activeSet.size > 0) {
+    const clients = Array.from(activeSet);
+    const visibleClients = clients.filter((c) => !c.appearOffline);
+
+    if (visibleClients.length > 0) {
+      const primary =
+        visibleClients.find((c) => c.roomId !== null) ??
+        visibleClients[visibleClients.length - 1];
+      return {
+        userCode: code,
+        nick: primary.nick,
+        avatar: primary.avatar,
+        isAppOwner: primary.isAppOwner,
+        online: true,
+        currentRoomId: primary.roomId,
+        currentGame: primary.currentGame,
+        isSharingScreen: Boolean(primary.participant?.isSharingScreen),
+      };
+    }
+
+    const latest = clients[clients.length - 1];
+    return {
+      userCode: code,
+      nick: latest.nick,
+      avatar: latest.avatar,
+      isAppOwner: latest.isAppOwner,
+      online: false,
+      currentRoomId: null,
+      currentGame: null,
+      isSharingScreen: false,
+    };
+  }
+
+  const stored = userRegistry.get(code);
+  if (!stored) return null;
+
+  return {
+    userCode: stored.userCode,
+    nick: stored.nick,
+    avatar: stored.avatar,
+    isAppOwner: Boolean(stored.isAppOwner),
+    online: false,
+    currentRoomId: null,
+    currentGame: null,
+    isSharingScreen: false,
+  };
+}
+
+function addSystemMessage(room: RoomState, text: string) {
+  const msg: ChatMessage = {
+    id: randomUUID(),
+    senderId: 'system',
+    senderNick: 'gang rec',
+    senderAvatar: null,
+    text,
+    createdAt: Date.now(),
+    kind: 'system',
+  };
+  room.messages.push(msg);
+  if (room.messages.length > MAX_CHAT_HISTORY) {
+    room.messages = room.messages.slice(-MAX_CHAT_HISTORY);
+  }
+  broadcastToRoom(room, { type: 'chat:message', payload: { message: msg } });
+}
+
+function cancelPendingJoin(client: ConnectedClient) {
+  if (!client.pendingRoomId) return;
+  const room = rooms.get(client.pendingRoomId);
+  const pendingRoomId = client.pendingRoomId;
+  client.pendingRoomId = null;
+
+  if (!room) return;
+  for (const [reqId, entry] of Array.from(room.pendingRequests.entries())) {
+    if (entry.requesterClient.id === client.id) {
+      room.pendingRequests.delete(reqId);
+      const host = room.hostId ? room.clients.get(room.hostId) : null;
+      if (host) {
+        sendJson(host.ws, {
+          type: 'room:join-request-resolved',
+          payload: { requestId: reqId },
+        });
+      }
+    }
+  }
+
+  if (room.clients.size === 0 && room.pendingRequests.size === 0) {
+    rooms.delete(pendingRoomId);
+  }
+}
+
+function forwardPendingRequestsToHost(room: RoomState) {
+  if (!room.hostId) return;
+  const host = room.clients.get(room.hostId);
+  if (!host) return;
+  for (const entry of room.pendingRequests.values()) {
+    sendJson(host.ws, {
+      type: 'room:join-request',
+      payload: { request: entry.request },
+    });
+  }
+}
+
+function admitClientToRoom(client: ConnectedClient, room: RoomState) {
+  client.pendingRoomId = null;
+  const alreadyInRoom = room.clients.has(client.id);
+  const isFirst = room.clients.size === 0 || !room.hostId;
+  if (isFirst) {
+    room.hostId = client.id;
+  }
+
+  const participant: Participant = {
+    id: client.id,
+    userCode: client.userCode || 'GR-0000',
+    nick: client.nick,
+    avatar: client.avatar,
+    isAppOwner: client.isAppOwner,
+    isHost: room.hostId === client.id,
+    isSharingScreen: false,
+    isCameraOn: false,
+    isMicOn: false,
+    isDeafened: false,
+    currentGame: client.currentGame,
+    screenStreamId: null,
+    cameraStreamId: null,
+    micStreamId: null,
+    screenQuality: null,
+    joinedAt: Date.now(),
+  };
+
+  client.roomId = room.id;
+  client.participant = participant;
+  room.clients.set(client.id, client);
+
+  const participants = Array.from(room.clients.values())
+    .map((c) => c.participant)
+    .filter((p): p is Participant => p !== null);
+
+  sendJson(client.ws, {
+    type: 'room:state',
+    payload: {
+      roomId: room.id,
+      selfId: client.id,
+      hostId: room.hostId || client.id,
+      maxParticipants: room.maxParticipants,
+      participants,
+      messages: room.messages,
+    },
+  });
+
+  if (!alreadyInRoom) {
+    broadcastToRoom(
+      room,
+      { type: 'user:joined', payload: { participant } },
+      client.id
+    );
+    addSystemMessage(room, `${client.nick} entrou na call.`);
+  }
+}
+
+function leaveCurrentRoom(client: ConnectedClient) {
+  cancelPendingJoin(client);
+
+  if (!client.roomId) return;
+  const room = rooms.get(client.roomId);
+  if (!room) {
+    client.roomId = null;
+    client.participant = null;
+    return;
+  }
+
+  const departedNick = client.participant?.nick;
+  const wasHost = room.hostId === client.id;
+  room.clients.delete(client.id);
+  client.roomId = null;
+  client.participant = null;
+
+  broadcastToRoom(room, {
+    type: 'user:left',
+    payload: { participantId: client.id },
+  });
+
+  if (departedNick && room.clients.size > 0) {
+    addSystemMessage(room, `${departedNick} saiu da call.`);
+  }
+
+  // Delete ephemeral room & minichat history immediately when call ends
+  if (room.clients.size === 0) {
+    for (const entry of room.pendingRequests.values()) {
+      entry.requesterClient.pendingRoomId = null;
+      sendJson(entry.requesterClient.ws, {
+        type: 'room:join-declined',
+        payload: {
+          roomId: room.id,
+          reason: 'A call foi encerrada.',
+        },
+      });
+    }
+    room.pendingRequests.clear();
+    room.messages = [];
+    rooms.delete(room.id);
+    return;
+  }
+
+  // Host succession: transfer to the remaining participant who has been in the room the longest
+  if (wasHost) {
+    const remaining = Array.from(room.clients.values())
+      .filter((c) => c.participant !== null)
+      .sort((a, b) => (a.participant!.joinedAt - b.participant!.joinedAt));
+
+    const nextHost = remaining[0];
+    if (nextHost && nextHost.participant) {
+      room.hostId = nextHost.id;
+      nextHost.participant = {
+        ...nextHost.participant,
+        isHost: true,
+      };
+      broadcastToRoom(room, {
+        type: 'room:settings',
+        payload: {
+          hostId: room.hostId,
+          maxParticipants: room.maxParticipants,
+        },
+      });
+      broadcastToRoom(room, {
+        type: 'user:updated',
+        payload: { participant: nextHost.participant },
+      });
+      addSystemMessage(room, `${nextHost.participant.nick} agora é o anfitrião da sala.`);
+      forwardPendingRequestsToHost(room);
+    }
+  }
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json());
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'display-capture=*, camera=*, microphone=*');
+    next();
+  });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, rooms: rooms.size, onlineUsers: onlineByUserCode.size });
+  });
+
+  app.get('/api/config', (_req, res) => {
+    const rawPublicUrl = (process.env.PUBLIC_APP_URL || '').trim();
+    const rawAppUrl = (process.env.APP_URL || '').trim();
+    const candidate =
+      rawPublicUrl && rawPublicUrl.startsWith('http')
+        ? rawPublicUrl
+        : rawAppUrl && !rawAppUrl.includes('MY_APP_URL') && rawAppUrl.startsWith('http')
+          ? rawAppUrl.replace('://ais-dev-', '://ais-pre-')
+          : '';
+    res.json({ appUrl: candidate ? candidate.replace(/\/+$/, '') : '' });
+  });
+
+  app.get('/api/rooms/:roomId', (req, res) => {
+    const roomId = sanitizeRoomId(req.params.roomId || '');
+    const room = rooms.get(roomId);
+    if (!room) {
+      res.json({
+        roomId,
+        participantCount: 0,
+        activeSharers: 0,
+        maxParticipants: null,
+      });
+      return;
+    }
+    let activeSharers = 0;
+    for (const c of room.clients.values()) {
+      if (c.participant?.isSharingScreen) activeSharers += 1;
+    }
+    res.json({
+      roomId,
+      participantCount: room.clients.size,
+      activeSharers,
+      maxParticipants: room.maxParticipants,
+    });
+  });
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  wss.on('connection', (ws) => {
+    const tagged = ws as WebSocket & { _isAliveFlag?: boolean };
+    tagged._isAliveFlag = true;
+    ws.on('pong', () => {
+      tagged._isAliveFlag = true;
+    });
+
+    const client: ConnectedClient = {
+      id: randomUUID(),
+      ws,
+      userCode: null,
+      nick: 'Convidado',
+      avatar: null,
+      appearOffline: false,
+      isAppOwner: false,
+      currentGame: null,
+      roomId: null,
+      pendingRoomId: null,
+      participant: null,
+    };
+
+    ws.on('message', (rawData) => {
+      let parsed: ClientToServerMessage;
+      try {
+        parsed = JSON.parse(rawData.toString()) as ClientToServerMessage;
+      } catch {
+        sendJson(ws, { type: 'error', payload: { message: 'Mensagem inválida.' } });
+        return;
+      }
+
+      if (parsed.type === 'user:register') {
+        const userCode = sanitizeUserCode(parsed.payload.userCode || '');
+        const nick = sanitizeNick(parsed.payload.nick || '');
+        const avatar = sanitizeAvatar(parsed.payload.avatar);
+        const appearOffline = Boolean(parsed.payload.appearOffline);
+        const isAppOwner = Boolean(parsed.payload.isAppOwner);
+        const currentGame = sanitizeGame(parsed.payload.currentGame);
+        if (userCode.length < 4) return;
+
+        registerClientCode(client, userCode, nick, avatar, appearOffline, isAppOwner, currentGame);
+        sendJson(ws, {
+          type: 'user:registered',
+          payload: { userCode: client.userCode || userCode },
+        });
+        return;
+      }
+
+      if (parsed.type === 'presence:visibility') {
+        client.appearOffline = Boolean(parsed.payload.appearOffline);
+        return;
+      }
+
+      if (parsed.type === 'presence:game') {
+        const nextGame = sanitizeGame(parsed.payload.currentGame);
+        client.currentGame = nextGame;
+        if (client.roomId && client.participant) {
+          const room = rooms.get(client.roomId);
+          if (room) {
+            client.participant = {
+              ...client.participant,
+              currentGame: nextGame,
+            };
+            broadcastToRoom(room, {
+              type: 'user:updated',
+              payload: { participant: client.participant },
+            });
+          }
+        }
+        return;
+      }
+
+      if (parsed.type === 'friend:request') {
+        const targetCode = sanitizeUserCode(parsed.payload.friendCode || '');
+        if (targetCode.length < 4) {
+          sendJson(ws, {
+            type: 'friend:error',
+            payload: { message: 'Digite um código de amigo válido.' },
+          });
+          return;
+        }
+        if (client.userCode && targetCode === client.userCode) {
+          sendJson(ws, {
+            type: 'friend:error',
+            payload: { message: 'Você não pode adicionar seu próprio código.' },
+          });
+          return;
+        }
+
+        const profile = buildFriendProfile(targetCode);
+        if (!profile) {
+          sendJson(ws, {
+            type: 'friend:error',
+            payload: {
+              message: `Código ${targetCode} não encontrado. Peça para seu amigo abrir o gang rec primeiro.`,
+            },
+          });
+          return;
+        }
+
+        // Prevent duplicate pending request from same sender to same target
+        let existingReq: PendingFriendRequestRecord | null = null;
+        for (const r of pendingFriendRequests.values()) {
+          if (r.fromUserCode === client.userCode && r.toUserCode === targetCode) {
+            existingReq = r;
+            break;
+          }
+        }
+
+        const reqRecord: PendingFriendRequestRecord = existingReq ?? {
+          id: randomUUID(),
+          fromUserCode: client.userCode || '',
+          fromNick: client.nick,
+          fromAvatar: client.avatar,
+          fromIsAppOwner: client.isAppOwner,
+          toUserCode: targetCode,
+          createdAt: Date.now(),
+        };
+        pendingFriendRequests.set(reqRecord.id, reqRecord);
+
+        const targets = onlineByUserCode.get(targetCode);
+        if (targets && targets.size > 0) {
+          for (const t of targets) {
+            sendJson(t.ws, {
+              type: 'friend:request-received',
+              payload: {
+                request: {
+                  id: reqRecord.id,
+                  fromUserCode: reqRecord.fromUserCode,
+                  fromNick: reqRecord.fromNick,
+                  fromAvatar: reqRecord.fromAvatar,
+                  fromIsAppOwner: reqRecord.fromIsAppOwner,
+                  createdAt: reqRecord.createdAt,
+                },
+              },
+            });
+          }
+        }
+
+        sendJson(ws, {
+          type: 'friend:request-sent',
+          payload: {
+            friendCode: targetCode,
+            friendNick: profile.nick,
+          },
+        });
+        return;
+      }
+
+      if (parsed.type === 'friend:respond') {
+        const req = pendingFriendRequests.get(parsed.payload.requestId);
+        if (!req || req.toUserCode !== client.userCode) {
+          return;
+        }
+        pendingFriendRequests.delete(req.id);
+
+        if (!parsed.payload.accept) {
+          return;
+        }
+
+        const senderProfile = buildFriendProfile(req.fromUserCode);
+        const receiverProfile = buildFriendProfile(req.toUserCode);
+
+        if (senderProfile) {
+          sendJson(ws, {
+            type: 'friend:added',
+            payload: { friend: senderProfile },
+          });
+        }
+
+        if (receiverProfile) {
+          const senderSockets = onlineByUserCode.get(req.fromUserCode);
+          if (senderSockets && senderSockets.size > 0) {
+            for (const s of senderSockets) {
+              sendJson(s.ws, {
+                type: 'friend:added',
+                payload: { friend: receiverProfile },
+              });
+            }
+          } else {
+            const q = queuedAddedFriends.get(req.fromUserCode) ?? [];
+            q.push(receiverProfile);
+            queuedAddedFriends.set(req.fromUserCode, q);
+          }
+        }
+        return;
+      }
+
+      if (parsed.type === 'friends:sync') {
+        const codes = Array.isArray(parsed.payload.friendCodes)
+          ? parsed.payload.friendCodes.slice(0, 50)
+          : [];
+        const friends: FriendProfile[] = [];
+        for (const rawCode of codes) {
+          const code = sanitizeUserCode(String(rawCode || ''));
+          if (!code) continue;
+          const profile = buildFriendProfile(code);
+          if (profile) {
+            friends.push(profile);
+          } else {
+            friends.push({
+              userCode: code,
+              nick: code,
+              avatar: null,
+              isAppOwner: false,
+              online: false,
+              currentRoomId: null,
+              currentGame: null,
+              isSharingScreen: false,
+            });
+          }
+        }
+        sendJson(ws, {
+          type: 'friends:status',
+          payload: { friends },
+        });
+        return;
+      }
+
+      if (parsed.type === 'friend:invite') {
+        const targetCode = sanitizeUserCode(parsed.payload.friendCode || '');
+        const targetRoomId = sanitizeRoomId(parsed.payload.roomId || '');
+        const room = rooms.get(targetRoomId);
+        if (room) {
+          room.invitedUserCodes.add(targetCode);
+        }
+
+        const targets = onlineByUserCode.get(targetCode);
+        if (!targets || targets.size === 0) {
+          sendJson(ws, {
+            type: 'friend:error',
+            payload: { message: 'Esse amigo está offline no momento.' },
+          });
+          return;
+        }
+
+        let targetNick = targetCode;
+        for (const t of targets) {
+          targetNick = t.nick;
+          sendJson(t.ws, {
+            type: 'friend:invite-received',
+            payload: {
+              invite: {
+                id: randomUUID(),
+                roomId: targetRoomId,
+                fromUserCode: client.userCode || '',
+                fromNick: client.nick,
+                fromAvatar: client.avatar,
+                createdAt: Date.now(),
+              },
+            },
+          });
+        }
+
+        sendJson(ws, {
+          type: 'friend:invite-sent',
+          payload: {
+            friendCode: targetCode,
+            friendNick: targetNick,
+          },
+        });
+        return;
+      }
+
+      if (parsed.type === 'friend:request-screen') {
+        const targetCode = sanitizeUserCode(parsed.payload.friendCode || '');
+        if (!targetCode) return;
+
+        const targets = new Set<ConnectedClient>();
+        const byCode = onlineByUserCode.get(targetCode);
+        if (byCode) {
+          for (const t of byCode) targets.add(t);
+        }
+        if (client.roomId) {
+          const currentRoom = rooms.get(client.roomId);
+          if (currentRoom) {
+            for (const c of currentRoom.clients.values()) {
+              if (c.userCode === targetCode) targets.add(c);
+            }
+          }
+        }
+
+        if (targets.size === 0) {
+          sendJson(ws, {
+            type: 'friend:error',
+            payload: { message: 'Esse amigo está offline no momento.' },
+          });
+          return;
+        }
+
+        let targetNick = targetCode;
+        const reqRoomId = parsed.payload.roomId
+          ? sanitizeRoomId(parsed.payload.roomId)
+          : client.roomId;
+
+        for (const t of targets) {
+          targetNick = t.nick;
+          sendJson(t.ws, {
+            type: 'friend:screen-requested',
+            payload: {
+              request: {
+                id: randomUUID(),
+                fromUserCode: client.userCode || '',
+                fromNick: client.nick,
+                fromAvatar: client.avatar,
+                fromIsAppOwner: client.isAppOwner,
+                roomId: reqRoomId,
+                createdAt: Date.now(),
+              },
+            },
+          });
+        }
+
+        sendJson(ws, {
+          type: 'friend:screen-request-sent',
+          payload: {
+            friendCode: targetCode,
+            friendNick: targetNick,
+          },
+        });
+        return;
+      }
+
+      if (parsed.type === 'room:join') {
+        const roomId = sanitizeRoomId(parsed.payload.roomId || '');
+        const userCode = sanitizeUserCode(parsed.payload.userCode || '');
+        const nick = sanitizeNick(parsed.payload.nick || '');
+        const avatar = sanitizeAvatar(parsed.payload.avatar);
+        const appearOffline = Boolean(parsed.payload.appearOffline);
+        const isAppOwner = Boolean(parsed.payload.isAppOwner);
+        const currentGame = sanitizeGame(parsed.payload.currentGame);
+        const joinSource = parsed.payload.joinSource === 'friends' ? 'friends' : 'link';
+
+        if (userCode.length >= 4) {
+          registerClientCode(
+            client,
+            userCode,
+            nick,
+            avatar,
+            appearOffline,
+            isAppOwner,
+            currentGame
+          );
+        } else {
+          client.nick = nick;
+          client.avatar = avatar;
+          client.appearOffline = appearOffline;
+          client.isAppOwner = isAppOwner;
+          client.currentGame = currentGame;
+        }
+
+        if (client.roomId && client.roomId !== roomId) {
+          leaveCurrentRoom(client);
+        }
+        if (client.pendingRoomId && client.pendingRoomId !== roomId) {
+          cancelPendingJoin(client);
+        }
+
+        let room = rooms.get(roomId);
+        if (!room) {
+          room = {
+            id: roomId,
+            hostId: null,
+            maxParticipants: null,
+            clients: new Map(),
+            invitedUserCodes: new Set(),
+            pendingRequests: new Map(),
+            messages: [],
+          };
+          rooms.set(roomId, room);
+        }
+
+        if (room.clients.has(client.id)) {
+          admitClientToRoom(client, room);
+          return;
+        }
+
+        if (room.maxParticipants !== null && room.clients.size >= room.maxParticipants) {
+          sendJson(ws, {
+            type: 'room:join-declined',
+            payload: {
+              roomId,
+              reason: `A sala atingiu o limite máximo de ${room.maxParticipants} pessoas.`,
+            },
+          });
+          return;
+        }
+
+        // Entering via link or room code joins directly without needing approval.
+        // Host approval is only required when requesting to enter from the Friends list!
+        const isInvited = Boolean(client.userCode && room.invitedUserCodes.has(client.userCode));
+        if (joinSource === 'friends' && room.clients.size > 0 && !isInvited) {
+          const requestId = randomUUID();
+          const joinReq: IncomingJoinRequest = {
+            requestId,
+            roomId,
+            requesterId: client.id,
+            userCode: client.userCode || userCode || 'GR-0000',
+            nick: client.nick,
+            avatar: client.avatar,
+            isAppOwner: client.isAppOwner,
+            createdAt: Date.now(),
+          };
+          client.pendingRoomId = roomId;
+          room.pendingRequests.set(requestId, {
+            request: joinReq,
+            requesterClient: client,
+            appearOffline,
+          });
+
+          sendJson(ws, {
+            type: 'room:pending',
+            payload: { roomId },
+          });
+
+          const host = room.hostId ? room.clients.get(room.hostId) : null;
+          if (host) {
+            sendJson(host.ws, {
+              type: 'room:join-request',
+              payload: { request: joinReq },
+            });
+          }
+          return;
+        }
+
+        if (client.userCode) {
+          room.invitedUserCodes.delete(client.userCode);
+        }
+        admitClientToRoom(client, room);
+        return;
+      }
+
+      if (parsed.type === 'room:cancel-join') {
+        cancelPendingJoin(client);
+        return;
+      }
+
+      if (parsed.type === 'room:respond-join') {
+        if (!client.roomId) return;
+        const room = rooms.get(client.roomId);
+        if (!room || room.hostId !== client.id) return;
+
+        const entry = room.pendingRequests.get(parsed.payload.requestId);
+        if (!entry) return;
+        room.pendingRequests.delete(parsed.payload.requestId);
+
+        sendJson(ws, {
+          type: 'room:join-request-resolved',
+          payload: { requestId: parsed.payload.requestId },
+        });
+
+        const targetClient = entry.requesterClient;
+        if (targetClient.ws.readyState !== WebSocket.OPEN) {
+          return;
+        }
+
+        if (!parsed.payload.accept) {
+          targetClient.pendingRoomId = null;
+          sendJson(targetClient.ws, {
+            type: 'room:join-declined',
+            payload: {
+              roomId: room.id,
+              reason: 'O anfitrião recusou seu pedido para entrar na call.',
+            },
+          });
+          return;
+        }
+
+        if (room.maxParticipants !== null && room.clients.size >= room.maxParticipants) {
+          targetClient.pendingRoomId = null;
+          sendJson(targetClient.ws, {
+            type: 'room:join-declined',
+            payload: {
+              roomId: room.id,
+              reason: `A sala atingiu o limite de ${room.maxParticipants} pessoas.`,
+            },
+          });
+          return;
+        }
+
+        admitClientToRoom(targetClient, room);
+        return;
+      }
+
+      if (parsed.type === 'room:set-limit') {
+        if (!client.roomId) return;
+        const room = rooms.get(client.roomId);
+        if (!room || room.hostId !== client.id) return;
+
+        const rawLimit = parsed.payload.maxParticipants;
+        const normalized =
+          rawLimit === null || rawLimit === 0
+            ? null
+            : Math.max(2, Math.min(50, Math.floor(Number(rawLimit))));
+
+        room.maxParticipants = normalized;
+        broadcastToRoom(room, {
+          type: 'room:settings',
+          payload: {
+            hostId: room.hostId,
+            maxParticipants: room.maxParticipants,
+          },
+        });
+        addSystemMessage(
+          room,
+          normalized === null
+            ? 'Anfitrião removeu o limite de pessoas na sala.'
+            : `Anfitrião definiu o limite da sala para ${normalized} pessoas.`
+        );
+        return;
+      }
+
+      if (parsed.type === 'room:transfer-host') {
+        if (!client.roomId || !client.participant) return;
+        const room = rooms.get(client.roomId);
+        if (!room || room.hostId !== client.id) return;
+
+        const target = room.clients.get(parsed.payload.targetParticipantId);
+        if (!target || !target.participant || target.id === client.id) return;
+
+        client.participant = { ...client.participant, isHost: false };
+        target.participant = { ...target.participant, isHost: true };
+        room.hostId = target.id;
+
+        broadcastToRoom(room, {
+          type: 'room:settings',
+          payload: {
+            hostId: room.hostId,
+            maxParticipants: room.maxParticipants,
+          },
+        });
+        broadcastToRoom(room, {
+          type: 'user:updated',
+          payload: { participant: client.participant },
+        });
+        broadcastToRoom(room, {
+          type: 'user:updated',
+          payload: { participant: target.participant },
+        });
+        addSystemMessage(
+          room,
+          `${client.participant.nick} passou o anfitrião para ${target.participant.nick}.`
+        );
+        forwardPendingRequestsToHost(room);
+        return;
+      }
+
+      if (parsed.type === 'room:mute-participant') {
+        if (!client.roomId || !client.participant) return;
+        const room = rooms.get(client.roomId);
+        if (!room || room.hostId !== client.id) return;
+
+        const target = room.clients.get(parsed.payload.targetParticipantId);
+        if (!target || !target.participant || target.id === client.id) return;
+
+        target.participant = {
+          ...target.participant,
+          isMicOn: false,
+          micStreamId: null,
+        };
+        sendJson(target.ws, {
+          type: 'media:force-mute',
+          payload: { byNick: client.participant.nick },
+        });
+        broadcastToRoom(room, {
+          type: 'user:updated',
+          payload: { participant: target.participant },
+        });
+        addSystemMessage(
+          room,
+          `${client.participant.nick} mutou o microfone de ${target.participant.nick}.`
+        );
+        return;
+      }
+
+      if (parsed.type === 'room:kick-participant') {
+        if (!client.roomId || !client.participant) return;
+        const room = rooms.get(client.roomId);
+        if (!room || room.hostId !== client.id) return;
+
+        const target = room.clients.get(parsed.payload.targetParticipantId);
+        if (!target || !target.participant || target.id === client.id) return;
+
+        const kickedNick = target.participant.nick;
+        const kickedRoomId = room.id;
+        if (target.userCode) {
+          room.invitedUserCodes.delete(target.userCode);
+        }
+        room.clients.delete(target.id);
+        target.roomId = null;
+        target.participant = null;
+
+        sendJson(target.ws, {
+          type: 'room:kicked',
+          payload: {
+            roomId: kickedRoomId,
+            byNick: client.participant.nick,
+          },
+        });
+
+        broadcastToRoom(room, {
+          type: 'user:left',
+          payload: { participantId: target.id },
+        });
+        addSystemMessage(
+          room,
+          `${kickedNick} foi expulso da sala por ${client.participant.nick}.`
+        );
+        return;
+      }
+
+      if (parsed.type === 'room:leave') {
+        leaveCurrentRoom(client);
+        return;
+      }
+
+      if (parsed.type === 'profile:update') {
+        const nextNick = sanitizeNick(parsed.payload.nick || '');
+        const nextAvatar = sanitizeAvatar(parsed.payload.avatar);
+        const nextOwner =
+          typeof parsed.payload.isAppOwner === 'boolean'
+            ? parsed.payload.isAppOwner
+            : client.isAppOwner;
+
+        client.nick = nextNick;
+        client.avatar = nextAvatar;
+        client.isAppOwner = nextOwner;
+
+        if (client.userCode) {
+          userRegistry.set(client.userCode, {
+            userCode: client.userCode,
+            nick: nextNick,
+            avatar: nextAvatar,
+            isAppOwner: nextOwner,
+            lastSeen: Date.now(),
+          });
+          scheduleSaveUsersToDisk();
+        }
+        if (client.roomId && client.participant) {
+          const room = rooms.get(client.roomId);
+          if (room) {
+            client.participant = {
+              ...client.participant,
+              nick: nextNick,
+              avatar: nextAvatar,
+              isAppOwner: nextOwner,
+            };
+            broadcastToRoom(room, {
+              type: 'user:updated',
+              payload: { participant: client.participant },
+            });
+          }
+        }
+        return;
+      }
+
+      if (!client.roomId || !client.participant) {
+        return;
+      }
+      const room = rooms.get(client.roomId);
+      if (!room) return;
+
+      if (parsed.type === 'media:state') {
+        client.participant = {
+          ...client.participant,
+          isSharingScreen: Boolean(parsed.payload.isSharingScreen),
+          isCameraOn: Boolean(parsed.payload.isCameraOn),
+          isMicOn: Boolean(parsed.payload.isMicOn),
+          isDeafened: Boolean(parsed.payload.isDeafened),
+          screenStreamId: parsed.payload.screenStreamId ?? null,
+          cameraStreamId: parsed.payload.cameraStreamId ?? null,
+          micStreamId: parsed.payload.micStreamId ?? null,
+          screenQuality: parsed.payload.screenQuality ?? null,
+        };
+        broadcastToRoom(room, {
+          type: 'user:updated',
+          payload: { participant: client.participant },
+        });
+        return;
+      }
+
+      if (parsed.type === 'chat:send') {
+        const text = (parsed.payload.text || '').trim().slice(0, 500);
+        if (!text) return;
+        const msg: ChatMessage = {
+          id: randomUUID(),
+          senderId: client.id,
+          senderNick: client.participant.nick,
+          senderAvatar: client.participant.avatar,
+          senderIsAppOwner: client.participant.isAppOwner,
+          text,
+          createdAt: Date.now(),
+          kind: 'user',
+        };
+        room.messages.push(msg);
+        if (room.messages.length > MAX_CHAT_HISTORY) {
+          room.messages = room.messages.slice(-MAX_CHAT_HISTORY);
+        }
+        broadcastToRoom(room, {
+          type: 'chat:message',
+          payload: { message: msg },
+        });
+        return;
+      }
+
+      if (parsed.type === 'rtc:signal') {
+        const target = room.clients.get(parsed.payload.targetId);
+        if (!target) return;
+        sendJson(target.ws, {
+          type: 'rtc:signal',
+          payload: {
+            fromId: client.id,
+            description: parsed.payload.description,
+            candidate: parsed.payload.candidate,
+          },
+        });
+      }
+    });
+
+    ws.on('close', () => {
+      leaveCurrentRoom(client);
+      unregisterClientCode(client);
+    });
+
+    ws.on('error', () => {
+      leaveCurrentRoom(client);
+      unregisterClientCode(client);
+    });
+  });
+
+  const pingInterval = setInterval(() => {
+    for (const ws of wss.clients) {
+      const tagged = ws as WebSocket & { _isAliveFlag?: boolean };
+      if (tagged._isAliveFlag === false) {
+        ws.terminate();
+        continue;
+      }
+      tagged._isAliveFlag = false;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.ping();
+      }
+    }
+  }, 25000);
+
+  wss.on('close', () => {
+    clearInterval(pingInterval);
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR !== 'true',
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    const publicDir = path.resolve(process.cwd(), 'public');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+    }
+    if (fs.existsSync(publicDir)) {
+      app.use(express.static(publicDir));
+    }
+    app.get('*', (_req, res) => {
+      const indexHtml = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexHtml)) {
+        res.sendFile(indexHtml);
+      } else {
+        res.status(404).send('Build not found');
+      }
+    });
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`gang rec server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start gang rec server:', err);
+  process.exit(1);
+});

@@ -1,0 +1,224 @@
+import { useRef, useState } from 'react';
+import { Camera, Check, Copy, Eye, EyeOff, Lock, Trash2, X } from 'lucide-react';
+import { Avatar } from './Avatar';
+import { resizeImageToDataUrl } from '../utils/avatar';
+
+interface ProfileModalProps {
+  isOpen: boolean;
+  userCode: string;
+  initialNick: string;
+  initialAvatar: string | null;
+  appearOffline: boolean;
+  onClose: () => void;
+  onSave: (nick: string, avatar: string | null) => void;
+  onToggleAppearOffline: (next: boolean) => void;
+}
+
+export function ProfileModal({
+  isOpen,
+  userCode,
+  initialNick,
+  initialAvatar,
+  appearOffline,
+  onClose,
+  onSave,
+  onToggleAppearOffline,
+}: ProfileModalProps) {
+  const [nick, setNick] = useState(initialNick);
+  const [avatar, setAvatar] = useState<string | null>(initialAvatar);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  if (!isOpen) return null;
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Escolha um arquivo de imagem válido (PNG, JPG ou WebP).');
+      return;
+    }
+    try {
+      setUploadError(null);
+      const dataUrl = await resizeImageToDataUrl(file, 112);
+      setAvatar(dataUrl);
+    } catch {
+      setUploadError('Não foi possível carregar essa imagem.');
+    }
+    e.target.value = '';
+  };
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(userCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = nick.trim() || 'Convidado';
+    onSave(trimmed, avatar);
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="profile-modal-title"
+    >
+      <div className="w-full max-w-md rounded-2xl bg-[#101116] border border-zinc-800 p-6 shadow-2xl">
+        <div className="flex items-center justify-between mb-6">
+          <h2 id="profile-modal-title" className="text-lg font-display font-semibold text-white">
+            Editar perfil na sala
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors"
+            aria-label="Fechar"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="flex flex-col items-center gap-4">
+            <div className="relative group">
+              <Avatar src={avatar} nick={nick} size="xl" />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="absolute bottom-0 right-0 p-2 rounded-full bg-white text-black hover:bg-zinc-200 transition-colors shadow-lg"
+                title="Alterar foto de perfil"
+                aria-label="Alterar foto de perfil"
+              >
+                <Camera className="w-4 h-4" />
+              </button>
+            </div>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-zinc-800 text-zinc-200 hover:bg-zinc-700 transition-colors whitespace-nowrap"
+              >
+                Escolher foto
+              </button>
+              {avatar && (
+                <button
+                  type="button"
+                  onClick={() => setAvatar(null)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Remover
+                </button>
+              )}
+            </div>
+            {uploadError && <p className="text-xs text-red-400">{uploadError}</p>}
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <label htmlFor="modal-nick-input" className="block text-xs font-medium text-zinc-400 mb-1.5">
+                Seu nick
+              </label>
+              <input
+                id="modal-nick-input"
+                type="text"
+                value={nick}
+                onChange={(e) => setNick(e.target.value)}
+                maxLength={24}
+                placeholder="Como quer ser chamado"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
+                required
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+              <div className="flex items-center gap-2 min-w-0">
+                <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[11px] text-zinc-500">Seu código fixo</div>
+                  <div className="text-xs font-mono font-semibold text-zinc-200">{userCode}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700 transition-colors shrink-0"
+              >
+                {copiedCode ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedCode ? 'Copiado' : 'Copiar'}</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onToggleAppearOffline(!appearOffline)}
+              className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 hover:border-zinc-700 transition-colors text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                {appearOffline ? (
+                  <EyeOff className="w-4 h-4 text-amber-400 shrink-0" />
+                ) : (
+                  <Eye className="w-4 h-4 text-emerald-400 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-white">
+                    {appearOffline ? 'Invisível (escondendo status online)' : 'Online visível para amigos'}
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    {appearOffline
+                      ? 'Seus amigos veem você como Offline'
+                      : 'Seus amigos veem quando você está online'}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`text-[11px] font-medium px-2 py-1 rounded-md shrink-0 ${
+                  appearOffline
+                    ? 'bg-zinc-800 text-zinc-200'
+                    : 'bg-emerald-950/60 text-emerald-300'
+                }`}
+              >
+                {appearOffline ? 'Invisível' : 'Visível'}
+              </span>
+            </button>
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-sm font-medium rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 text-sm font-semibold rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors whitespace-nowrap"
+            >
+              Salvar alterações
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
