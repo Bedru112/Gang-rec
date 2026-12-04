@@ -1,0 +1,58 @@
+{
+  "name": "gang-rec-desktop",
+  "version": "1.0.0",
+  "description": "Aplicativo desktop oficial do gang rec para Windows",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable"
+  },
+  "build": {
+    "appId": "com.bedru.gangrec",
+    "productName": "gang rec",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "pickerPreload.cjs",
+      "picker.html",
+      "offline.html",
+      "icon.png",
+      "icon.ico"
+    ],
+    "win": {
+      "icon": "icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "gang rec",
+      "artifactName": "gang-rec-Instalador-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "gang-rec-Portatil-${version}.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^25.1.8"
+  }
+}

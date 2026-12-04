@@ -26,6 +26,15 @@ import {
   playScreenShareSound,
 } from '../utils/sounds';
 
+declare global {
+  interface Window {
+    gangRecDesktop?: {
+      isDesktop?: boolean;
+      detectGame?: () => Promise<string | null>;
+    };
+  }
+}
+
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
@@ -760,6 +769,22 @@ export function useGangRoom({
   );
 
   const detectOpenGame = useCallback(async () => {
+    if (typeof window !== 'undefined' && window.gangRecDesktop?.detectGame) {
+      try {
+        const desktopGame = await window.gangRecDesktop.detectGame();
+        if (desktopGame) {
+          onAutoSetGame(desktopGame);
+          sendWs({
+            type: 'presence:game',
+            payload: { currentGame: desktopGame },
+          });
+          return;
+        }
+      } catch {
+        // Fallback to display picker below
+      }
+    }
+
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
       setErrorMsg('Seu navegador não suporta detectar a janela do jogo aberto.');
       return;
