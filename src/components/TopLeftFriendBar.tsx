@@ -91,9 +91,9 @@ export function TopLeftFriendBar({
             setCodeInput(e.target.value.toUpperCase());
           }}
           maxLength={16}
-          placeholder="Código do amigo"
+          placeholder="Código (com ou sem -)"
           aria-label="Adicionar amigo por código"
-          className="w-32 sm:w-40 px-2.5 py-1 bg-transparent text-xs font-mono text-white placeholder:text-zinc-500 placeholder:font-sans focus:outline-none"
+          className="w-36 sm:w-44 px-2.5 py-1 bg-transparent text-xs font-mono text-white placeholder:text-zinc-500 placeholder:font-sans focus:outline-none"
         />
         <button
           type="submit"
@@ -186,7 +186,7 @@ export function TopLeftFriendBar({
                   Você ainda não tem amigos adicionados.
                 </p>
                 <p className="text-[11px] text-zinc-500 leading-relaxed">
-                  Digite o código fixo que fica debaixo do nome do seu amigo para enviar um convite de amizade.
+                  Digite o código fixo do seu amigo (pode digitar com ou sem o traço) para enviar um convite de amizade.
                 </p>
               </div>
             ) : (
@@ -221,6 +221,11 @@ export function TopLeftFriendBar({
                           </span>
                         )}
                       </div>
+                      {friend.bio && (
+                        <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                          {friend.bio}
+                        </p>
+                      )}
                     </div>
                   </div>
 

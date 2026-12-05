@@ -74,6 +74,7 @@ const StreamVideo = memo(function StreamVideo({
     }
 
     const tryPlay = () => {
+      if (!el.paused && el.readyState >= 2) return;
       const p = el.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => {
@@ -91,7 +92,7 @@ const StreamVideo = memo(function StreamVideo({
     tryPlay();
 
     const handleResume = () => {
-      if (el.paused || el.readyState >= 2) {
+      if (el.paused) {
         tryPlay();
       }
     };

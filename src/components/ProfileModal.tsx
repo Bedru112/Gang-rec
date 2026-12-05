@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Camera, Check, Copy, Eye, EyeOff, Lock, Trash2, X } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { resizeImageToDataUrl } from '../utils/avatar';
@@ -8,9 +8,10 @@ interface ProfileModalProps {
   userCode: string;
   initialNick: string;
   initialAvatar: string | null;
+  initialBio: string | null;
   appearOffline: boolean;
   onClose: () => void;
-  onSave: (nick: string, avatar: string | null) => void;
+  onSave: (nick: string, avatar: string | null, bio: string | null) => void;
   onToggleAppearOffline: (next: boolean) => void;
 }
 
@@ -19,6 +20,7 @@ export function ProfileModal({
   userCode,
   initialNick,
   initialAvatar,
+  initialBio,
   appearOffline,
   onClose,
   onSave,
@@ -26,9 +28,19 @@ export function ProfileModal({
 }: ProfileModalProps) {
   const [nick, setNick] = useState(initialNick);
   const [avatar, setAvatar] = useState<string | null>(initialAvatar);
+  const [bio, setBio] = useState(initialBio ?? '');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setNick(initialNick);
+      setAvatar(initialAvatar);
+      setBio(initialBio ?? '');
+      setUploadError(null);
+    }
+  }, [isOpen, initialNick, initialAvatar, initialBio]);
 
   if (!isOpen) return null;
 
@@ -62,7 +74,8 @@ export function ProfileModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = nick.trim() || 'Convidado';
-    onSave(trimmed, avatar);
+    const cleanedBio = bio.trim() ? bio.trim().slice(0, 120) : null;
+    onSave(trimmed, avatar, cleanedBio);
     onClose();
   };
 
@@ -147,6 +160,24 @@ export function ProfileModal({
                 placeholder="Como quer ser chamado"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
                 required
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="modal-bio-input" className="block text-xs font-medium text-zinc-400">
+                  Bio (opcional)
+                </label>
+                <span className="text-[11px] font-mono text-zinc-600">{bio.length}/120</span>
+              </div>
+              <textarea
+                id="modal-bio-input"
+                value={bio}
+                onChange={(e) => setBio(e.target.value.slice(0, 120))}
+                maxLength={120}
+                rows={2}
+                placeholder="Conte algo sobre você ou o que joga..."
+                className="w-full px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
               />
             </div>
 

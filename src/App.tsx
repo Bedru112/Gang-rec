@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Info, X } from 'lucide-react';
 import { ErrorScreen } from './components/ErrorScreen';
 import { JumpscareOverlay } from './components/JumpscareOverlay';
 import { LobbyView } from './components/LobbyView';
@@ -16,6 +17,7 @@ import {
 interface SavedProfile {
   nick: string;
   avatar: string | null;
+  bio: string | null;
 }
 
 const PROFILE_STORAGE_KEY = 'gangrec_profile_v1';
@@ -31,12 +33,13 @@ function loadSavedProfile(): SavedProfile {
       return {
         nick: typeof parsed.nick === 'string' ? parsed.nick : '',
         avatar: typeof parsed.avatar === 'string' ? parsed.avatar : null,
+        bio: typeof parsed.bio === 'string' ? parsed.bio.slice(0, 120) : null,
       };
     }
   } catch {
     // Ignore storage read error
   }
-  return { nick: '', avatar: null };
+  return { nick: '', avatar: null, bio: null };
 }
 
 function loadAppearOffline(): boolean {
@@ -142,6 +145,7 @@ export default function App() {
     userCode,
     nick: profile.nick.trim() || 'Convidado',
     avatar: profile.avatar,
+    bio: profile.bio ? profile.bio.trim() || null : null,
     appearOffline,
     isAppOwner,
     currentGame,
@@ -152,17 +156,31 @@ export default function App() {
   });
 
   const handleUpdateProfile = useCallback(
-    (nextNick: string, nextAvatar: string | null) => {
-      const next = { nick: nextNick, avatar: nextAvatar };
+    (nextNick: string, nextAvatar: string | null, nextBio?: string | null) => {
+      const resolvedBio =
+        nextBio !== undefined
+          ? nextBio
+            ? nextBio.slice(0, 120)
+            : null
+          : profile.bio;
+      const next: SavedProfile = {
+        nick: nextNick,
+        avatar: nextAvatar,
+        bio: resolvedBio,
+      };
       setProfile(next);
       try {
         localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(next));
       } catch {
         // Ignore storage quota error
       }
-      roomState.updateProfile(nextNick.trim() || 'Convidado', nextAvatar);
+      roomState.updateProfile(
+        nextNick.trim() || 'Convidado',
+        nextAvatar,
+        resolvedBio ? resolvedBio.trim() || null : null
+      );
     },
-    [roomState]
+    [profile.bio, roomState]
   );
 
   const handleToggleAppearOffline = useCallback(
@@ -269,6 +287,7 @@ export default function App() {
           userCode={userCode}
           nick={profile.nick.trim() || 'Convidado'}
           avatar={profile.avatar}
+          bio={profile.bio}
           appearOffline={appearOffline}
           isAppOwner={isAppOwner}
           currentGame={currentGame}
@@ -319,6 +338,7 @@ export default function App() {
           userCode={userCode}
           nick={profile.nick}
           avatar={profile.avatar}
+          bio={profile.bio}
           appearOffline={appearOffline}
           isAppOwner={isAppOwner}
           invitedRoomCode={invitedRoomCode}
@@ -355,6 +375,29 @@ export default function App() {
         onAcceptScreenRequest={handleAcceptScreenRequest}
         onDismissScreenRequest={roomState.dismissScreenRequest}
       />
+
+      {roomState.noticeMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md rounded-xl bg-[#13141D] border border-zinc-700/90 px-4 py-3 shadow-2xl flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Info className="w-4 h-4 text-zinc-300 shrink-0" />
+            <p className="text-xs sm:text-sm text-zinc-100 leading-snug">
+              {roomState.noticeMsg}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={roomState.clearNotice}
+            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
+            aria-label="Fechar aviso"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {roomState.errorMsg && (
         <ErrorScreen

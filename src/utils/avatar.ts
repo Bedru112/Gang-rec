@@ -26,12 +26,16 @@ export function getOrCreatePermanentUserCode(): string {
 }
 
 export function normalizeUserCode(raw: string): string {
-  return raw
+  const alnum = raw
     .trim()
     .toUpperCase()
     .replace(/^#/, '')
-    .replace(/[^A-Z0-9-]/g, '')
-    .slice(0, 16);
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 14);
+  if (/^(GR|GH|HE)[A-Z0-9]+$/.test(alnum) && alnum.length > 2) {
+    return `${alnum.slice(0, 2)}-${alnum.slice(2)}`;
+  }
+  return alnum;
 }
 
 export function resizeImageToDataUrl(file: File, maxSize = 112): Promise<string> {

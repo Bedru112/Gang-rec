@@ -62,6 +62,7 @@ interface RoomViewProps {
   userCode: string;
   nick: string;
   avatar: string | null;
+  bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
   currentGame: string | null;
@@ -89,7 +90,7 @@ interface RoomViewProps {
   toggleCamera: () => Promise<void>;
   toggleMic: () => Promise<void>;
   toggleDeafen: () => void;
-  updateProfile: (nick: string, avatar: string | null) => void;
+  updateProfile: (nick: string, avatar: string | null, bio?: string | null) => void;
   onToggleAppearOffline: (next: boolean) => void;
   onUpdateGame: (game: string | null) => void;
   sendChatMessage: (text: string) => void;
@@ -103,7 +104,7 @@ interface RoomViewProps {
   muteParticipant: (targetParticipantId: string) => void;
   kickParticipant: (targetParticipantId: string) => void;
   clearFriendFeedback: () => void;
-  onSaveProfile: (nick: string, avatar: string | null) => void;
+  onSaveProfile: (nick: string, avatar: string | null, bio?: string | null) => void;
   onSwitchRoom: (newRoomId: string, source?: JoinSource) => void;
   onLeaveRoom: () => void;
 }
@@ -113,6 +114,7 @@ export function RoomView({
   userCode,
   nick,
   avatar,
+  bio,
   appearOffline,
   isAppOwner,
   currentGame,
@@ -327,9 +329,13 @@ export function RoomView({
     }
   };
 
-  const handleProfileSave = (nextNick: string, nextAvatar: string | null) => {
-    onSaveProfile(nextNick, nextAvatar);
-    updateProfile(nextNick, nextAvatar);
+  const handleProfileSave = (
+    nextNick: string,
+    nextAvatar: string | null,
+    nextBio: string | null
+  ) => {
+    onSaveProfile(nextNick, nextAvatar, nextBio);
+    updateProfile(nextNick, nextAvatar, nextBio);
   };
 
   const handleSendChat = (e: React.FormEvent) => {
@@ -971,6 +977,11 @@ export function RoomView({
                                   </span>
                                 )}
                               </div>
+                              {p.bio && (
+                                <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                                  {p.bio}
+                                </p>
+                              )}
                             </div>
                           </div>
 
@@ -1297,6 +1308,7 @@ export function RoomView({
         userCode={userCode}
         initialNick={nick}
         initialAvatar={avatar}
+        initialBio={bio}
         appearOffline={appearOffline}
         onClose={() => setProfileModalOpen(false)}
         onSave={handleProfileSave}

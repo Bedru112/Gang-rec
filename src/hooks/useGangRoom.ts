@@ -62,18 +62,25 @@ interface PeerEntry {
 }
 
 function getScreenBitrateBps(preset: ScreenQualityPreset): number {
-  if (preset === '1080p60') return 4_000_000;
-  if (preset === '1080p30') return 2_500_000;
-  return 1_500_000;
+  if (preset === '1080p60') return 3_000_000;
+  if (preset === '1080p30') return 2_000_000;
+  return 1_200_000;
 }
 
-async function applyVideoSenderLimits(sender: RTCRtpSender, maxBitrate: number) {
+async function applyVideoSenderLimits(
+  sender: RTCRtpSender,
+  maxBitrate: number,
+  maxFramerate?: number
+) {
   try {
     const params = sender.getParameters();
     if (!params.encodings || params.encodings.length === 0) {
       params.encodings = [{}];
     }
     params.encodings[0].maxBitrate = maxBitrate;
+    if (maxFramerate) {
+      params.encodings[0].maxFramerate = maxFramerate;
+    }
     params.degradationPreference = 'balanced';
     await sender.setParameters(params);
   } catch {
@@ -87,6 +94,7 @@ interface UseGangRoomOptions {
   userCode: string;
   nick: string;
   avatar: string | null;
+  bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
   currentGame: string | null;
@@ -105,6 +113,7 @@ function areFriendListsEqual(a: FriendProfile[], b: FriendProfile[]): boolean {
       fa.userCode !== fb.userCode ||
       fa.nick !== fb.nick ||
       fa.avatar !== fb.avatar ||
+      (fa.bio ?? null) !== (fb.bio ?? null) ||
       fa.isAppOwner !== fb.isAppOwner ||
       fa.online !== fb.online ||
       fa.currentRoomId !== fb.currentRoomId ||
@@ -185,6 +194,7 @@ export function useGangRoom({
   userCode,
   nick,
   avatar,
+  bio,
   appearOffline,
   isAppOwner,
   currentGame,
@@ -202,6 +212,7 @@ export function useGangRoom({
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [screenBlockedByIframe, setScreenBlockedByIframe] = useState(false);
 
   const [friendCodes, setFriendCodes] = useState<string[]>(() => loadStoredFriendCodes());
@@ -237,18 +248,21 @@ export function useGangRoom({
   const userCodeRef = useRef(userCode);
   const nickRef = useRef(nick);
   const avatarRef = useRef(avatar);
+  const bioRef = useRef(bio);
   const appearOfflineRef = useRef(appearOffline);
   const isAppOwnerRef = useRef(isAppOwner);
   const currentGameRef = useRef(currentGame);
   const friendCodesRef = useRef(friendCodes);
   const onKickedFromRoomRef = useRef(onKickedFromRoom);
   const reconnectTimerRef = useRef<number | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
 
   roomIdRef.current = roomId;
   joinSourceRef.current = joinSource;
   userCodeRef.current = userCode;
   nickRef.current = nick;
   avatarRef.current = avatar;
+  bioRef.current = bio;
   appearOfflineRef.current = appearOffline;
   isAppOwnerRef.current = isAppOwner;
   currentGameRef.current = currentGame;
@@ -256,6 +270,25 @@ export function useGangRoom({
   onKickedFromRoomRef.current = onKickedFromRoom;
   screenQualityRef.current = screenQuality;
   isDeafenedRef.current = isDeafened;
+
+  const showNotice = useCallback((text: string) => {
+    setNoticeMsg(text);
+    if (noticeTimerRef.current !== null) {
+      clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setNoticeMsg(null);
+    }, 3800);
+  }, []);
+
+  const clearNotice = useCallback(() => {
+    if (noticeTimerRef.current !== null) {
+      clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    setNoticeMsg(null);
+  }, []);
 
   const sendWs = useCallback((msg: ClientToServerMessage) => {
     const ws = wsRef.current;
@@ -354,12 +387,13 @@ export function useGangRoom({
     entry.screenSenders = [];
     if (screen) {
       const bitrate = getScreenBitrateBps(screenQualityRef.current);
+      const maxFps = screenQualityRef.current === '1080p60' ? 60 : 30;
       for (const track of screen.getTracks()) {
         if (track.readyState === 'live') {
           const sender = pc.addTrack(track, screen);
           entry.screenSenders.push(sender);
           if (track.kind === 'video') {
-            void applyVideoSenderLimits(sender, bitrate);
+            void applyVideoSenderLimits(sender, bitrate, maxFps);
           }
         }
       }
@@ -379,7 +413,7 @@ export function useGangRoom({
         if (track.readyState === 'live') {
           const sender = pc.addTrack(track, camera);
           entry.cameraSenders.push(sender);
-          void applyVideoSenderLimits(sender, 700_000);
+          void applyVideoSenderLimits(sender, 450_000, 24);
         }
       }
     }
@@ -489,11 +523,29 @@ export function useGangRoom({
               s.getTracks().some((t) => t.readyState === 'live')
             );
             const exists = activeStreams.some((s) => s.id === incomingStream.id);
-            const nextList = exists ? [...activeStreams] : [...activeStreams, incomingStream];
+            const nextList = exists ? activeStreams : [...activeStreams, incomingStream];
+            if (
+              nextList.length === currentList.length &&
+              nextList.every((s, idx) => s.id === currentList[idx]?.id)
+            ) {
+              return prev;
+            }
             return {
               ...prev,
               [peerId]: nextList,
             };
+          });
+        };
+
+        const pruneDeadStreams = () => {
+          setRemoteStreamsByPeer((prev) => {
+            const currentList = prev[peerId];
+            if (!currentList || currentList.length === 0) return prev;
+            const filtered = currentList.filter((s) =>
+              s.getTracks().some((t) => t.readyState === 'live')
+            );
+            if (filtered.length === currentList.length) return prev;
+            return { ...prev, [peerId]: filtered };
           });
         };
 
@@ -504,13 +556,7 @@ export function useGangRoom({
         };
 
         incomingStream.onremovetrack = () => {
-          setRemoteStreamsByPeer((prev) => {
-            const currentList = prev[peerId] ?? [];
-            const filtered = currentList.filter((s) =>
-              s.getTracks().some((t) => t.readyState === 'live')
-            );
-            return { ...prev, [peerId]: filtered };
-          });
+          pruneDeadStreams();
         };
 
         event.track.onunmute = () => {
@@ -518,13 +564,7 @@ export function useGangRoom({
         };
 
         event.track.onended = () => {
-          setRemoteStreamsByPeer((prev) => {
-            const currentList = prev[peerId] ?? [];
-            const filtered = currentList.filter((s) =>
-              s.getTracks().some((t) => t.readyState === 'live')
-            );
-            return { ...prev, [peerId]: filtered };
-          });
+          pruneDeadStreams();
         };
       };
 
@@ -660,14 +700,13 @@ export function useGangRoom({
       }
 
       if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
-        setErrorMsg(
-          'Seu navegador atual não permite compartilhar tela (em celulares o compartilhamento de tela do navegador não é suportado — use um navegador de PC).'
+        showNotice(
+          'Seu navegador não suporta compartilhar tela neste dispositivo.'
         );
         return false;
       }
 
       try {
-        setErrorMsg(null);
         setScreenBlockedByIframe(false);
 
         let stream: MediaStream;
@@ -720,6 +759,7 @@ export function useGangRoom({
         }
 
         const bitrate = getScreenBitrateBps(targetPreset);
+        const maxFps = targetPreset === '1080p60' ? 60 : 30;
         for (const entry of peersRef.current.values()) {
           for (const sender of entry.screenSenders) {
             try {
@@ -733,7 +773,7 @@ export function useGangRoom({
             const sender = entry.pc.addTrack(track, stream);
             entry.screenSenders.push(sender);
             if (track.kind === 'video') {
-              void applyVideoSenderLimits(sender, bitrate);
+              void applyVideoSenderLimits(sender, bitrate, maxFps);
             }
           }
         }
@@ -752,20 +792,24 @@ export function useGangRoom({
           (inIframe && (errName === 'NotAllowedError' || errName === 'SecurityError'))
         ) {
           setScreenBlockedByIframe(true);
-          setErrorMsg(
-            'O compartilhamento de tela foi bloqueado dentro desta janela incorporada. Abra o gang rec em uma nova aba para compartilhar sua tela.'
+          showNotice(
+            'Compartilhamento bloqueado nesta janela incorporada. Use "Abrir em nova aba".'
           );
-        } else if (errName === 'NotAllowedError') {
-          setErrorMsg(
-            'Compartilhamento cancelado ou sem permissão. Permita a captura de tela no navegador para transmitir.'
-          );
-        } else if (errName !== 'AbortError') {
-          setErrorMsg('Não foi possível iniciar o compartilhamento de tela neste dispositivo.');
+        } else if (
+          errName === 'NotAllowedError' ||
+          errName === 'AbortError' ||
+          errName === 'PermissionDeniedError' ||
+          errMsg.includes('denied') ||
+          errMsg.includes('cancel')
+        ) {
+          showNotice('Compartilhamento de tela negado pelo sistema ou cancelado.');
+        } else {
+          showNotice('Não foi possível compartilhar a tela neste dispositivo.');
         }
         return false;
       }
     },
-    [onAutoSetGame, sendWs, stopScreenShare, syncMediaStateToServer]
+    [onAutoSetGame, sendWs, showNotice, stopScreenShare, syncMediaStateToServer]
   );
 
   const detectOpenGame = useCallback(async () => {
@@ -786,7 +830,7 @@ export function useGangRoom({
     }
 
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
-      setErrorMsg('Seu navegador não suporta detectar a janela do jogo aberto.');
+      showNotice('Seu navegador não suporta detectar a janela do jogo aberto.');
       return;
     }
 
@@ -808,8 +852,8 @@ export function useGangRoom({
           payload: { currentGame: detected },
         });
       } else {
-        setErrorMsg(
-          'Selecione a janela específica do jogo (não a tela inteira) para que o app detecte o nome automaticamente, ou digite o nome manualmente.'
+        showNotice(
+          'Selecione a janela do jogo (não a tela inteira) ou digite o nome manualmente.'
         );
       }
     } catch (err) {
@@ -822,12 +866,12 @@ export function useGangRoom({
         (inIframe && (errName === 'NotAllowedError' || errName === 'SecurityError'))
       ) {
         setScreenBlockedByIframe(true);
-        setErrorMsg(
-          'A detecção de janela foi bloqueada nesta janela incorporada. Abra o gang rec em uma nova aba.'
-        );
+        showNotice('Detecção bloqueada nesta janela incorporada.');
+      } else {
+        showNotice('Detecção de jogo negada pelo sistema ou cancelada.');
       }
     }
-  }, [onAutoSetGame, sendWs]);
+  }, [onAutoSetGame, sendWs, showNotice]);
 
   const stopCamera = useCallback(() => {
     const existing = localCameraRef.current;
@@ -859,17 +903,16 @@ export function useGangRoom({
     }
 
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-      setErrorMsg('Câmera não disponível neste navegador.');
+      showNotice('Câmera não disponível neste navegador.');
       return;
     }
 
     try {
-      setErrorMsg(null);
       const camStream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 960 },
-          height: { ideal: 540 },
-          frameRate: { ideal: 24, max: 30 },
+          width: { ideal: 640 },
+          height: { ideal: 360 },
+          frameRate: { ideal: 24, max: 24 },
         },
         audio: false,
       });
@@ -901,16 +944,23 @@ export function useGangRoom({
         for (const track of camStream.getVideoTracks()) {
           const sender = entry.pc.addTrack(track, camStream);
           entry.cameraSenders.push(sender);
-          void applyVideoSenderLimits(sender, 700_000);
+          void applyVideoSenderLimits(sender, 450_000, 24);
         }
       }
 
       playCameraSound(true);
       syncMediaStateToServer();
-    } catch {
-      setErrorMsg('Permissão de câmera negada ou nenhuma webcam encontrada.');
+    } catch (err) {
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        showNotice('Nenhuma câmera encontrada neste dispositivo.');
+      } else if (errName === 'NotReadableError') {
+        showNotice('A câmera está sendo usada por outro aplicativo.');
+      } else {
+        showNotice('Acesso à câmera negado pelo sistema.');
+      }
     }
-  }, [stopCamera, syncMediaStateToServer]);
+  }, [showNotice, stopCamera, syncMediaStateToServer]);
 
   const forceMuteLocalMic = useCallback(() => {
     const existing = localMicRef.current;
@@ -940,8 +990,12 @@ export function useGangRoom({
       return;
     }
 
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      showNotice('Microfone não disponível neste navegador.');
+      return;
+    }
+
     try {
-      setErrorMsg(null);
       const micStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -970,10 +1024,17 @@ export function useGangRoom({
 
       playMicSound(true);
       syncMediaStateToServer();
-    } catch {
-      setErrorMsg('Permissão de microfone negada ou dispositivo indisponível.');
+    } catch (err) {
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        showNotice('Nenhum microfone encontrado neste dispositivo.');
+      } else if (errName === 'NotReadableError') {
+        showNotice('O microfone está sendo usado por outro aplicativo.');
+      } else {
+        showNotice('Acesso ao microfone negado pelo sistema.');
+      }
     }
-  }, [forceMuteLocalMic, syncMediaStateToServer]);
+  }, [forceMuteLocalMic, showNotice, syncMediaStateToServer]);
 
   const toggleDeafen = useCallback(() => {
     const next = !isDeafenedRef.current;
@@ -984,12 +1045,13 @@ export function useGangRoom({
   }, [syncMediaStateToServer]);
 
   const updateProfile = useCallback(
-    (nextNick: string, nextAvatar: string | null, nextOwner?: boolean) => {
+    (nextNick: string, nextAvatar: string | null, nextBio?: string | null, nextOwner?: boolean) => {
       sendWs({
         type: 'profile:update',
         payload: {
           nick: nextNick,
           avatar: nextAvatar,
+          bio: nextBio !== undefined ? nextBio : bioRef.current,
           isAppOwner: typeof nextOwner === 'boolean' ? nextOwner : isAppOwnerRef.current,
         },
       });
@@ -1041,6 +1103,7 @@ export function useGangRoom({
           payload: {
             nick: nickRef.current.trim() || 'Convidado',
             avatar: avatarRef.current,
+            bio: bioRef.current,
             isAppOwner: true,
           },
         });
@@ -1206,6 +1269,7 @@ export function useGangRoom({
               userCode: userCodeRef.current,
               nick: nickRef.current.trim() || 'Convidado',
               avatar: avatarRef.current,
+              bio: bioRef.current,
               appearOffline: appearOfflineRef.current,
               isAppOwner: isAppOwnerRef.current,
               currentGame: currentGameRef.current,
@@ -1231,6 +1295,7 @@ export function useGangRoom({
                 userCode: userCodeRef.current,
                 nick: nickRef.current.trim() || 'Convidado',
                 avatar: avatarRef.current,
+                bio: bioRef.current,
                 appearOffline: appearOfflineRef.current,
                 isAppOwner: isAppOwnerRef.current,
                 currentGame: currentGameRef.current,
@@ -1408,7 +1473,7 @@ export function useGangRoom({
         if (msg.type === 'media:force-mute') {
           forceMuteLocalMic();
           playMicSound(false);
-          setErrorMsg(`O anfitrião ${msg.payload.byNick} silenciou o seu microfone.`);
+          showNotice(`O anfitrião ${msg.payload.byNick} silenciou o seu microfone.`);
           return;
         }
 
@@ -1526,7 +1591,7 @@ export function useGangRoom({
       }
     };
 
-    const friendsSyncTimer = window.setInterval(syncFriendsNow, 12000);
+    const friendsSyncTimer = window.setInterval(syncFriendsNow, 18000);
     document.addEventListener('visibilitychange', syncFriendsNow);
 
     return () => {
@@ -1537,13 +1602,17 @@ export function useGangRoom({
         clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
       }
+      if (noticeTimerRef.current !== null) {
+        clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
       }
       cleanupAllRoomMediaAndPeers();
     };
-  }, [cleanupAllRoomMediaAndPeers, forceMuteLocalMic, getOrCreatePeer, handleRtcSignal, removePeer, sendWs, syncMediaStateToServer]);
+  }, [cleanupAllRoomMediaAndPeers, forceMuteLocalMic, getOrCreatePeer, handleRtcSignal, removePeer, sendWs, showNotice, syncMediaStateToServer]);
 
   useEffect(() => {
     const prevRoomId = prevRoomIdRef.current;
@@ -1559,6 +1628,7 @@ export function useGangRoom({
           userCode: userCodeRef.current,
           nick: nickRef.current.trim() || 'Convidado',
           avatar: avatarRef.current,
+          bio: bioRef.current,
           appearOffline: appearOfflineRef.current,
           isAppOwner: isAppOwnerRef.current,
           currentGame: currentGameRef.current,
@@ -1587,6 +1657,7 @@ export function useGangRoom({
     participants,
     messages,
     errorMsg,
+    noticeMsg,
     screenBlockedByIframe,
     friends,
     friendFeedback,
@@ -1625,6 +1696,7 @@ export function useGangRoom({
     kickParticipant,
     cancelPendingJoin,
     clearFriendFeedback: () => setFriendFeedback(null),
+    clearNotice,
     clearError: () => {
       setErrorMsg(null);
       setScreenBlockedByIframe(false);

@@ -18,6 +18,7 @@ interface StoredUserRecord {
   userCode: string;
   nick: string;
   avatar: string | null;
+  bio: string | null;
   isAppOwner: boolean;
   lastSeen: number;
 }
@@ -44,6 +45,7 @@ interface ConnectedClient {
   userCode: string | null;
   nick: string;
   avatar: string | null;
+  bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
   currentGame: string | null;
@@ -83,6 +85,7 @@ function loadUsersFromDisk() {
       if (rec && typeof rec.userCode === 'string') {
         userRegistry.set(code, {
           ...rec,
+          bio: typeof rec.bio === 'string' ? rec.bio : null,
           isAppOwner: Boolean(rec.isAppOwner),
         });
       }
@@ -124,17 +127,27 @@ function sanitizeRoomId(raw: string): string {
 }
 
 function sanitizeUserCode(raw: string): string {
-  return raw
+  const alnum = raw
     .trim()
     .toUpperCase()
     .replace(/^#/, '')
-    .replace(/[^A-Z0-9-]/g, '')
-    .slice(0, 16);
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 14);
+  if (/^(GR|GH|HE)[A-Z0-9]+$/.test(alnum) && alnum.length > 2) {
+    return `${alnum.slice(0, 2)}-${alnum.slice(2)}`;
+  }
+  return alnum;
 }
 
 function sanitizeNick(raw: string): string {
   const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 24);
   return cleaned || 'Convidado';
+}
+
+function sanitizeBio(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 120);
+  return cleaned || null;
 }
 
 function sanitizeAvatar(raw: string | null | undefined): string | null {
@@ -174,6 +187,7 @@ function registerClientCode(
   userCode: string,
   nick: string,
   avatar: string | null,
+  bio: string | null,
   appearOffline: boolean,
   isAppOwner: boolean,
   currentGame: string | null
@@ -192,6 +206,7 @@ function registerClientCode(
 
   client.nick = nick;
   client.avatar = avatar;
+  client.bio = bio;
   client.appearOffline = appearOffline;
   client.isAppOwner = isAppOwner;
   client.currentGame = currentGame;
@@ -200,6 +215,7 @@ function registerClientCode(
     userCode: client.userCode,
     nick,
     avatar,
+    bio,
     isAppOwner,
     lastSeen: Date.now(),
   });
@@ -261,6 +277,7 @@ function buildFriendProfile(code: string): FriendProfile | null {
         userCode: code,
         nick: primary.nick,
         avatar: primary.avatar,
+        bio: primary.bio,
         isAppOwner: primary.isAppOwner,
         online: true,
         currentRoomId: primary.roomId,
@@ -274,6 +291,7 @@ function buildFriendProfile(code: string): FriendProfile | null {
       userCode: code,
       nick: latest.nick,
       avatar: latest.avatar,
+      bio: latest.bio,
       isAppOwner: latest.isAppOwner,
       online: false,
       currentRoomId: null,
@@ -289,6 +307,7 @@ function buildFriendProfile(code: string): FriendProfile | null {
     userCode: stored.userCode,
     nick: stored.nick,
     avatar: stored.avatar,
+    bio: stored.bio ?? null,
     isAppOwner: Boolean(stored.isAppOwner),
     online: false,
     currentRoomId: null,
@@ -364,6 +383,7 @@ function admitClientToRoom(client: ConnectedClient, room: RoomState) {
     userCode: client.userCode || 'GR-0000',
     nick: client.nick,
     avatar: client.avatar,
+    bio: client.bio,
     isAppOwner: client.isAppOwner,
     isHost: room.hostId === client.id,
     isSharingScreen: false,
@@ -546,6 +566,7 @@ async function startServer() {
       userCode: null,
       nick: 'Convidado',
       avatar: null,
+      bio: null,
       appearOffline: false,
       isAppOwner: false,
       currentGame: null,
@@ -567,12 +588,13 @@ async function startServer() {
         const userCode = sanitizeUserCode(parsed.payload.userCode || '');
         const nick = sanitizeNick(parsed.payload.nick || '');
         const avatar = sanitizeAvatar(parsed.payload.avatar);
+        const bio = sanitizeBio(parsed.payload.bio);
         const appearOffline = Boolean(parsed.payload.appearOffline);
         const isAppOwner = Boolean(parsed.payload.isAppOwner);
         const currentGame = sanitizeGame(parsed.payload.currentGame);
         if (userCode.length < 4) return;
 
-        registerClientCode(client, userCode, nick, avatar, appearOffline, isAppOwner, currentGame);
+        registerClientCode(client, userCode, nick, avatar, bio, appearOffline, isAppOwner, currentGame);
         sendJson(ws, {
           type: 'user:registered',
           payload: { userCode: client.userCode || userCode },
@@ -860,6 +882,7 @@ async function startServer() {
         const userCode = sanitizeUserCode(parsed.payload.userCode || '');
         const nick = sanitizeNick(parsed.payload.nick || '');
         const avatar = sanitizeAvatar(parsed.payload.avatar);
+        const bio = sanitizeBio(parsed.payload.bio);
         const appearOffline = Boolean(parsed.payload.appearOffline);
         const isAppOwner = Boolean(parsed.payload.isAppOwner);
         const currentGame = sanitizeGame(parsed.payload.currentGame);
@@ -871,6 +894,7 @@ async function startServer() {
             userCode,
             nick,
             avatar,
+            bio,
             appearOffline,
             isAppOwner,
             currentGame
@@ -878,6 +902,7 @@ async function startServer() {
         } else {
           client.nick = nick;
           client.avatar = avatar;
+          client.bio = bio;
           client.appearOffline = appearOffline;
           client.isAppOwner = isAppOwner;
           client.currentGame = currentGame;
@@ -1151,6 +1176,10 @@ async function startServer() {
       if (parsed.type === 'profile:update') {
         const nextNick = sanitizeNick(parsed.payload.nick || '');
         const nextAvatar = sanitizeAvatar(parsed.payload.avatar);
+        const nextBio =
+          parsed.payload.bio !== undefined
+            ? sanitizeBio(parsed.payload.bio)
+            : client.bio;
         const nextOwner =
           typeof parsed.payload.isAppOwner === 'boolean'
             ? parsed.payload.isAppOwner
@@ -1158,6 +1187,7 @@ async function startServer() {
 
         client.nick = nextNick;
         client.avatar = nextAvatar;
+        client.bio = nextBio;
         client.isAppOwner = nextOwner;
 
         if (client.userCode) {
@@ -1165,6 +1195,7 @@ async function startServer() {
             userCode: client.userCode,
             nick: nextNick,
             avatar: nextAvatar,
+            bio: nextBio,
             isAppOwner: nextOwner,
             lastSeen: Date.now(),
           });
@@ -1177,6 +1208,7 @@ async function startServer() {
               ...client.participant,
               nick: nextNick,
               avatar: nextAvatar,
+              bio: nextBio,
               isAppOwner: nextOwner,
             };
             broadcastToRoom(room, {

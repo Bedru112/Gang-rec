@@ -31,6 +31,7 @@ interface LobbyViewProps {
   userCode: string;
   nick: string;
   avatar: string | null;
+  bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
   invitedRoomCode: string | null;
@@ -39,7 +40,7 @@ interface LobbyViewProps {
   joinDeclinedReason: string | null;
   friends: FriendProfile[];
   friendFeedback: { type: 'error' | 'success'; text: string } | null;
-  onUpdateProfile: (nick: string, avatar: string | null) => void;
+  onUpdateProfile: (nick: string, avatar: string | null, bio?: string | null) => void;
   onToggleAppearOffline: (next: boolean) => void;
   onEnterRoom: (roomId: string, source?: JoinSource) => void;
   onCancelPendingJoin: () => void;
@@ -54,6 +55,7 @@ export function LobbyView({
   userCode,
   nick,
   avatar,
+  bio,
   appearOffline,
   isAppOwner,
   invitedRoomCode,
@@ -73,6 +75,7 @@ export function LobbyView({
   onClearFriendFeedback,
 }: LobbyViewProps) {
   const [roomInput, setRoomInput] = useState('');
+  const [useGangPrefix, setUseGangPrefix] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [inviteSummary, setInviteSummary] = useState<RoomSummary | null>(null);
@@ -116,7 +119,7 @@ export function LobbyView({
     try {
       setUploadError(null);
       const dataUrl = await resizeImageToDataUrl(file, 112);
-      onUpdateProfile(nick, dataUrl);
+      onUpdateProfile(nick, dataUrl, bio);
     } catch {
       setUploadError('Não foi possível processar a imagem.');
     }
@@ -156,7 +159,18 @@ export function LobbyView({
   const handleJoinByInput = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ensureValidNick()) return;
-    const extracted = extractRoomCode(roomInput);
+    const rawTrimmed = roomInput.trim();
+    const looksLikeUrl =
+      rawTrimmed.startsWith('http') ||
+      rawTrimmed.includes('?sala=') ||
+      rawTrimmed.includes('?room=') ||
+      rawTrimmed.includes('/sala/');
+
+    let extracted = extractRoomCode(rawTrimmed);
+    if (useGangPrefix && !looksLikeUrl) {
+      const cleanSuffix = extracted.replace(/^GANG-?/i, '');
+      extracted = cleanSuffix ? `GANG-${cleanSuffix}` : '';
+    }
     if (!extracted || extracted.length < 2) {
       setFormError('Cole um link de convite válido ou código da sala.');
       return;
@@ -344,7 +358,7 @@ export function LobbyView({
                     {avatar && (
                       <button
                         type="button"
-                        onClick={() => onUpdateProfile(nick, null)}
+                        onClick={() => onUpdateProfile(nick, null, bio)}
                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-red-400 hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -373,13 +387,39 @@ export function LobbyView({
                     value={nick}
                     onChange={(e) => {
                       setFormError(null);
-                      onUpdateProfile(e.target.value, avatar);
+                      onUpdateProfile(e.target.value, avatar, bio);
                     }}
                     maxLength={24}
                     placeholder="Ex: Pedro, Rafa, Luiza..."
                     className={`w-full px-4 py-3 rounded-xl bg-[#070709] border border-zinc-800 text-sm placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors ${
                       isAppOwner ? 'text-purple-400 font-semibold' : 'text-white'
                     }`}
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      htmlFor="lobby-bio"
+                      className="block text-xs font-medium text-zinc-400"
+                    >
+                      Sua bio (opcional)
+                    </label>
+                    <span className="text-[11px] font-mono text-zinc-600">
+                      {(bio ?? '').length}/120
+                    </span>
+                  </div>
+                  <textarea
+                    id="lobby-bio"
+                    value={bio ?? ''}
+                    onChange={(e) => {
+                      const next = e.target.value.slice(0, 120);
+                      onUpdateProfile(nick, avatar, next || null);
+                    }}
+                    maxLength={120}
+                    rows={2}
+                    placeholder="Conte algo sobre você ou o que joga..."
+                    className="w-full px-4 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
                   />
                 </div>
 
@@ -570,15 +610,45 @@ export function LobbyView({
                 </div>
 
                 <form onSubmit={handleJoinByInput} className="space-y-2.5">
-                  <label
-                    htmlFor="room-link-input"
-                    className="block text-xs font-medium text-zinc-400"
-                  >
-                    Link ou código da sala
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="room-link-input"
+                      className="block text-xs font-medium text-zinc-400"
+                    >
+                      Link ou código da sala
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormError(null);
+                        setUseGangPrefix((prev) => {
+                          const next = !prev;
+                          if (next) {
+                            setRoomInput((curr) => curr.replace(/^\s*GANG-?/i, ''));
+                          }
+                          return next;
+                        });
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+                        useGangPrefix
+                          ? 'bg-white text-black border-white'
+                          : 'bg-[#070709] text-zinc-300 border-zinc-800 hover:border-zinc-600'
+                      }`}
+                      title="Deixar GANG- já preenchido antes do traço"
+                    >
+                      <span className="font-mono font-semibold">GANG-</span>
+                      <span>{useGangPrefix ? 'ativado' : 'colocar antes'}</span>
+                    </button>
+                  </div>
                   <div className="flex flex-col sm:flex-row gap-2.5">
-                    <div className="relative flex-1">
-                      <Link2 className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <div className="relative flex-1 flex items-center rounded-xl bg-[#070709] border border-zinc-800 focus-within:border-zinc-500 transition-colors overflow-hidden">
+                      {useGangPrefix ? (
+                        <span className="pl-3.5 pr-2 py-3 text-sm font-mono font-semibold text-zinc-200 bg-zinc-900/80 border-r border-zinc-800 select-none shrink-0">
+                          GANG-
+                        </span>
+                      ) : (
+                        <Link2 className="w-4 h-4 text-zinc-500 ml-3.5 shrink-0 pointer-events-none" />
+                      )}
                       <input
                         id="room-link-input"
                         type="text"
@@ -587,8 +657,14 @@ export function LobbyView({
                           setFormError(null);
                           setRoomInput(e.target.value);
                         }}
-                        placeholder="Cole o link da sala ou código (ex: GANG-4X9K)"
-                        className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
+                        placeholder={
+                          useGangPrefix
+                            ? 'Digite o código após o traço (ex: 4X9K)'
+                            : 'Cole o link da sala ou código (ex: GANG-4X9K)'
+                        }
+                        className={`w-full px-3 py-3 bg-transparent text-sm text-white placeholder:text-zinc-600 focus:outline-none ${
+                          useGangPrefix ? 'font-mono uppercase' : ''
+                        }`}
                       />
                     </div>
                     <button

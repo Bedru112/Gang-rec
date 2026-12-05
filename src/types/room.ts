@@ -3,6 +3,7 @@ export interface Participant {
   userCode: string;
   nick: string;
   avatar: string | null;
+  bio?: string | null;
   isAppOwner: boolean;
   isHost: boolean;
   isSharingScreen: boolean;
@@ -21,6 +22,7 @@ export interface FriendProfile {
   userCode: string;
   nick: string;
   avatar: string | null;
+  bio?: string | null;
   isAppOwner: boolean;
   online: boolean;
   currentRoomId: string | null;
@@ -95,6 +97,7 @@ export type ClientToServerMessage =
         userCode: string;
         nick: string;
         avatar: string | null;
+        bio?: string | null;
         appearOffline: boolean;
         isAppOwner: boolean;
         currentGame?: string | null;
@@ -152,6 +155,7 @@ export type ClientToServerMessage =
         userCode: string;
         nick: string;
         avatar: string | null;
+        bio?: string | null;
         appearOffline: boolean;
         isAppOwner: boolean;
         currentGame?: string | null;
@@ -204,6 +208,7 @@ export type ClientToServerMessage =
       payload: {
         nick: string;
         avatar: string | null;
+        bio?: string | null;
         isAppOwner?: boolean;
       };
     }
