@@ -4,7 +4,7 @@ import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import type { OAuthProvider, SavedAccountProfile } from '../types/room';
 import { AccountSyncSection } from './AccountSyncSection';
 import { Avatar } from './Avatar';
-import { resizeImageToDataUrl } from '../utils/avatar';
+import { checkNickAvailability, resizeImageToDataUrl } from '../utils/avatar';
 
 interface ProfileModalAccountAuth {
   account: SavedAccountProfile | null;
@@ -14,6 +14,7 @@ interface ProfileModalAccountAuth {
   connectWithProvider: (provider: OAuthProvider) => void;
   syncAccountNow: () => void;
   logoutAccount: () => void;
+  deleteSavedAccount: () => Promise<boolean>;
   dismissSetupPrompt: () => void;
 }
 
@@ -46,6 +47,8 @@ export function ProfileModal({
   const [avatar, setAvatar] = useState<string | null>(initialAvatar);
   const [bio, setBio] = useState(initialBio ?? '');
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [nickError, setNickError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -55,8 +58,32 @@ export function ProfileModal({
       setAvatar(initialAvatar);
       setBio(initialBio ?? '');
       setUploadError(null);
+      setNickError(null);
+      setSaving(false);
     }
   }, [isOpen, initialNick, initialAvatar, initialBio]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const trimmed = nick.trim();
+    if (!trimmed || trimmed.toLowerCase() === 'convidado') {
+      setNickError(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const check = await checkNickAvailability(trimmed, userCode);
+      if (!cancelled) {
+        setNickError(
+          check.available ? null : check.error || 'Esse nome de usuário já está em uso.'
+        );
+      }
+    }, 260);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, nick, userCode]);
 
   if (!isOpen) return null;
 
@@ -87,9 +114,18 @@ export function ProfileModal({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = nick.trim() || 'Convidado';
+    if (trimmed.toLowerCase() !== 'convidado') {
+      setSaving(true);
+      const check = await checkNickAvailability(trimmed, userCode);
+      setSaving(false);
+      if (!check.available) {
+        setNickError(check.error || 'Esse nome de usuário já está em uso. Escolha outro.');
+        return;
+      }
+    }
     const cleanedBio = bio.trim() ? bio.trim().slice(0, 120) : null;
     onSave(trimmed, avatar, cleanedBio);
     onClose();
@@ -171,12 +207,18 @@ export function ProfileModal({
                 id="modal-nick-input"
                 type="text"
                 value={nick}
-                onChange={(e) => setNick(e.target.value)}
+                onChange={(e) => {
+                  setNickError(null);
+                  setNick(e.target.value);
+                }}
                 maxLength={24}
                 placeholder="Como quer ser chamado"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
+                className={`w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border text-sm text-white placeholder:text-zinc-600 focus:outline-none transition-colors ${
+                  nickError ? 'border-red-500/80 focus:border-red-400' : 'border-zinc-800 focus:border-zinc-500'
+                }`}
                 required
               />
+              {nickError && <p className="mt-1.5 text-xs text-red-400">{nickError}</p>}
             </div>
 
             <div>
@@ -258,6 +300,7 @@ export function ProfileModal({
                 onConnect={accountAuth.connectWithProvider}
                 onSyncNow={accountAuth.syncAccountNow}
                 onLogout={accountAuth.logoutAccount}
+                onDeleteAccount={accountAuth.deleteSavedAccount}
                 onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
               />
             )}
@@ -273,9 +316,10 @@ export function ProfileModal({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-sm font-semibold rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors whitespace-nowrap"
+              disabled={saving || Boolean(nickError)}
+              className="px-5 py-2 text-sm font-semibold rounded-xl bg-white text-black hover:bg-zinc-200 disabled:opacity-50 transition-colors whitespace-nowrap"
             >
-              Salvar alterações
+              {saving ? 'Verificando...' : 'Salvar alterações'}
             </button>
           </div>
         </form>

@@ -4,22 +4,26 @@ import {
   Camera,
   Check,
   Copy,
+  ExternalLink,
   Eye,
   EyeOff,
+  Globe,
   Link2,
   Loader2,
   Lock,
   MonitorUp,
   Plus,
+  RefreshCw,
   ShieldAlert,
   Trash2,
   Users,
 } from 'lucide-react';
 import type { JoinStatus } from '../hooks/useGangRoom';
-import type { OAuthProvider, SavedAccountProfile } from '../types/room';
+import type { OAuthProvider, PublicRoomItem, SavedAccountProfile } from '../types/room';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import type { FriendProfile, JoinSource, RoomSummary } from '../types/room';
 import {
+  checkNickAvailability,
   extractRoomCode,
   generateRoomCode,
   resizeImageToDataUrl,
@@ -39,6 +43,7 @@ interface LobbyAccountAuthProps {
   connectWithProvider: (provider: OAuthProvider) => void;
   syncAccountNow: () => void;
   logoutAccount: () => void;
+  deleteSavedAccount: () => Promise<boolean>;
   dismissSetupPrompt: () => void;
 }
 
@@ -55,9 +60,17 @@ interface LobbyViewProps {
   joinDeclinedReason: string | null;
   friends: FriendProfile[];
   friendFeedback: { type: 'error' | 'success'; text: string } | null;
+  publicRooms: PublicRoomItem[];
+  nickError?: string | null;
+  onClearNickError?: () => void;
+  onRefreshPublicRooms: () => void;
   onUpdateProfile: (nick: string, avatar: string | null, bio?: string | null) => void;
   onToggleAppearOffline: (next: boolean) => void;
-  onEnterRoom: (roomId: string, source?: JoinSource) => void;
+  onEnterRoom: (
+    roomId: string,
+    source?: JoinSource,
+    options?: { isPublic?: boolean; roomTitle?: string | null }
+  ) => void;
   onCancelPendingJoin: () => void;
   onClearInvite: () => void;
   onAddFriend: (code: string) => void;
@@ -83,6 +96,10 @@ export function LobbyView({
   joinDeclinedReason,
   friends,
   friendFeedback,
+  publicRooms,
+  nickError,
+  onClearNickError,
+  onRefreshPublicRooms,
   onUpdateProfile,
   onToggleAppearOffline,
   onEnterRoom,
@@ -99,13 +116,41 @@ export function LobbyView({
 }: LobbyViewProps) {
   const [roomInput, setRoomInput] = useState('');
   const [useGangPrefix, setUseGangPrefix] = useState(false);
+  const [createAsPublic, setCreateAsPublic] = useState(false);
+  const [publicRoomTitle, setPublicRoomTitle] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [liveNickError, setLiveNickError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [inviteSummary, setInviteSummary] = useState<RoomSummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const trimmed = nick.trim();
+    if (!trimmed || trimmed.toLowerCase() === 'convidado') {
+      setLiveNickError(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const check = await checkNickAvailability(trimmed, userCode);
+      if (!cancelled) {
+        setLiveNickError(
+          check.available ? null : check.error || 'Esse nome de usuário já está em uso.'
+        );
+      }
+    }, 260);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [nick, userCode]);
+
+  useEffect(() => {
+    onRefreshPublicRooms();
+  }, [onRefreshPublicRooms]);
 
   useEffect(() => {
     if (!invitedRoomCode) {
@@ -159,29 +204,45 @@ export function LobbyView({
     }
   };
 
-  const ensureValidNick = (): boolean => {
+  const ensureValidNick = async (): Promise<boolean> => {
     if (!nick.trim()) {
       setFormError('Digite seu nick antes de entrar na sala.');
       return false;
     }
+    const check = await checkNickAvailability(nick, userCode);
+    if (!check.available) {
+      const msg = check.error || 'Esse nome de usuário já está em uso. Escolha outro.';
+      setLiveNickError(msg);
+      setFormError(msg);
+      return false;
+    }
+    setLiveNickError(null);
     setFormError(null);
     return true;
   };
 
-  const handleCreateRoom = () => {
-    if (!ensureValidNick()) return;
+  const handleCreateRoom = async () => {
+    if (!(await ensureValidNick())) return;
     const code = generateRoomCode();
-    onEnterRoom(code, 'link');
+    onEnterRoom(code, 'link', {
+      isPublic: createAsPublic,
+      roomTitle: createAsPublic ? publicRoomTitle.trim() || null : null,
+    });
   };
 
-  const handleJoinInvited = () => {
-    if (!invitedRoomCode || !ensureValidNick()) return;
+  const handleJoinPublicRoom = async (roomId: string) => {
+    if (!(await ensureValidNick())) return;
+    onEnterRoom(roomId, 'public');
+  };
+
+  const handleJoinInvited = async () => {
+    if (!invitedRoomCode || !(await ensureValidNick())) return;
     onEnterRoom(invitedRoomCode, 'link');
   };
 
-  const handleJoinByInput = (e: React.FormEvent) => {
+  const handleJoinByInput = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ensureValidNick()) return;
+    if (!(await ensureValidNick())) return;
     const rawTrimmed = roomInput.trim();
     const looksLikeUrl =
       rawTrimmed.startsWith('http') ||
@@ -290,8 +351,8 @@ export function LobbyView({
               onAddFriend={onAddFriend}
               onRemoveFriend={onRemoveFriend}
               onInviteFriend={() => {}}
-              onJoinFriendRoom={(targetRoomId) => {
-                if (!ensureValidNick()) return;
+              onJoinFriendRoom={async (targetRoomId) => {
+                if (!(await ensureValidNick())) return;
                 onEnterRoom(targetRoomId, 'friends');
               }}
               onRequestFriendScreen={onRequestFriendScreen}
@@ -423,14 +484,23 @@ export function LobbyView({
                     value={nick}
                     onChange={(e) => {
                       setFormError(null);
+                      setLiveNickError(null);
+                      onClearNickError?.();
                       onUpdateProfile(e.target.value, avatar, bio);
                     }}
                     maxLength={24}
-                    placeholder="Ex: Pedro, Rafa, Luiza..."
-                    className={`w-full px-4 py-3 rounded-xl bg-[#070709] border border-zinc-800 text-sm placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors ${
-                      isAppOwner ? 'text-purple-400 font-semibold' : 'text-white'
-                    }`}
+                    placeholder="Digite seu nick"
+                    className={`w-full px-4 py-3 rounded-xl bg-[#070709] border text-sm placeholder:text-zinc-600 focus:outline-none transition-colors ${
+                      liveNickError || nickError
+                        ? 'border-red-500/80 focus:border-red-400'
+                        : 'border-zinc-800 focus:border-zinc-500'
+                    } ${isAppOwner ? 'text-purple-400 font-semibold' : 'text-white'}`}
                   />
+                  {(liveNickError || nickError) && (
+                    <p className="mt-1.5 text-xs text-red-400 font-medium">
+                      {liveNickError || nickError}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -533,6 +603,7 @@ export function LobbyView({
                   onConnect={accountAuth.connectWithProvider}
                   onSyncNow={accountAuth.syncAccountNow}
                   onLogout={accountAuth.logoutAccount}
+                  onDeleteAccount={accountAuth.deleteSavedAccount}
                   onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
                 />
               </div>
@@ -622,15 +693,62 @@ export function LobbyView({
               </div>
             ) : (
               <div className="flex-1 flex flex-col justify-between gap-6">
-                <div className="space-y-5">
+                <div className="space-y-4">
                   <div className="space-y-1">
                     <h2 className="text-lg font-display font-semibold text-white">
                       Abrir ou entrar em uma sala
                     </h2>
                     <p className="text-sm text-zinc-400">
-                      Quem tiver o link ou código entra direto na call. Pela lista de amigos, o anfitrião aprova o pedido de entrada.
+                      Escolha criar uma sala privada (só com link/código) ou pública (aberta para todos na lista abaixo).
                     </p>
                   </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070709] border border-zinc-800">
+                    <button
+                      type="button"
+                      onClick={() => setCreateAsPublic(false)}
+                      className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                        !createAsPublic
+                          ? 'bg-white text-black'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span>Sala privada</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreateAsPublic(true)}
+                      className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                        createAsPublic
+                          ? 'bg-white text-black'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <Globe className="w-3.5 h-3.5 shrink-0" />
+                      <span>Sala pública</span>
+                    </button>
+                  </div>
+
+                  {createAsPublic && (
+                    <div>
+                      <label
+                        htmlFor="public-room-title"
+                        className="block text-xs font-medium text-zinc-400 mb-1.5"
+                      >
+                        Nome da sala pública (opcional)
+                      </label>
+                      <input
+                        id="public-room-title"
+                        type="text"
+                        value={publicRoomTitle}
+                        onChange={(e) => setPublicRoomTitle(e.target.value.slice(0, 40))}
+                        maxLength={40}
+                        placeholder="Ex: Resenha, Valorant, Assistindo filme..."
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
+                      />
+                    </div>
+                  )}
 
                   <button
                     type="button"
@@ -638,11 +756,19 @@ export function LobbyView({
                     className="w-full flex items-center justify-between px-5 py-4 rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors group"
                   >
                     <div className="flex items-center gap-3 text-left">
-                      <MonitorUp className="w-5 h-5 shrink-0" />
+                      {createAsPublic ? (
+                        <Globe className="w-5 h-5 shrink-0" />
+                      ) : (
+                        <MonitorUp className="w-5 h-5 shrink-0" />
+                      )}
                       <div>
-                        <div className="text-sm font-semibold">Criar nova sala</div>
+                        <div className="text-sm font-semibold">
+                          {createAsPublic ? 'Criar sala pública' : 'Criar sala privada'}
+                        </div>
                         <div className="text-xs text-zinc-700">
-                          Gera código e link de convite na hora
+                          {createAsPublic
+                            ? 'Aparece na lista de salas públicas para qualquer pessoa entrar'
+                            : 'Gera código e link de convite na hora'}
                         </div>
                       </div>
                     </div>
@@ -725,6 +851,149 @@ export function LobbyView({
               </div>
             )}
           </div>
+        </section>
+
+        {/* Public Rooms Directory */}
+        <section className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-7 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
+                <h2 className="text-lg font-display font-semibold text-white">
+                  Salas públicas abertas
+                </h2>
+                <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-300">
+                  {publicRooms.length}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-zinc-400">
+                Entre com um clique em qualquer sala pública ativa agora.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={onRefreshPublicRooms}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Atualizar</span>
+            </button>
+          </div>
+
+          {publicRooms.length === 0 ? (
+            <div className="rounded-xl bg-[#070709] border border-zinc-800/80 p-6 text-center space-y-1.5">
+              <p className="text-sm text-zinc-300 font-medium">
+                Nenhuma sala pública aberta no momento.
+              </p>
+              <p className="text-xs text-zinc-500">
+                Selecione <strong className="text-zinc-300">Sala pública</strong> acima para abrir a primeira e aparecer aqui.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {publicRooms.map((room) => {
+                const isFull =
+                  room.maxParticipants !== null &&
+                  room.participantCount >= room.maxParticipants;
+                return (
+                  <div
+                    key={room.roomId}
+                    className="rounded-xl bg-[#070709] border border-zinc-800/90 p-4 flex flex-col justify-between gap-4 hover:border-zinc-700 transition-colors"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-white truncate">
+                            {room.title}
+                          </h3>
+                          <div className="text-[11px] font-mono text-zinc-500 mt-0.5">
+                            {room.roomId}
+                          </div>
+                        </div>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-zinc-200 shrink-0">
+                          <Users className="w-3 h-3 text-zinc-400" />
+                          <span>
+                            {room.participantCount}
+                            {room.maxParticipants !== null ? `/${room.maxParticipants}` : ''}
+                          </span>
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Avatar src={room.hostAvatar} nick={room.hostNick} size="xs" />
+                          <OwnerName
+                            nick={room.hostNick}
+                            isAppOwner={room.hostIsAppOwner}
+                            className="text-xs text-zinc-300"
+                          />
+                        </div>
+                        {room.activeSharers > 0 && (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium shrink-0">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                            <span>Ao vivo</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isFull}
+                      onClick={() => handleJoinPublicRoom(room.roomId)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <span>{isFull ? 'Sala lotada' : 'Entrar na sala'}</span>
+                      {!isFull && <ArrowRight className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* GANG Discord Server Promo Banner */}
+        <section aria-label="Servidor GANG no Discord">
+          <a
+            href="https://discord.gg/R7zMxnQjb"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group block rounded-2xl bg-black border border-zinc-800/90 hover:border-zinc-600 overflow-hidden transition-colors shadow-xl"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-12 items-center">
+              <div className="md:col-span-7 bg-black flex items-center justify-center p-4 sm:p-6">
+                <img
+                  src="/assets/gang_server_banner.png"
+                  alt="GANG SERVER no Discord"
+                  className="w-full max-h-52 object-contain transition-transform duration-300 group-hover:scale-[1.02]"
+                />
+              </div>
+              <div className="md:col-span-5 p-6 sm:p-7 md:border-l border-t md:border-t-0 border-zinc-800/80 bg-[#0B0C10] flex flex-col justify-center gap-3.5 h-full">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+                  Comunidade oficial
+                </span>
+                <div className="space-y-1.5">
+                  <h2 className="text-xl sm:text-2xl font-display font-bold text-white tracking-tight">
+                    Entre no servidor GANG
+                  </h2>
+                  <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                    Encontre a galera para jogar, abrir call, acompanhar novidades e conversar no nosso Discord.
+                  </p>
+                </div>
+                <div className="pt-1 flex flex-wrap items-center gap-3">
+                  <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#5865F2] group-hover:bg-[#4752C4] text-white text-xs sm:text-sm font-semibold transition-colors">
+                    <span>Entrar no Discord</span>
+                    <ExternalLink className="w-4 h-4 shrink-0" />
+                  </span>
+                  <span className="text-xs font-mono text-zinc-400">
+                    discord.gg/R7zMxnQjb
+                  </span>
+                </div>
+              </div>
+            </div>
+          </a>
         </section>
 
         <section id="como-funciona" className="pt-4 border-t border-zinc-800/80">

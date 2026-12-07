@@ -122,7 +122,15 @@ export function useAccountAuth({
             friendCodes: snap.friendCodes,
           }),
         });
-        if (!res.ok) return null;
+        if (!res.ok) {
+          if (res.status === 409 && !silent) {
+            const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+            onNoticeRef.current(
+              errJson?.error || 'Esse nome de usuário já está em uso. Escolha outro.'
+            );
+          }
+          return null;
+        }
         const data = (await res.json()) as { account?: SavedAccountProfile | null };
         if (data.account) {
           lastSyncedHashRef.current = buildSnapshotHash(data.account);
@@ -165,7 +173,7 @@ export function useAccountAuth({
         const finalAccount = synced ?? loadedAccount;
         lastSyncedHashRef.current = buildSnapshotHash(finalAccount);
         setAccount(finalAccount);
-        if (shouldAdoptDiscordNick) {
+        if (shouldAdoptDiscordNick || !synced) {
           onRestoreRef.current({
             ...finalAccount,
             friendCodes: snap.friendCodes,

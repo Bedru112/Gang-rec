@@ -9,6 +9,7 @@ import type {
   IncomingScreenRequest,
   JoinSource,
   Participant,
+  PublicRoomItem,
   ScreenQualityPreset,
   ServerToClientMessage,
 } from '../types/room';
@@ -104,6 +105,8 @@ async function applyAudioSenderLimits(sender: RTCRtpSender, maxBitrate = 128_000
 interface UseGangRoomOptions {
   roomId: string | null;
   joinSource: JoinSource;
+  requestedRoomPublic: boolean;
+  requestedRoomTitle: string | null;
   userCode: string;
   nick: string;
   avatar: string | null;
@@ -215,6 +218,8 @@ function saveStoredFriendCodes(codes: string[]) {
 export function useGangRoom({
   roomId,
   joinSource,
+  requestedRoomPublic,
+  requestedRoomTitle,
   userCode,
   nick,
   avatar,
@@ -233,9 +238,13 @@ export function useGangRoom({
   const [selfId, setSelfId] = useState<string | null>(null);
   const [hostId, setHostId] = useState<string | null>(null);
   const [maxParticipants, setMaxParticipants] = useState<number | null>(null);
+  const [isRoomPublic, setIsRoomPublic] = useState<boolean>(false);
+  const [roomTitle, setRoomTitle] = useState<string | null>(null);
+  const [publicRooms, setPublicRooms] = useState<PublicRoomItem[]>([]);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [nickError, setNickError] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [screenBlockedByIframe, setScreenBlockedByIframe] = useState(false);
 
@@ -268,6 +277,8 @@ export function useGangRoom({
   const screenQualityRef = useRef<ScreenQualityPreset>('720p30');
   const roomIdRef = useRef<string | null>(roomId);
   const joinSourceRef = useRef<JoinSource>(joinSource);
+  const requestedRoomPublicRef = useRef<boolean>(requestedRoomPublic);
+  const requestedRoomTitleRef = useRef<string | null>(requestedRoomTitle);
   const prevRoomIdRef = useRef<string | null>(null);
   const playedJoinForRoomRef = useRef<string | null>(null);
   const userCodeRef = useRef(userCode);
@@ -285,6 +296,8 @@ export function useGangRoom({
 
   roomIdRef.current = roomId;
   joinSourceRef.current = joinSource;
+  requestedRoomPublicRef.current = requestedRoomPublic;
+  requestedRoomTitleRef.current = requestedRoomTitle;
   userCodeRef.current = userCode;
   nickRef.current = nick;
   avatarRef.current = avatar;
@@ -395,6 +408,8 @@ export function useGangRoom({
     setSelfId(null);
     setHostId(null);
     setMaxParticipants(null);
+    setIsRoomPublic(false);
+    setRoomTitle(null);
     selfIdRef.current = null;
     setScreenBlockedByIframe(false);
   }, [removePeer]);
@@ -1156,6 +1171,7 @@ export function useGangRoom({
 
   const updateProfile = useCallback(
     (nextNick: string, nextAvatar: string | null, nextBio?: string | null, nextOwner?: boolean) => {
+      setNickError(null);
       sendWs({
         type: 'profile:update',
         payload: {
@@ -1312,6 +1328,31 @@ export function useGangRoom({
     [sendWs]
   );
 
+  const setRoomVisibility = useCallback(
+    (nextPublic: boolean, nextTitle?: string | null) => {
+      sendWs({
+        type: 'room:set-visibility',
+        payload: { isPublic: nextPublic, roomTitle: nextTitle },
+      });
+    },
+    [sendWs]
+  );
+
+  const refreshPublicRooms = useCallback(() => {
+    sendWs({
+      type: 'rooms:list-public',
+      payload: {},
+    });
+    fetch('/api/rooms/public', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { rooms?: PublicRoomItem[] } | null) => {
+        if (data && Array.isArray(data.rooms)) {
+          setPublicRooms(data.rooms);
+        }
+      })
+      .catch(() => {});
+  }, [sendWs]);
+
   const transferHost = useCallback(
     (targetParticipantId: string) => {
       sendWs({
@@ -1410,7 +1451,16 @@ export function useGangRoom({
                 isAppOwner: isAppOwnerRef.current,
                 currentGame: currentGameRef.current,
                 joinSource: joinSourceRef.current,
+                isPublic: requestedRoomPublicRef.current,
+                roomTitle: requestedRoomTitleRef.current,
               },
+            } satisfies ClientToServerMessage)
+          );
+        } else {
+          ws.send(
+            JSON.stringify({
+              type: 'rooms:list-public',
+              payload: {},
             } satisfies ClientToServerMessage)
           );
         }
@@ -1541,11 +1591,18 @@ export function useGangRoom({
           return;
         }
 
+        if (msg.type === 'rooms:public-list') {
+          setPublicRooms(msg.payload.rooms);
+          return;
+        }
+
         if (msg.type === 'room:state') {
           selfIdRef.current = msg.payload.selfId;
           setSelfId(msg.payload.selfId);
           setHostId(msg.payload.hostId);
           setMaxParticipants(msg.payload.maxParticipants);
+          setIsRoomPublic(Boolean(msg.payload.isPublic));
+          setRoomTitle(msg.payload.roomTitle ?? null);
           setJoinStatus('joined');
           setJoinDeclinedReason(null);
           setParticipants(msg.payload.participants);
@@ -1577,6 +1634,8 @@ export function useGangRoom({
         if (msg.type === 'room:settings') {
           setHostId(msg.payload.hostId);
           setMaxParticipants(msg.payload.maxParticipants);
+          setIsRoomPublic(Boolean(msg.payload.isPublic));
+          setRoomTitle(msg.payload.roomTitle ?? null);
           return;
         }
 
@@ -1672,6 +1731,14 @@ export function useGangRoom({
           return;
         }
 
+        if (msg.type === 'profile:error') {
+          setNickError(msg.payload.message);
+          if (roomIdRef.current) {
+            showNotice(msg.payload.message);
+          }
+          return;
+        }
+
         if (msg.type === 'error') {
           setErrorMsg(msg.payload.message);
         }
@@ -1743,6 +1810,8 @@ export function useGangRoom({
           isAppOwner: isAppOwnerRef.current,
           currentGame: currentGameRef.current,
           joinSource: joinSourceRef.current,
+          isPublic: requestedRoomPublicRef.current,
+          roomTitle: requestedRoomTitleRef.current,
         },
       });
     } else {
@@ -1807,9 +1876,13 @@ export function useGangRoom({
     selfId,
     hostId,
     maxParticipants,
+    isRoomPublic,
+    roomTitle,
+    publicRooms,
     participants,
     messages,
     errorMsg,
+    nickError,
     noticeMsg,
     screenBlockedByIframe,
     friends,
@@ -1847,11 +1920,14 @@ export function useGangRoom({
     dismissScreenRequest,
     respondToJoinRequest,
     setRoomLimit,
+    setRoomVisibility,
+    refreshPublicRooms,
     transferHost,
     muteParticipant,
     kickParticipant,
     cancelPendingJoin,
     clearFriendFeedback: () => setFriendFeedback(null),
+    clearNickError: () => setNickError(null),
     showNotice,
     clearNotice,
     clearError: () => {

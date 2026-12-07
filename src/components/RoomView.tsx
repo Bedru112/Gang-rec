@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Gamepad2,
+  Globe,
   HeadphoneOff,
   Headphones,
   Link2,
@@ -74,6 +75,8 @@ interface RoomViewProps {
   selfId: string | null;
   hostId: string | null;
   maxParticipants: number | null;
+  isRoomPublic: boolean;
+  roomTitle: string | null;
   participants: Participant[];
   messages: ChatMessage[];
   incomingJoinRequests: IncomingJoinRequest[];
@@ -104,6 +107,7 @@ interface RoomViewProps {
   onRequestFriendScreen: (friendCode: string) => void;
   respondToJoinRequest: (requestId: string, accept: boolean) => void;
   setRoomLimit: (limit: number | null) => void;
+  setRoomVisibility: (isPublic: boolean, roomTitle?: string | null) => void;
   transferHost: (targetParticipantId: string) => void;
   muteParticipant: (targetParticipantId: string) => void;
   kickParticipant: (targetParticipantId: string) => void;
@@ -119,6 +123,7 @@ interface RoomViewProps {
     connectWithProvider: (provider: OAuthProvider) => void;
     syncAccountNow: () => void;
     logoutAccount: () => void;
+    deleteSavedAccount: () => Promise<boolean>;
     dismissSetupPrompt: () => void;
   };
 }
@@ -137,6 +142,8 @@ export function RoomView({
   selfId,
   hostId,
   maxParticipants,
+  isRoomPublic,
+  roomTitle,
   participants,
   messages,
   incomingJoinRequests,
@@ -167,6 +174,7 @@ export function RoomView({
   onRequestFriendScreen,
   respondToJoinRequest,
   setRoomLimit,
+  setRoomVisibility,
   transferHost,
   muteParticipant,
   kickParticipant,
@@ -476,6 +484,26 @@ export function RoomView({
                 <Copy className="w-3 h-3 text-zinc-500" />
               )}
             </button>
+            <span
+              className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${
+                isRoomPublic
+                  ? 'bg-emerald-950/50 border-emerald-800/60 text-emerald-300'
+                  : 'bg-zinc-900 border-zinc-800 text-zinc-400'
+              }`}
+              title={roomTitle ? `${isRoomPublic ? 'Pública' : 'Privada'} · ${roomTitle}` : undefined}
+            >
+              {isRoomPublic ? (
+                <>
+                  <Globe className="w-3 h-3" />
+                  <span>{roomTitle || 'Pública'}</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3 h-3" />
+                  <span>Privada</span>
+                </>
+              )}
+            </span>
             <span className="text-zinc-700" aria-hidden="true">
               ·
             </span>
@@ -881,39 +909,65 @@ export function RoomView({
 
             {activeTab === 'participants' && (
               <div className="flex-1 flex flex-col min-h-0">
-                {/* Host Settings Bar: Participant limit */}
-                <div className="px-3.5 py-2.5 border-b border-zinc-800/60 bg-[#090A0D] flex items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-1.5 text-zinc-400">
-                    <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>
-                      {isSelfHost ? 'Você é o anfitrião' : 'Limite da sala'}
-                    </span>
+                {/* Host Settings Bar: Participant limit & Public/Private toggle */}
+                <div className="px-3.5 py-2.5 border-b border-zinc-800/60 bg-[#090A0D] space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-zinc-400">
+                      <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>
+                        {isSelfHost ? 'Você é o anfitrião' : 'Limite da sala'}
+                      </span>
+                    </div>
+
+                    {isSelfHost ? (
+                      <select
+                        value={maxParticipants ?? 0}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setRoomLimit(v === 0 ? null : v);
+                        }}
+                        aria-label="Limite máximo de pessoas na sala"
+                        className="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-200 focus:outline-none focus:border-zinc-600 cursor-pointer"
+                      >
+                        <option value={0}>Sem limite</option>
+                        <option value={2}>Máx 2 pessoas</option>
+                        <option value={3}>Máx 3 pessoas</option>
+                        <option value={4}>Máx 4 pessoas</option>
+                        <option value={5}>Máx 5 pessoas</option>
+                        <option value={8}>Máx 8 pessoas</option>
+                        <option value={10}>Máx 10 pessoas</option>
+                        <option value={15}>Máx 15 pessoas</option>
+                        <option value={20}>Máx 20 pessoas</option>
+                      </select>
+                    ) : (
+                      <span className="font-mono text-[11px] text-zinc-300">
+                        {maxParticipants === null ? 'Sem limite' : `Máx ${maxParticipants}`}
+                      </span>
+                    )}
                   </div>
 
-                  {isSelfHost ? (
-                    <select
-                      value={maxParticipants ?? 0}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        setRoomLimit(v === 0 ? null : v);
-                      }}
-                      aria-label="Limite máximo de pessoas na sala"
-                      className="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-200 focus:outline-none focus:border-zinc-600 cursor-pointer"
-                    >
-                      <option value={0}>Sem limite</option>
-                      <option value={2}>Máx 2 pessoas</option>
-                      <option value={3}>Máx 3 pessoas</option>
-                      <option value={4}>Máx 4 pessoas</option>
-                      <option value={5}>Máx 5 pessoas</option>
-                      <option value={8}>Máx 8 pessoas</option>
-                      <option value={10}>Máx 10 pessoas</option>
-                      <option value={15}>Máx 15 pessoas</option>
-                      <option value={20}>Máx 20 pessoas</option>
-                    </select>
-                  ) : (
-                    <span className="font-mono text-[11px] text-zinc-300">
-                      {maxParticipants === null ? 'Sem limite' : `Máx ${maxParticipants}`}
-                    </span>
+                  {isSelfHost && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800/60">
+                      <span className="inline-flex items-center gap-1.5 text-zinc-400">
+                        {isRoomPublic ? (
+                          <Globe className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        ) : (
+                          <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        )}
+                        <span>Visibilidade</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setRoomVisibility(!isRoomPublic, roomTitle)}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+                          isRoomPublic
+                            ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300 hover:bg-emerald-900/50'
+                            : 'bg-zinc-950 border-zinc-800 text-zinc-300 hover:bg-zinc-900'
+                        }`}
+                      >
+                        {isRoomPublic ? 'Pública (mudar para privada)' : 'Privada (abrir como pública)'}
+                      </button>
+                    </div>
                   )}
                 </div>
 

@@ -5,6 +5,7 @@ import {
   Loader2,
   LogOut,
   ShieldCheck,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
@@ -26,6 +27,7 @@ interface WelcomeAuthScreenProps {
   onContinueWithAccount: () => void;
   onContinueGuest: () => void;
   onLogout: () => void;
+  onDeleteAccount: () => Promise<boolean>;
   onDismissSetupPrompt: () => void;
   onOpenLegal: (tab: LegalTab) => void;
   onReopenCookieBanner: () => void;
@@ -49,6 +51,7 @@ export function WelcomeAuthScreen({
   onContinueWithAccount,
   onContinueGuest,
   onLogout,
+  onDeleteAccount,
   onDismissSetupPrompt,
   onOpenLegal,
   onReopenCookieBanner,
@@ -56,8 +59,23 @@ export function WelcomeAuthScreen({
   const [mode, setMode] = useState<'create' | 'login'>('create');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [termsError, setTermsError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const discord = account?.providers.discord;
+
+  const handleConfirmDelete = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      const ok = await onDeleteAccount();
+      if (ok) {
+        setConfirmDelete(false);
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleCreateClick = () => {
     if (!acceptedTerms) {
@@ -165,14 +183,56 @@ export function WelcomeAuthScreen({
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sair ou entrar com outro Discord</span>
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sair da conta</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-950/30 border border-red-900/50 text-xs font-medium text-red-300 hover:text-red-200 hover:bg-red-950/60 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Apagar conta</span>
+                  </button>
+                </div>
+
+                {confirmDelete && (
+                  <div className="rounded-xl bg-red-950/40 border border-red-900/60 p-3.5 space-y-2.5">
+                    <p className="text-xs text-red-200 leading-relaxed">
+                      Tem certeza que deseja apagar sua conta? Seu código fixo, perfil e amigos salvos serão removidos permanentemente.
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleConfirmDelete()}
+                        disabled={deleting}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors disabled:opacity-50"
+                      >
+                        {deleting ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>Confirmar exclusão</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(false)}
+                        disabled={deleting}
+                        className="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700 transition-colors"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           ) : (

@@ -52,7 +52,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/aistudio/cropped_circle_image__1__0b913316.png'],
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/aistudio/cropped_circle_image__1__0b913316.png', 'assets/gang_server_banner.png'],
           globIgnores: ['assets/aistudio/_*', 'assets/aistudio/WhatsApp_*', 'assets/aistudio/gang_2_*'],
           navigateFallbackDenylist: [/^\/api\//, /^\/auth\//, /^\/ws/],
           skipWaiting: true,

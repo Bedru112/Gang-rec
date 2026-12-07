@@ -85,10 +85,24 @@ export interface RoomSummary {
   participantCount: number;
   activeSharers: number;
   maxParticipants: number | null;
+  isPublic?: boolean;
+  title?: string | null;
+}
+
+export interface PublicRoomItem {
+  roomId: string;
+  title: string;
+  hostNick: string;
+  hostAvatar: string | null;
+  hostIsAppOwner: boolean;
+  participantCount: number;
+  maxParticipants: number | null;
+  activeSharers: number;
+  createdAt: number;
 }
 
 export type ScreenQualityPreset = '1080p60' | '1080p30' | '720p30';
-export type JoinSource = 'link' | 'friends';
+export type JoinSource = 'link' | 'friends' | 'public';
 
 export type OAuthProvider = 'discord';
 
@@ -193,6 +207,8 @@ export type ClientToServerMessage =
         isAppOwner: boolean;
         currentGame?: string | null;
         joinSource?: JoinSource;
+        isPublic?: boolean;
+        roomTitle?: string | null;
       };
     }
   | {
@@ -213,6 +229,17 @@ export type ClientToServerMessage =
       payload: {
         maxParticipants: number | null;
       };
+    }
+  | {
+      type: 'room:set-visibility';
+      payload: {
+        isPublic: boolean;
+        roomTitle?: string | null;
+      };
+    }
+  | {
+      type: 'rooms:list-public';
+      payload: Record<string, never>;
     }
   | {
       type: 'room:transfer-host';
@@ -377,6 +404,8 @@ export type ServerToClientMessage =
         selfId: string;
         hostId: string;
         maxParticipants: number | null;
+        isPublic: boolean;
+        roomTitle: string | null;
         participants: Participant[];
         messages: ChatMessage[];
       };
@@ -386,6 +415,14 @@ export type ServerToClientMessage =
       payload: {
         hostId: string;
         maxParticipants: number | null;
+        isPublic: boolean;
+        roomTitle: string | null;
+      };
+    }
+  | {
+      type: 'rooms:public-list';
+      payload: {
+        rooms: PublicRoomItem[];
       };
     }
   | {
@@ -439,6 +476,13 @@ export type ServerToClientMessage =
           sdpMLineIndex?: number | null;
           usernameFragment?: string | null;
         };
+      };
+    }
+  | {
+      type: 'profile:error';
+      payload: {
+        message: string;
+        rejectedNick?: string;
       };
     }
   | {

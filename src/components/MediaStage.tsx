@@ -464,6 +464,33 @@ export const MediaStage = memo(function MediaStage({
               {copiedInvite ? 'Link copiado' : 'Copiar link'}
             </button>
           </div>
+
+          <a
+            href="https://discord.gg/R7zMxnQjb"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group max-w-md mx-auto w-full rounded-xl bg-black border border-zinc-800/90 hover:border-zinc-600 px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <img
+                src="/assets/gang_server_banner.png"
+                alt="GANG SERVER"
+                className="h-10 w-18 object-contain rounded-lg bg-black shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-white truncate">
+                  Entre no servidor GANG
+                </div>
+                <div className="text-[11px] font-mono text-zinc-400 truncate">
+                  discord.gg/R7zMxnQjb
+                </div>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#5865F2] group-hover:bg-[#4752C4] text-white text-[11px] font-semibold transition-colors shrink-0">
+              <span>Entrar</span>
+              <ExternalLink className="w-3 h-3" />
+            </span>
+          </a>
         </div>
       </div>
     );

@@ -231,3 +231,34 @@ export function getInitials(nick: string): string {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
+
+export async function checkNickAvailability(
+  nick: string,
+  userCode: string
+): Promise<{ available: boolean; error?: string }> {
+  const trimmed = nick.trim();
+  if (!trimmed) {
+    return { available: false, error: 'Digite seu nick antes de continuar.' };
+  }
+  if (trimmed.toLowerCase() === 'convidado') {
+    return { available: true };
+  }
+  try {
+    const params = new URLSearchParams({
+      nick: trimmed,
+      userCode,
+    });
+    const res = await fetch(`/api/profile/check-nick?${params.toString()}`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!res.ok) return { available: true };
+    const data = (await res.json()) as { available?: boolean; error?: string };
+    return {
+      available: data.available !== false,
+      error: data.error,
+    };
+  } catch {
+    return { available: true };
+  }
+}

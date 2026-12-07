@@ -16,6 +16,7 @@ import type {
   OAuthProvider,
   LinkedProviderSummary,
   SavedAccountProfile,
+  PublicRoomItem,
 } from './src/types/room.ts';
 
 interface StoredUserRecord {
@@ -76,6 +77,9 @@ interface ConnectedClient {
 
 interface RoomState {
   id: string;
+  isPublic: boolean;
+  title: string | null;
+  createdAt: number;
   hostId: string | null;
   maxParticipants: number | null;
   clients: Map<string, ConnectedClient>;
@@ -100,6 +104,7 @@ const SESSION_SIGNING_SECRET =
   (process.env.SESSION_SECRET || '').trim() || randomBytes(32).toString('hex');
 
 const rooms = new Map<string, RoomState>();
+const allConnectedClients = new Set<ConnectedClient>();
 const onlineByUserCode = new Map<string, Set<ConnectedClient>>();
 const userRegistry = new Map<string, StoredUserRecord>();
 const accountRegistry = new Map<string, SavedAccountRecord>();
@@ -240,6 +245,59 @@ function sanitizeNick(raw: string): string {
   return cleaned || 'Convidado';
 }
 
+function normalizeNickKey(raw: string): string {
+  return sanitizeNick(raw).trim().toLowerCase();
+}
+
+function isNickTaken(
+  nick: string,
+  ownUserCode?: string | null,
+  ownAccountId?: string | null,
+  ownClientId?: string | null
+): boolean {
+  const key = normalizeNickKey(nick);
+  if (!key || key === 'convidado') return false;
+
+  for (const acc of accountRegistry.values()) {
+    if (ownAccountId && acc.accountId === ownAccountId) continue;
+    if (ownUserCode && acc.userCode === ownUserCode) continue;
+    if (normalizeNickKey(acc.nick) === key) return true;
+  }
+
+  for (const rec of userRegistry.values()) {
+    if (ownUserCode && rec.userCode === ownUserCode) continue;
+    if (normalizeNickKey(rec.nick) === key) return true;
+  }
+
+  for (const c of allConnectedClients) {
+    if (ownClientId && c.id === ownClientId) continue;
+    if (ownUserCode && c.userCode === ownUserCode) continue;
+    if (normalizeNickKey(c.nick) === key) return true;
+  }
+
+  return false;
+}
+
+function ensureUniqueInitialNick(
+  preferredNick: string,
+  ownUserCode?: string | null,
+  ownAccountId?: string | null
+): string {
+  const base = sanitizeNick(preferredNick);
+  if (normalizeNickKey(base) === 'convidado') return 'Convidado';
+  if (!isNickTaken(base, ownUserCode, ownAccountId)) return base;
+
+  for (let i = 2; i <= 999; i++) {
+    const suffix = String(i);
+    const candidate = `${base.slice(0, Math.max(1, 24 - suffix.length))}${suffix}`;
+    if (!isNickTaken(candidate, ownUserCode, ownAccountId)) {
+      return candidate;
+    }
+  }
+  const codeSuffix = (ownUserCode || randomBytes(2).toString('hex')).slice(-4);
+  return `${base.slice(0, 19)}_${codeSuffix}`;
+}
+
 function sanitizeBio(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null;
   const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 120);
@@ -256,6 +314,12 @@ function sanitizeAvatar(raw: string | null | undefined): string | null {
 }
 
 function sanitizeGame(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 40);
+  return cleaned || null;
+}
+
+function sanitizeRoomTitle(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null;
   const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 40);
   return cleaned || null;
@@ -631,6 +695,44 @@ function broadcastToRoom(
   }
 }
 
+function buildPublicRoomsList(): PublicRoomItem[] {
+  const list: PublicRoomItem[] = [];
+  for (const room of rooms.values()) {
+    if (!room.isPublic || room.clients.size === 0) continue;
+    const host = room.hostId ? room.clients.get(room.hostId) : undefined;
+    const firstClient = host ?? Array.from(room.clients.values())[0];
+    let activeSharers = 0;
+    for (const c of room.clients.values()) {
+      if (c.participant?.isSharingScreen) activeSharers += 1;
+    }
+    const hostNick = firstClient?.nick || 'Anfitrião';
+    list.push({
+      roomId: room.id,
+      title: room.title || `Sala de ${hostNick}`,
+      hostNick,
+      hostAvatar: firstClient?.avatar ?? null,
+      hostIsAppOwner: Boolean(firstClient?.isAppOwner),
+      participantCount: room.clients.size,
+      maxParticipants: room.maxParticipants,
+      activeSharers,
+      createdAt: room.createdAt,
+    });
+  }
+  return list.sort((a, b) => b.participantCount - a.participantCount || b.createdAt - a.createdAt);
+}
+
+function broadcastPublicRoomsToLobby() {
+  const roomsList = buildPublicRoomsList();
+  for (const c of allConnectedClients) {
+    if (!c.roomId && c.ws.readyState === WebSocket.OPEN) {
+      sendJson(c.ws, {
+        type: 'rooms:public-list',
+        payload: { rooms: roomsList },
+      });
+    }
+  }
+}
+
 function registerClientCode(
   client: ConnectedClient,
   userCode: string,
@@ -871,6 +973,8 @@ function admitClientToRoom(client: ConnectedClient, room: RoomState) {
       selfId: client.id,
       hostId: room.hostId || client.id,
       maxParticipants: room.maxParticipants,
+      isPublic: room.isPublic,
+      roomTitle: room.title,
       participants,
       messages: room.messages,
     },
@@ -883,6 +987,9 @@ function admitClientToRoom(client: ConnectedClient, room: RoomState) {
       client.id
     );
     addSystemMessage(room, `${client.nick} entrou na call.`);
+  }
+  if (room.isPublic) {
+    broadcastPublicRoomsToLobby();
   }
 }
 
@@ -899,6 +1006,7 @@ function leaveCurrentRoom(client: ConnectedClient) {
 
   const departedNick = client.participant?.nick;
   const wasHost = room.hostId === client.id;
+  const wasPublic = room.isPublic;
   room.clients.delete(client.id);
   client.roomId = null;
   client.participant = null;
@@ -927,6 +1035,9 @@ function leaveCurrentRoom(client: ConnectedClient) {
     room.pendingRequests.clear();
     room.messages = [];
     rooms.delete(room.id);
+    if (wasPublic) {
+      broadcastPublicRoomsToLobby();
+    }
     return;
   }
 
@@ -948,6 +1059,8 @@ function leaveCurrentRoom(client: ConnectedClient) {
         payload: {
           hostId: room.hostId,
           maxParticipants: room.maxParticipants,
+          isPublic: room.isPublic,
+          roomTitle: room.title,
         },
       });
       broadcastToRoom(room, {
@@ -957,6 +1070,10 @@ function leaveCurrentRoom(client: ConnectedClient) {
       addSystemMessage(room, `${nextHost.participant.nick} agora é o anfitrião da sala.`);
       forwardPendingRequestsToHost(room);
     }
+  }
+
+  if (wasPublic) {
+    broadcastPublicRoomsToLobby();
   }
 }
 
@@ -1264,10 +1381,14 @@ async function startServer() {
           state.draftUserCode && state.draftUserCode.length >= 4
             ? state.draftUserCode
             : generatePermanentCode();
+        const uniqueInitialNick = ensureUniqueInitialNick(
+          linkedInfo.name || 'Convidado',
+          userCode
+        );
         account = {
           accountId: randomUUID(),
           userCode,
-          nick: sanitizeNick(linkedInfo.name || 'Convidado'),
+          nick: uniqueInitialNick,
           avatar: null,
           bio: null,
           appearOffline: false,
@@ -1281,6 +1402,15 @@ async function startServer() {
         };
         accountRegistry.set(account.accountId, account);
         providerKeyToAccountId.set(providerKey, account.accountId);
+        userRegistry.set(account.userCode, {
+          userCode: account.userCode,
+          nick: account.nick,
+          avatar: account.avatar,
+          bio: account.bio,
+          isAppOwner: account.isAppOwner,
+          lastSeen: Date.now(),
+        });
+        scheduleSaveUsersToDisk();
       } else {
         account.providers.discord = linkedInfo;
         account.updatedAt = Date.now();
@@ -1518,7 +1648,14 @@ async function startServer() {
     };
 
     if (typeof body.nick === 'string') {
-      account.nick = sanitizeNick(body.nick);
+      const candidateNick = sanitizeNick(body.nick);
+      if (isNickTaken(candidateNick, account.userCode, account.accountId)) {
+        res.status(409).json({
+          error: 'Esse nome de usuário já está em uso. Escolha outro.',
+        });
+        return;
+      }
+      account.nick = candidateNick;
     }
     if (body.avatar === null || typeof body.avatar === 'string') {
       account.avatar = sanitizeAvatar(body.avatar);
@@ -1586,11 +1723,52 @@ async function startServer() {
       if (account.providers.discord?.id) {
         providerKeyToAccountId.delete(`discord:${account.providers.discord.id}`);
       }
+      userRegistry.delete(account.userCode);
+      const activeClients = onlineByUserCode.get(account.userCode);
+      if (activeClients) {
+        for (const c of activeClients) {
+          c.nick = 'Convidado';
+          if (c.participant) {
+            c.participant = { ...c.participant, nick: 'Convidado' };
+          }
+        }
+      }
+      for (const [reqId, reqEntry] of Array.from(pendingFriendRequests.entries())) {
+        if (
+          reqEntry.fromUserCode === account.userCode ||
+          reqEntry.toUserCode === account.userCode
+        ) {
+          pendingFriendRequests.delete(reqId);
+        }
+      }
       accountRegistry.delete(accountId);
       writeAccountsImmediately();
+      scheduleSaveUsersToDisk();
     }
     clearSessionCookie(req, res);
     res.json({ ok: true });
+  });
+
+  app.get('/api/profile/check-nick', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawNick = typeof req.query.nick === 'string' ? req.query.nick : '';
+    const rawUserCode =
+      typeof req.query.userCode === 'string' ? sanitizeUserCode(req.query.userCode) : '';
+    const { accountId } = extractSessionAccountId(req);
+    const account = accountId ? accountRegistry.get(accountId) : undefined;
+    const effectiveUserCode = account?.userCode || (rawUserCode.length >= 4 ? rawUserCode : null);
+    const candidateNick = sanitizeNick(rawNick);
+    const taken = isNickTaken(candidateNick, effectiveUserCode, account?.accountId ?? null);
+    res.json({
+      available: !taken,
+      nick: candidateNick,
+      error: taken ? 'Esse nome de usuário já está em uso. Escolha outro.' : undefined,
+    });
+  });
+
+  app.get('/api/rooms/public', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ rooms: buildPublicRoomsList() });
   });
 
   app.get('/api/rooms/:roomId', (req, res) => {
@@ -1602,6 +1780,8 @@ async function startServer() {
         participantCount: 0,
         activeSharers: 0,
         maxParticipants: null,
+        isPublic: false,
+        title: null,
       });
       return;
     }
@@ -1614,6 +1794,8 @@ async function startServer() {
       participantCount: room.clients.size,
       activeSharers,
       maxParticipants: room.maxParticipants,
+      isPublic: room.isPublic,
+      title: room.title,
     });
   });
 
@@ -1641,6 +1823,11 @@ async function startServer() {
       pendingRoomId: null,
       participant: null,
     };
+    allConnectedClients.add(client);
+    sendJson(ws, {
+      type: 'rooms:public-list',
+      payload: { rooms: buildPublicRoomsList() },
+    });
 
     ws.on('message', (rawData) => {
       let parsed: ClientToServerMessage;
@@ -1661,11 +1848,37 @@ async function startServer() {
         const currentGame = sanitizeGame(parsed.payload.currentGame);
         if (userCode.length < 4) return;
 
-        registerClientCode(client, userCode, nick, avatar, bio, appearOffline, isAppOwner, currentGame);
+        const existingSavedNick = userRegistry.get(userCode)?.nick;
+        const fallbackNick =
+          existingSavedNick && !isNickTaken(existingSavedNick, userCode, null, client.id)
+            ? existingSavedNick
+            : 'Convidado';
+        const nickConflict = isNickTaken(nick, userCode, null, client.id);
+        const resolvedNick = nickConflict ? fallbackNick : nick;
+
+        registerClientCode(
+          client,
+          userCode,
+          resolvedNick,
+          avatar,
+          bio,
+          appearOffline,
+          isAppOwner,
+          currentGame
+        );
         sendJson(ws, {
           type: 'user:registered',
           payload: { userCode: client.userCode || userCode },
         });
+        if (nickConflict && normalizeNickKey(nick) !== 'convidado') {
+          sendJson(ws, {
+            type: 'profile:error',
+            payload: {
+              message: `O nome "${nick}" já está em uso. Escolha outro nick.`,
+              rejectedNick: nick,
+            },
+          });
+        }
         return;
       }
 
@@ -1944,6 +2157,14 @@ async function startServer() {
         return;
       }
 
+      if (parsed.type === 'rooms:list-public') {
+        sendJson(ws, {
+          type: 'rooms:public-list',
+          payload: { rooms: buildPublicRoomsList() },
+        });
+        return;
+      }
+
       if (parsed.type === 'room:join') {
         const roomId = sanitizeRoomId(parsed.payload.roomId || '');
         const userCode = sanitizeUserCode(parsed.payload.userCode || '');
@@ -1953,7 +2174,33 @@ async function startServer() {
         const appearOffline = Boolean(parsed.payload.appearOffline);
         const isAppOwner = Boolean(parsed.payload.isAppOwner);
         const currentGame = sanitizeGame(parsed.payload.currentGame);
-        const joinSource = parsed.payload.joinSource === 'friends' ? 'friends' : 'link';
+        const joinSource =
+          parsed.payload.joinSource === 'friends'
+            ? 'friends'
+            : parsed.payload.joinSource === 'public'
+              ? 'public'
+              : 'link';
+        const requestedPublic = Boolean(parsed.payload.isPublic);
+        const requestedTitle = sanitizeRoomTitle(parsed.payload.roomTitle);
+
+        const effectiveUserCode = userCode.length >= 4 ? userCode : client.userCode;
+        if (isNickTaken(nick, effectiveUserCode, null, client.id)) {
+          sendJson(ws, {
+            type: 'profile:error',
+            payload: {
+              message: 'Esse nome de usuário já está em uso. Escolha outro.',
+              rejectedNick: nick,
+            },
+          });
+          sendJson(ws, {
+            type: 'room:join-declined',
+            payload: {
+              roomId,
+              reason: `O nome "${nick}" já está em uso por outra pessoa. Escolha outro nick para entrar.`,
+            },
+          });
+          return;
+        }
 
         if (userCode.length >= 4) {
           registerClientCode(
@@ -1986,6 +2233,9 @@ async function startServer() {
         if (!room) {
           room = {
             id: roomId,
+            isPublic: requestedPublic,
+            title: requestedTitle,
+            createdAt: Date.now(),
             hostId: null,
             maxParticipants: null,
             clients: new Map(),
@@ -2012,10 +2262,10 @@ async function startServer() {
           return;
         }
 
-        // Entering via link or room code joins directly without needing approval.
-        // Host approval is only required when requesting to enter from the Friends list!
+        // Entering via link, code, or public room enters directly without needing approval.
+        // Host approval is only required when requesting to enter a private room from the Friends list!
         const isInvited = Boolean(client.userCode && room.invitedUserCodes.has(client.userCode));
-        if (joinSource === 'friends' && room.clients.size > 0 && !isInvited) {
+        if (joinSource === 'friends' && !room.isPublic && room.clients.size > 0 && !isInvited) {
           const requestId = randomUUID();
           const joinReq: IncomingJoinRequest = {
             requestId,
@@ -2125,6 +2375,8 @@ async function startServer() {
           payload: {
             hostId: room.hostId,
             maxParticipants: room.maxParticipants,
+            isPublic: room.isPublic,
+            roomTitle: room.title,
           },
         });
         addSystemMessage(
@@ -2133,6 +2385,41 @@ async function startServer() {
             ? 'Anfitrião removeu o limite de pessoas na sala.'
             : `Anfitrião definiu o limite da sala para ${normalized} pessoas.`
         );
+        if (room.isPublic) {
+          broadcastPublicRoomsToLobby();
+        }
+        return;
+      }
+
+      if (parsed.type === 'room:set-visibility') {
+        if (!client.roomId) return;
+        const room = rooms.get(client.roomId);
+        if (!room || room.hostId !== client.id) return;
+
+        const nextPublic = Boolean(parsed.payload.isPublic);
+        const nextTitle =
+          parsed.payload.roomTitle !== undefined
+            ? sanitizeRoomTitle(parsed.payload.roomTitle)
+            : room.title;
+        room.isPublic = nextPublic;
+        room.title = nextTitle;
+
+        broadcastToRoom(room, {
+          type: 'room:settings',
+          payload: {
+            hostId: room.hostId,
+            maxParticipants: room.maxParticipants,
+            isPublic: room.isPublic,
+            roomTitle: room.title,
+          },
+        });
+        addSystemMessage(
+          room,
+          nextPublic
+            ? 'Anfitrião abriu a sala como pública (visível no início).'
+            : 'Anfitrião tornou a sala privada (somente por link ou código).'
+        );
+        broadcastPublicRoomsToLobby();
         return;
       }
 
@@ -2153,6 +2440,8 @@ async function startServer() {
           payload: {
             hostId: room.hostId,
             maxParticipants: room.maxParticipants,
+            isPublic: room.isPublic,
+            roomTitle: room.title,
           },
         });
         broadcastToRoom(room, {
@@ -2168,6 +2457,9 @@ async function startServer() {
           `${client.participant.nick} passou o anfitrião para ${target.participant.nick}.`
         );
         forwardPendingRequestsToHost(room);
+        if (room.isPublic) {
+          broadcastPublicRoomsToLobby();
+        }
         return;
       }
 
@@ -2232,6 +2524,9 @@ async function startServer() {
           room,
           `${kickedNick} foi expulso da sala por ${client.participant.nick}.`
         );
+        if (room.isPublic) {
+          broadcastPublicRoomsToLobby();
+        }
         return;
       }
 
@@ -2242,6 +2537,17 @@ async function startServer() {
 
       if (parsed.type === 'profile:update') {
         const nextNick = sanitizeNick(parsed.payload.nick || '');
+        if (isNickTaken(nextNick, client.userCode, null, client.id)) {
+          sendJson(ws, {
+            type: 'profile:error',
+            payload: {
+              message: 'Esse nome de usuário já está em uso. Escolha outro.',
+              rejectedNick: nextNick,
+            },
+          });
+          return;
+        }
+
         const nextAvatar = sanitizeAvatar(parsed.payload.avatar);
         const nextBio =
           parsed.payload.bio !== undefined
@@ -2309,6 +2615,9 @@ async function startServer() {
           type: 'user:updated',
           payload: { participant: client.participant },
         });
+        if (room.isPublic) {
+          broadcastPublicRoomsToLobby();
+        }
         return;
       }
 
@@ -2351,11 +2660,13 @@ async function startServer() {
     });
 
     ws.on('close', () => {
+      allConnectedClients.delete(client);
       leaveCurrentRoom(client);
       unregisterClientCode(client);
     });
 
     ws.on('error', () => {
+      allConnectedClients.delete(client);
       leaveCurrentRoom(client);
       unregisterClientCode(client);
     });

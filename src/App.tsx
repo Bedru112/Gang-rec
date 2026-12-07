@@ -123,6 +123,8 @@ export default function App() {
   });
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [joinSource, setJoinSource] = useState<JoinSource>('link');
+  const [requestedRoomPublic, setRequestedRoomPublic] = useState<boolean>(false);
+  const [requestedRoomTitle, setRequestedRoomTitle] = useState<string | null>(null);
   const [serverAppUrl, setServerAppUrl] = useState<string>('');
 
   useEffect(() => {
@@ -170,6 +172,8 @@ export default function App() {
   const roomState = useGangRoom({
     roomId: activeRoomId,
     joinSource,
+    requestedRoomPublic,
+    requestedRoomTitle,
     userCode,
     nick: profile.nick.trim() || 'Convidado',
     avatar: profile.avatar,
@@ -279,6 +283,62 @@ export default function App() {
     showNoticeRef.current('Dados locais apagados conforme a LGPD.');
   }, []);
 
+  const resetSessionAfterAccountExit = useCallback((clearCookieConsent: boolean) => {
+    try {
+      localStorage.removeItem(PROFILE_STORAGE_KEY);
+      localStorage.removeItem(APPEAR_OFFLINE_STORAGE_KEY);
+      localStorage.removeItem(APP_OWNER_STORAGE_KEY);
+      localStorage.removeItem(CURRENT_GAME_STORAGE_KEY);
+      localStorage.removeItem('gangrec_friends_v1');
+      localStorage.removeItem('gangrec_permanent_code_v1');
+      if (clearCookieConsent) {
+        localStorage.removeItem('gangrec_cookie_consent_v1');
+      }
+      sessionStorage.removeItem(ENTERED_APP_SESSION_KEY);
+    } catch {
+      // ignore
+    }
+    const freshCode = getOrCreatePermanentUserCode();
+    setUserCode(freshCode);
+    setProfile({ nick: '', avatar: null, bio: null });
+    setAppearOffline(false);
+    setIsAppOwner(false);
+    setCurrentGame(null);
+    replaceFriendCodesRef.current([]);
+    if (clearCookieConsent) {
+      setCookieConsentMissing(true);
+    }
+    setActiveRoomId(null);
+    setInvitedRoomCode(null);
+    setHasEnteredApp(false);
+    const url = new URL(window.location.href);
+    url.pathname = '/';
+    url.search = '';
+    window.history.replaceState({}, '', url.toString());
+  }, []);
+
+  const handleLogoutAccount = useCallback(async () => {
+    await accountAuth.logoutAccount();
+    resetSessionAfterAccountExit(false);
+  }, [accountAuth, resetSessionAfterAccountExit]);
+
+  const handleDeleteSavedAccount = useCallback(async () => {
+    const ok = await accountAuth.deleteSavedAccount();
+    if (ok) {
+      resetSessionAfterAccountExit(true);
+    }
+    return ok;
+  }, [accountAuth, resetSessionAfterAccountExit]);
+
+  const appAccountAuth = useMemo(
+    () => ({
+      ...accountAuth,
+      logoutAccount: () => void handleLogoutAccount(),
+      deleteSavedAccount: handleDeleteSavedAccount,
+    }),
+    [accountAuth, handleDeleteSavedAccount, handleLogoutAccount]
+  );
+
   const handleUpdateProfile = useCallback(
     (nextNick: string, nextAvatar: string | null, nextBio?: string | null) => {
       const resolvedBio =
@@ -338,20 +398,29 @@ export default function App() {
     [roomState]
   );
 
-  const handleEnterRoom = useCallback((roomId: string, source: JoinSource = 'link') => {
-    const cleanCode = extractRoomCode(roomId);
-    if (!cleanCode) return;
+  const handleEnterRoom = useCallback(
+    (
+      roomId: string,
+      source: JoinSource = 'link',
+      options?: { isPublic?: boolean; roomTitle?: string | null }
+    ) => {
+      const cleanCode = extractRoomCode(roomId);
+      if (!cleanCode) return;
 
-    const url = new URL(window.location.href);
-    url.pathname = '/';
-    url.search = '';
-    url.searchParams.set('sala', cleanCode);
-    window.history.pushState({ roomId: cleanCode }, '', url.toString());
+      const url = new URL(window.location.href);
+      url.pathname = '/';
+      url.search = '';
+      url.searchParams.set('sala', cleanCode);
+      window.history.pushState({ roomId: cleanCode }, '', url.toString());
 
-    setJoinSource(source);
-    setInvitedRoomCode(cleanCode);
-    setActiveRoomId(cleanCode);
-  }, []);
+      setRequestedRoomPublic(Boolean(options?.isPublic));
+      setRequestedRoomTitle(options?.roomTitle ?? null);
+      setJoinSource(source);
+      setInvitedRoomCode(cleanCode);
+      setActiveRoomId(cleanCode);
+    },
+    []
+  );
 
   const handleLeaveRoom = useCallback(() => {
     setActiveRoomId(null);
@@ -420,6 +489,8 @@ export default function App() {
           selfId={roomState.selfId}
           hostId={roomState.hostId}
           maxParticipants={roomState.maxParticipants}
+          isRoomPublic={roomState.isRoomPublic}
+          roomTitle={roomState.roomTitle}
           participants={roomState.participants}
           messages={roomState.messages}
           incomingJoinRequests={roomState.incomingJoinRequests}
@@ -450,6 +521,7 @@ export default function App() {
           onRequestFriendScreen={roomState.requestFriendScreenShare}
           respondToJoinRequest={roomState.respondToJoinRequest}
           setRoomLimit={roomState.setRoomLimit}
+          setRoomVisibility={roomState.setRoomVisibility}
           transferHost={roomState.transferHost}
           muteParticipant={roomState.muteParticipant}
           kickParticipant={roomState.kickParticipant}
@@ -457,7 +529,7 @@ export default function App() {
           onSaveProfile={handleUpdateProfile}
           onSwitchRoom={handleEnterRoom}
           onLeaveRoom={handleLeaveRoom}
-          accountAuth={accountAuth}
+          accountAuth={appAccountAuth}
         />
       ) : !hasEnteredApp ? (
         <WelcomeAuthScreen
@@ -469,7 +541,8 @@ export default function App() {
           onConnectDiscord={() => void accountAuth.connectWithProvider('discord')}
           onContinueWithAccount={handleEnterLobby}
           onContinueGuest={handleEnterLobby}
-          onLogout={() => void accountAuth.logoutAccount()}
+          onLogout={() => void handleLogoutAccount()}
+          onDeleteAccount={handleDeleteSavedAccount}
           onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
           onOpenLegal={handleOpenLegal}
           onReopenCookieBanner={() => setCookieConsentMissing(true)}
@@ -488,6 +561,10 @@ export default function App() {
           joinDeclinedReason={roomState.joinDeclinedReason}
           friends={roomState.friends}
           friendFeedback={roomState.friendFeedback}
+          publicRooms={roomState.publicRooms}
+          nickError={roomState.nickError}
+          onClearNickError={roomState.clearNickError}
+          onRefreshPublicRooms={roomState.refreshPublicRooms}
           onUpdateProfile={handleUpdateProfile}
           onToggleAppearOffline={handleToggleAppearOffline}
           onEnterRoom={handleEnterRoom}
@@ -497,7 +574,7 @@ export default function App() {
           onRemoveFriend={roomState.removeFriend}
           onRequestFriendScreen={roomState.requestFriendScreenShare}
           onClearFriendFeedback={roomState.clearFriendFeedback}
-          accountAuth={accountAuth}
+          accountAuth={appAccountAuth}
           onOpenWelcome={handleOpenWelcome}
           onOpenLegal={handleOpenLegal}
           onReopenCookieBanner={() => setCookieConsentMissing(true)}
@@ -583,7 +660,7 @@ export default function App() {
         account={accountAuth.account}
         onClose={() => setLegalModalOpen(false)}
         onDeleteLocalData={handleDeleteLocalData}
-        onDeleteSavedAccount={accountAuth.deleteSavedAccount}
+        onDeleteSavedAccount={handleDeleteSavedAccount}
       />
 
       <CookieConsentBanner
