@@ -13,6 +13,7 @@ import { LobbyView } from './components/LobbyView';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { RoomView } from './components/RoomView';
 import { IncomingNotificationsStack } from './components/TopLeftFriendBar';
+import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
 import { useAccountAuth } from './hooks/useAccountAuth';
 import { useGangRoom } from './hooks/useGangRoom';
 import type {
@@ -37,6 +38,7 @@ const PROFILE_STORAGE_KEY = 'gangrec_profile_v1';
 const APPEAR_OFFLINE_STORAGE_KEY = 'gangrec_appear_offline_v1';
 const APP_OWNER_STORAGE_KEY = 'gangrec_app_owner_v1';
 const CURRENT_GAME_STORAGE_KEY = 'gangrec_current_game_v1';
+const ENTERED_APP_SESSION_KEY = 'gangrec_entered_app_v1';
 
 function loadSavedProfile(): SavedProfile {
   try {
@@ -112,6 +114,13 @@ export default function App() {
   const [invitedRoomCode, setInvitedRoomCode] = useState<string | null>(() =>
     getRoomCodeFromUrl()
   );
+  const [hasEnteredApp, setHasEnteredApp] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(ENTERED_APP_SESSION_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [joinSource, setJoinSource] = useState<JoinSource>('link');
   const [serverAppUrl, setServerAppUrl] = useState<string>('');
@@ -227,6 +236,24 @@ export default function App() {
   const handleAcceptCookies = useCallback((level: CookieConsentLevel) => {
     saveCookieConsent(level);
     setCookieConsentMissing(false);
+  }, []);
+
+  const handleEnterLobby = useCallback(() => {
+    setHasEnteredApp(true);
+    try {
+      sessionStorage.setItem(ENTERED_APP_SESSION_KEY, '1');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleOpenWelcome = useCallback(() => {
+    setHasEnteredApp(false);
+    try {
+      sessionStorage.removeItem(ENTERED_APP_SESSION_KEY);
+    } catch {
+      // ignore
+    }
   }, []);
 
   const handleDeleteLocalData = useCallback(() => {
@@ -432,6 +459,21 @@ export default function App() {
           onLeaveRoom={handleLeaveRoom}
           accountAuth={accountAuth}
         />
+      ) : !hasEnteredApp ? (
+        <WelcomeAuthScreen
+          account={accountAuth.account}
+          loading={accountAuth.loading}
+          connectingProvider={accountAuth.connectingProvider}
+          setupPrompt={accountAuth.setupPrompt}
+          invitedRoomCode={invitedRoomCode}
+          onConnectDiscord={() => void accountAuth.connectWithProvider('discord')}
+          onContinueWithAccount={handleEnterLobby}
+          onContinueGuest={handleEnterLobby}
+          onLogout={() => void accountAuth.logoutAccount()}
+          onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
+          onOpenLegal={handleOpenLegal}
+          onReopenCookieBanner={() => setCookieConsentMissing(true)}
+        />
       ) : (
         <LobbyView
           userCode={userCode}
@@ -456,6 +498,7 @@ export default function App() {
           onRequestFriendScreen={roomState.requestFriendScreenShare}
           onClearFriendFeedback={roomState.clearFriendFeedback}
           accountAuth={accountAuth}
+          onOpenWelcome={handleOpenWelcome}
           onOpenLegal={handleOpenLegal}
           onReopenCookieBanner={() => setCookieConsentMissing(true)}
         />

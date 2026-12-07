@@ -65,6 +65,7 @@ interface LobbyViewProps {
   onRequestFriendScreen: (friendCode: string) => void;
   onClearFriendFeedback: () => void;
   accountAuth: LobbyAccountAuthProps;
+  onOpenWelcome?: () => void;
   onOpenLegal: (tab: LegalTab) => void;
   onReopenCookieBanner: () => void;
 }
@@ -92,6 +93,7 @@ export function LobbyView({
   onRequestFriendScreen,
   onClearFriendFeedback,
   accountAuth,
+  onOpenWelcome,
   onOpenLegal,
   onReopenCookieBanner,
 }: LobbyViewProps) {
@@ -298,6 +300,19 @@ export function LobbyView({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onOpenWelcome && (
+              <button
+                type="button"
+                onClick={onOpenWelcome}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+                title="Voltar para a tela inicial da conta"
+              >
+                {accountAuth.account && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                )}
+                <span>{accountAuth.account ? 'Minha conta' : 'Tela inicial'}</span>
+              </button>
+            )}
             <PWAInstallButton />
             <button
               type="button"

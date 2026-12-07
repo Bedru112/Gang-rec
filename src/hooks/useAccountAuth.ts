@@ -54,6 +54,14 @@ function buildSnapshotHash(data: {
   });
 }
 
+function isRunningInIframe(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
 export function useAccountAuth({
   localSnapshot,
   onRestoreAccount,
@@ -134,6 +142,58 @@ export function useAccountAuth({
     [buildHeaders]
   );
 
+  const finalizeAuthenticatedAccount = useCallback(
+    async (
+      loadedAccount: SavedAccountProfile,
+      options: {
+        tokenOverride?: string | null;
+        isNewAccount?: boolean;
+        restoreOnLoad?: boolean;
+        showNotice?: boolean;
+      }
+    ) => {
+      if (options.isNewAccount) {
+        const snap = localSnapshotRef.current;
+        const serverNick = loadedAccount.nick?.trim() || '';
+        const shouldAdoptDiscordNick =
+          !snap.nick.trim() && Boolean(serverNick) && serverNick !== 'Convidado';
+        const synced = await syncAccountNow(
+          options.tokenOverride,
+          true,
+          shouldAdoptDiscordNick ? serverNick : undefined
+        );
+        const finalAccount = synced ?? loadedAccount;
+        lastSyncedHashRef.current = buildSnapshotHash(finalAccount);
+        setAccount(finalAccount);
+        if (shouldAdoptDiscordNick) {
+          onRestoreRef.current({
+            ...finalAccount,
+            friendCodes: snap.friendCodes,
+            avatar: snap.avatar ?? finalAccount.avatar,
+            bio: snap.bio ?? finalAccount.bio,
+            appearOffline: snap.appearOffline,
+            isAppOwner: snap.isAppOwner,
+          });
+        }
+        if (options.showNotice) {
+          onNoticeRef.current('Conta criada e salva no seu Discord!');
+        }
+        return finalAccount;
+      }
+
+      lastSyncedHashRef.current = buildSnapshotHash(loadedAccount);
+      setAccount(loadedAccount);
+      if (options.restoreOnLoad) {
+        onRestoreRef.current(loadedAccount);
+        if (options.showNotice) {
+          onNoticeRef.current(`Conta ${loadedAccount.userCode} restaurada via Discord!`);
+        }
+      }
+      return loadedAccount;
+    },
+    [syncAccountNow]
+  );
+
   const fetchCurrentAccount = useCallback(
     async (options?: {
       tokenOverride?: string | null;
@@ -153,58 +213,81 @@ export function useAccountAuth({
           setAccount(null);
           return null;
         }
-
-        if (options?.isNewAccount) {
-          const snap = localSnapshotRef.current;
-          const serverNick = data.account.nick?.trim() || '';
-          const shouldAdoptDiscordNick = !snap.nick.trim() && serverNick && serverNick !== 'Convidado';
-          const synced = await syncAccountNow(
-            options.tokenOverride,
-            true,
-            shouldAdoptDiscordNick ? serverNick : undefined
-          );
-          const finalAccount = synced ?? data.account;
-          lastSyncedHashRef.current = buildSnapshotHash(finalAccount);
-          setAccount(finalAccount);
-          if (shouldAdoptDiscordNick) {
-            onRestoreRef.current({
-              ...finalAccount,
-              friendCodes: snap.friendCodes,
-              avatar: snap.avatar ?? finalAccount.avatar,
-              bio: snap.bio ?? finalAccount.bio,
-              appearOffline: snap.appearOffline,
-              isAppOwner: snap.isAppOwner,
-            });
-          }
-          if (options.provider) {
-            onNoticeRef.current('Primeira conta vinculada e salva no seu Discord!');
-          }
-          return finalAccount;
-        }
-
-        lastSyncedHashRef.current = buildSnapshotHash(data.account);
-        setAccount(data.account);
-        if (options?.restoreOnLoad) {
-          onRestoreRef.current(data.account);
-          if (options.provider) {
-            onNoticeRef.current(`Conta ${data.account.userCode} restaurada via Discord!`);
-          }
-        }
-        return data.account;
+        return await finalizeAuthenticatedAccount(data.account, {
+          tokenOverride: options?.tokenOverride,
+          isNewAccount: options?.isNewAccount,
+          restoreOnLoad: options?.restoreOnLoad,
+          showNotice: Boolean(options?.provider),
+        });
       } catch {
         return null;
       }
     },
-    [buildHeaders, syncAccountNow]
+    [buildHeaders, finalizeAuthenticatedAccount]
   );
 
   useEffect(() => {
     let cancelled = false;
     const init = async () => {
       try {
+        const url = new URL(window.location.href);
+        const authError = url.searchParams.get('auth_error');
+        const authCode = url.searchParams.get('auth_code');
+        if (authError || authCode) {
+          url.searchParams.delete('auth_error');
+          url.searchParams.delete('auth_code');
+          window.history.replaceState({}, '', url.toString());
+        }
+
+        if (authError && !cancelled) {
+          onNoticeRef.current(authError);
+        }
+
         const originParam = encodeURIComponent(window.location.origin);
+        const provPromise = fetch(`/api/auth/providers?origin=${originParam}`);
+
+        if (authCode) {
+          const exchangeRes = await fetch('/api/auth/exchange', {
+            method: 'POST',
+            credentials: 'include',
+            cache: 'no-store',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+            body: JSON.stringify({ code: authCode }),
+          });
+          if (!cancelled && exchangeRes.ok) {
+            const exData = (await exchangeRes.json()) as {
+              account?: SavedAccountProfile;
+              token?: string;
+              isNewAccount?: boolean;
+            };
+            if (exData.token) {
+              lastHandledTokenRef.current = exData.token;
+              setAuthToken(exData.token);
+            }
+            if (exData.account) {
+              await finalizeAuthenticatedAccount(exData.account, {
+                tokenOverride: exData.token || null,
+                isNewAccount: Boolean(exData.isNewAccount),
+                restoreOnLoad: !exData.isNewAccount,
+                showNotice: true,
+              });
+            }
+          } else if (!cancelled) {
+            const errJson = (await exchangeRes.json().catch(() => null)) as { error?: string } | null;
+            onNoticeRef.current(errJson?.error || 'Não foi possível finalizar o login com Discord.');
+          }
+          const provRes = await provPromise;
+          if (!cancelled && provRes.ok) {
+            setProviders((await provRes.json()) as AuthProvidersAvailability);
+          }
+          return;
+        }
+
         const [provRes, meRes] = await Promise.all([
-          fetch(`/api/auth/providers?origin=${originParam}`),
+          provPromise,
           fetch('/api/account/me', {
             credentials: 'include',
             cache: 'no-store',
@@ -212,8 +295,7 @@ export function useAccountAuth({
           }),
         ]);
         if (!cancelled && provRes.ok) {
-          const provData = (await provRes.json()) as AuthProvidersAvailability;
-          setProviders(provData);
+          setProviders((await provRes.json()) as AuthProvidersAvailability);
         }
         if (!cancelled && meRes.ok) {
           const meData = (await meRes.json()) as { account?: SavedAccountProfile | null };
@@ -233,7 +315,7 @@ export function useAccountAuth({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [finalizeAuthenticatedAccount]);
 
   const handleOAuthPayload = useCallback(
     (data: OAuthPopupMessage | null) => {
@@ -293,7 +375,7 @@ export function useAccountAuth({
     };
   }, [handleOAuthPayload]);
 
-  // Poll server completion endpoint & popup status so login always completes in Brave/PWA/iframes
+  // Popup polling fallback when running embedded inside iframe
   useEffect(() => {
     if (!connectingProvider) return;
 
@@ -382,10 +464,12 @@ export function useAccountAuth({
       try {
         setConnectingProvider(provider);
         setSetupPrompt(null);
+        const inIframe = isRunningInIframe();
         const originParam = encodeURIComponent(window.location.origin);
         const codeParam = encodeURIComponent(localSnapshotRef.current.userCode);
+        const modeParam = inIframe ? 'popup' : 'redirect';
         const res = await fetch(
-          `/api/auth/${provider}/url?origin=${originParam}&userCode=${codeParam}`,
+          `/api/auth/${provider}/url?origin=${originParam}&userCode=${codeParam}&mode=${modeParam}`,
           {
             credentials: 'include',
             cache: 'no-store',
@@ -397,6 +481,7 @@ export function useAccountAuth({
           configured?: boolean;
           redirectUri?: string;
           pollId?: string;
+          flowMode?: 'redirect' | 'popup';
           error?: string;
         };
 
@@ -407,6 +492,11 @@ export function useAccountAuth({
           } else {
             onNoticeRef.current(data.error || 'Login indisponível no momento.');
           }
+          return;
+        }
+
+        if (!inIframe) {
+          window.location.assign(data.url);
           return;
         }
 
@@ -448,7 +538,7 @@ export function useAccountAuth({
     lastHandledTokenRef.current = null;
     setAuthToken(null);
     setAccount(null);
-    onNoticeRef.current('Você saiu da conta salva. Seus dados locais continuam intactos.');
+    onNoticeRef.current('Você saiu da conta salva.');
   }, [buildHeaders]);
 
   const deleteSavedAccount = useCallback(async () => {

@@ -93,6 +93,7 @@ const DATA_DIR = process.env.DATA_DIR?.trim()
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 const SESSION_COOKIE_NAME = 'gangrec_session';
+const BACKUP_COOKIE_NAME = 'gangrec_backup';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const SESSION_SIGNING_SECRET =
@@ -106,6 +107,10 @@ const providerKeyToAccountId = new Map<string, string>();
 const pendingOAuthPolls = new Map<
   string,
   { token: string; isNewAccount: boolean; provider: OAuthProvider; exp: number }
+>();
+const pendingOAuthExchanges = new Map<
+  string,
+  { accountId: string; isNewAccount: boolean; provider: OAuthProvider; exp: number }
 >();
 const pendingFriendRequests = new Map<string, PendingFriendRequestRecord>();
 const queuedAddedFriends = new Map<string, FriendProfile[]>();
@@ -304,7 +309,20 @@ interface OAuthStatePayload {
   nonce: string;
   redirectUri: string;
   pollId: string;
+  flowMode: 'redirect' | 'popup';
   draftUserCode: string | null;
+  exp: number;
+}
+
+interface AccountBackupPayload {
+  accountId: string;
+  userCode: string;
+  nick: string;
+  bio: string | null;
+  appearOffline: boolean;
+  isAppOwner: boolean;
+  friendCodes: string[];
+  discord?: LinkedProviderSummary;
   exp: number;
 }
 
@@ -343,21 +361,77 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
   return out;
 }
 
+function rehydrateAccountFromBackupCookie(
+  expectedAccountId: string,
+  cookies: Record<string, string>
+): SavedAccountRecord | null {
+  const rawBackup = cookies[BACKUP_COOKIE_NAME];
+  if (!rawBackup) return null;
+  const backup = verifyTokenPayload<AccountBackupPayload>(rawBackup);
+  if (
+    !backup ||
+    backup.accountId !== expectedAccountId ||
+    typeof backup.userCode !== 'string' ||
+    Date.now() > backup.exp
+  ) {
+    return null;
+  }
+
+  const rebuilt: SavedAccountRecord = {
+    accountId: backup.accountId,
+    userCode: sanitizeUserCode(backup.userCode) || generatePermanentCode(),
+    nick: sanitizeNick(backup.nick || 'Convidado'),
+    avatar: null,
+    bio: sanitizeBio(backup.bio),
+    appearOffline: Boolean(backup.appearOffline),
+    isAppOwner: Boolean(backup.isAppOwner),
+    friendCodes: Array.isArray(backup.friendCodes)
+      ? backup.friendCodes
+          .map((c) => sanitizeUserCode(String(c || '')))
+          .filter((c) => c.length >= 4)
+          .slice(0, 50)
+      : [],
+    providers: backup.discord ? { discord: backup.discord } : {},
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+
+  accountRegistry.set(rebuilt.accountId, rebuilt);
+  if (rebuilt.providers.discord?.id) {
+    providerKeyToAccountId.set(`discord:${rebuilt.providers.discord.id}`, rebuilt.accountId);
+  }
+  userRegistry.set(rebuilt.userCode, {
+    userCode: rebuilt.userCode,
+    nick: rebuilt.nick,
+    avatar: rebuilt.avatar,
+    bio: rebuilt.bio,
+    isAppOwner: rebuilt.isAppOwner,
+    lastSeen: Date.now(),
+  });
+  scheduleSaveAccountsToDisk();
+  scheduleSaveUsersToDisk();
+  return rebuilt;
+}
+
 function extractSessionAccountId(req: express.Request): { accountId: string | null; usedBearer: boolean } {
+  const cookies = parseCookies(req.headers.cookie);
   const authHeader = req.headers.authorization;
   if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7).trim();
     const accountId = verifySessionToken(token);
-    if (accountId && accountRegistry.has(accountId)) {
-      return { accountId, usedBearer: true };
+    if (accountId) {
+      if (accountRegistry.has(accountId) || rehydrateAccountFromBackupCookie(accountId, cookies)) {
+        return { accountId, usedBearer: true };
+      }
     }
   }
-  const cookies = parseCookies(req.headers.cookie);
   const cookieToken = cookies[SESSION_COOKIE_NAME];
   if (cookieToken) {
     const accountId = verifySessionToken(cookieToken);
-    if (accountId && accountRegistry.has(accountId)) {
-      return { accountId, usedBearer: false };
+    if (accountId) {
+      if (accountRegistry.has(accountId) || rehydrateAccountFromBackupCookie(accountId, cookies)) {
+        return { accountId, usedBearer: false };
+      }
     }
   }
   return { accountId: null, usedBearer: false };
@@ -383,12 +457,11 @@ function needsCrossSiteCookie(req: express.Request): boolean {
   return host.endsWith('.run.app') || secFetchSite === 'cross-site';
 }
 
-function setSessionCookie(req: express.Request, res: express.Response, token: string) {
-  const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
+function buildCookieString(req: express.Request, name: string, value: string, maxAgeSec: number): string {
   const useSecure = isHttpsRequest(req);
   const crossSite = useSecure && needsCrossSiteCookie(req);
   const parts = [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    `${name}=${encodeURIComponent(value)}`,
     'Path=/',
     `Max-Age=${maxAgeSec}`,
     'HttpOnly',
@@ -400,26 +473,46 @@ function setSessionCookie(req: express.Request, res: express.Response, token: st
   if (crossSite) {
     parts.push('Partitioned');
   }
-  res.setHeader('Set-Cookie', parts.join('; '));
+  return parts.join('; ');
+}
+
+function createBackupCookieValue(account: SavedAccountRecord): string | null {
+  const token = signTokenPayload({
+    accountId: account.accountId,
+    userCode: account.userCode,
+    nick: account.nick,
+    bio: account.bio,
+    appearOffline: account.appearOffline,
+    isAppOwner: account.isAppOwner,
+    friendCodes: account.friendCodes.slice(0, 50),
+    discord: account.providers.discord,
+    exp: Date.now() + SESSION_TTL_MS,
+  } satisfies AccountBackupPayload);
+  return token.length <= 3600 ? token : null;
+}
+
+function setSessionCookie(
+  req: express.Request,
+  res: express.Response,
+  token: string,
+  account?: SavedAccountRecord
+) {
+  const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
+  const cookies = [buildCookieString(req, SESSION_COOKIE_NAME, token, maxAgeSec)];
+  if (account) {
+    const backupVal = createBackupCookieValue(account);
+    if (backupVal) {
+      cookies.push(buildCookieString(req, BACKUP_COOKIE_NAME, backupVal, maxAgeSec));
+    }
+  }
+  res.setHeader('Set-Cookie', cookies);
 }
 
 function clearSessionCookie(req: express.Request, res: express.Response) {
-  const useSecure = isHttpsRequest(req);
-  const crossSite = useSecure && needsCrossSiteCookie(req);
-  const parts = [
-    `${SESSION_COOKIE_NAME}=`,
-    'Path=/',
-    'Max-Age=0',
-    'HttpOnly',
-    crossSite ? 'SameSite=None' : 'SameSite=Lax',
-  ];
-  if (useSecure) {
-    parts.push('Secure');
-  }
-  if (crossSite) {
-    parts.push('Partitioned');
-  }
-  res.setHeader('Set-Cookie', parts.join('; '));
+  res.setHeader('Set-Cookie', [
+    buildCookieString(req, SESSION_COOKIE_NAME, '', 0),
+    buildCookieString(req, BACKUP_COOKIE_NAME, '', 0),
+  ]);
 }
 
 function isAllowedMutationRequest(req: express.Request, usedBearer: boolean): boolean {
@@ -926,12 +1019,15 @@ async function startServer() {
     }
 
     const rawDraftCode = typeof req.query.userCode === 'string' ? sanitizeUserCode(req.query.userCode) : '';
+    const flowMode: 'redirect' | 'popup' =
+      String(req.query.mode || '').toLowerCase() === 'redirect' ? 'redirect' : 'popup';
     const pollId = randomBytes(24).toString('hex');
     const state = signTokenPayload({
       provider,
       nonce: randomBytes(16).toString('hex'),
       redirectUri,
       pollId,
+      flowMode,
       draftUserCode: rawDraftCode.length >= 4 ? rawDraftCode : null,
       exp: Date.now() + OAUTH_STATE_TTL_MS,
     } satisfies OAuthStatePayload);
@@ -949,6 +1045,7 @@ async function startServer() {
       url: `https://discord.com/oauth2/authorize?${params.toString()}`,
       redirectUri,
       pollId,
+      flowMode,
     });
   });
 
@@ -973,11 +1070,54 @@ async function startServer() {
     }
 
     pendingOAuthPolls.delete(pollId);
-    setSessionCookie(req, res, entry.token);
+    const accId = verifySessionToken(entry.token);
+    const acc = accId ? accountRegistry.get(accId) : undefined;
+    setSessionCookie(req, res, entry.token, acc);
     res.json({
       completed: true,
       provider: entry.provider,
       token: entry.token,
+      isNewAccount: entry.isNewAccount,
+    });
+  });
+
+  app.post('/api/auth/exchange', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedMutationRequest(req, false) && !req.headers['x-requested-with']) {
+      res.status(403).json({ error: 'Origem não autorizada.' });
+      return;
+    }
+
+    const now = Date.now();
+    for (const [key, item] of pendingOAuthExchanges.entries()) {
+      if (item.exp <= now) pendingOAuthExchanges.delete(key);
+    }
+
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!code || code.length < 16) {
+      res.status(400).json({ error: 'Código de autenticação inválido.' });
+      return;
+    }
+
+    const entry = pendingOAuthExchanges.get(code);
+    if (!entry || entry.exp <= now) {
+      pendingOAuthExchanges.delete(code);
+      res.status(400).json({ error: 'Sessão de autenticação expirada. Tente entrar novamente.' });
+      return;
+    }
+
+    pendingOAuthExchanges.delete(code);
+    const account = accountRegistry.get(entry.accountId);
+    if (!account) {
+      res.status(404).json({ error: 'Conta não encontrada.' });
+      return;
+    }
+
+    const sessionToken = createSessionToken(account.accountId);
+    setSessionCookie(req, res, sessionToken, account);
+    res.json({
+      account: toPublicAccountProfile(account),
+      token: sessionToken,
       isNewAccount: entry.isNewAccount,
     });
   });
@@ -1045,25 +1185,43 @@ async function startServer() {
     const rawState = typeof req.query.state === 'string' ? req.query.state : '';
     const oauthErr = typeof req.query.error === 'string' ? req.query.error : '';
 
+    const state = rawState ? verifyTokenPayload<OAuthStatePayload>(rawState) : null;
+    const isRedirectFlow = state?.flowMode === 'redirect';
+    let callbackOrigin = resolveOAuthBaseUrl(req);
+    if (state?.redirectUri) {
+      try {
+        callbackOrigin = new URL(state.redirectUri).origin;
+      } catch {
+        callbackOrigin = resolveOAuthBaseUrl(req);
+      }
+    }
+
+    const failOAuth = (msg: string) => {
+      if (isRedirectFlow) {
+        res.redirect(302, `${callbackOrigin}/?auth_error=${encodeURIComponent(msg)}`);
+        return;
+      }
+      renderPopupResult(false, msg);
+    };
+
     if (oauthErr) {
-      renderPopupResult(false, 'A autorização foi cancelada pelo usuário.');
+      failOAuth('A autorização no Discord foi cancelada.');
       return;
     }
 
-    const state = verifyTokenPayload<OAuthStatePayload>(rawState);
     if (
       !state ||
       state.provider !== expectedProvider ||
       Date.now() > state.exp ||
       !code
     ) {
-      renderPopupResult(false, 'Sessão de autenticação expirada ou inválida. Tente novamente.');
+      failOAuth('Sessão de autenticação expirada ou inválida. Tente novamente.');
       return;
     }
 
     const creds = getOAuthCredentials(expectedProvider);
     if (!creds) {
-      renderPopupResult(false, 'Credenciais OAuth não configuradas no servidor.');
+      failOAuth('Credenciais OAuth do Discord não configuradas no servidor.');
       return;
     }
 
@@ -1081,12 +1239,14 @@ async function startServer() {
         signal: AbortSignal.timeout(10000),
       });
       if (!tokenRes.ok) {
-        renderPopupResult(false, 'Falha ao validar código com o Discord.');
+        const errBody = await tokenRes.text().catch(() => '');
+        console.error('Discord OAuth token exchange failed:', tokenRes.status, errBody);
+        failOAuth('Falha ao validar login com o Discord. Confira o Client Secret e o redirect no painel do Discord.');
         return;
       }
       const tokenJson = (await tokenRes.json()) as { access_token?: string };
       if (!tokenJson.access_token) {
-        renderPopupResult(false, 'Token de acesso do Discord não recebido.');
+        failOAuth('Token de acesso do Discord não recebido.');
         return;
       }
       const profileRes = await fetch('https://discord.com/api/users/@me', {
@@ -1094,7 +1254,7 @@ async function startServer() {
         signal: AbortSignal.timeout(10000),
       });
       if (!profileRes.ok) {
-        renderPopupResult(false, 'Não foi possível ler seu perfil do Discord.');
+        failOAuth('Não foi possível ler seu perfil do Discord.');
         return;
       }
       const profileJson = (await profileRes.json()) as {
@@ -1104,7 +1264,7 @@ async function startServer() {
         avatar?: string | null;
       };
       if (!profileJson.id) {
-        renderPopupResult(false, 'Identificador da conta Discord inválido.');
+        failOAuth('Identificador da conta Discord inválido.');
         return;
       }
       const discordAvatar = profileJson.avatar
@@ -1156,7 +1316,19 @@ async function startServer() {
 
       writeAccountsImmediately();
       const sessionToken = createSessionToken(account.accountId);
-      setSessionCookie(req, res, sessionToken);
+      setSessionCookie(req, res, sessionToken, account);
+
+      if (isRedirectFlow) {
+        const exchangeCode = randomBytes(24).toString('hex');
+        pendingOAuthExchanges.set(exchangeCode, {
+          accountId: account.accountId,
+          isNewAccount,
+          provider: 'discord',
+          exp: Date.now() + 2 * 60 * 1000,
+        });
+        res.redirect(302, `${callbackOrigin}/?auth_code=${exchangeCode}`);
+        return;
+      }
 
       if (state.pollId) {
         pendingOAuthPolls.set(state.pollId, {
@@ -1165,13 +1337,6 @@ async function startServer() {
           provider: 'discord',
           exp: Date.now() + 2 * 60 * 1000,
         });
-      }
-
-      let callbackOrigin = '*';
-      try {
-        callbackOrigin = new URL(state.redirectUri).origin;
-      } catch {
-        callbackOrigin = '*';
       }
 
       renderPopupResult(
@@ -1187,7 +1352,7 @@ async function startServer() {
       );
     } catch (err) {
       console.error('OAuth callback error:', err);
-      renderPopupResult(false, 'Erro inesperado ao concluir login. Tente novamente.');
+      failOAuth('Erro inesperado ao concluir login. Tente novamente.');
     }
   };
 
@@ -1270,6 +1435,7 @@ async function startServer() {
     });
     scheduleSaveUsersToDisk();
     scheduleSaveAccountsToDisk();
+    setSessionCookie(req, res, createSessionToken(account.accountId), account);
 
     res.json({ account: toPublicAccountProfile(account) });
   });
