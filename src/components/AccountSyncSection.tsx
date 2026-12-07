@@ -14,17 +14,6 @@ interface AccountSyncSectionProps {
   compact?: boolean;
 }
 
-function GoogleIcon() {
-  return (
-    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="#EA4335"
-        d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.8-5.4 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.3 14.6 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6H12z"
-      />
-    </svg>
-  );
-}
-
 function DiscordIcon() {
   return (
     <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="#5865F2" aria-hidden="true">
@@ -44,113 +33,106 @@ export function AccountSyncSection({
   onDismissSetupPrompt,
   compact = false,
 }: AccountSyncSectionProps) {
-  const google = account?.providers.google;
   const discord = account?.providers.discord;
 
   return (
     <div
-      className={`rounded-xl bg-[#070709] border border-zinc-800/80 ${
-        compact ? 'p-3 space-y-2.5' : 'p-3.5 space-y-3'
-      }`}
+      className={`rounded-xl bg-[#070709] border ${
+        account ? 'border-emerald-900/50' : 'border-zinc-800/80'
+      } ${compact ? 'p-3 space-y-2.5' : 'p-3.5 space-y-3'}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-xs font-medium text-white">
-            <Cloud className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-            <span>Salvar conta (opcional)</span>
+            {account ? (
+              <>
+                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                <span>Conta salva no Discord</span>
+              </>
+            ) : (
+              <>
+                <Cloud className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                <span>Salvar conta (opcional)</span>
+              </>
+            )}
           </div>
           <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
             {account
-              ? 'Seu código fixo, nick, bio e amigos ficam salvos para usar em qualquer navegador.'
-              : 'Não é obrigatório: conecte Google ou Discord só se quiser salvar sua conta e amigos.'}
+              ? 'Seu código fixo, nick, bio e amigos estão salvos para usar em qualquer navegador.'
+              : 'Não é obrigatório: entre com o Discord só se quiser salvar sua conta e amigos.'}
           </p>
         </div>
 
         {account && (
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onSyncNow}
               disabled={syncing}
-              className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors disabled:opacity-50"
               title="Sincronizar agora"
               aria-label="Sincronizar conta agora"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3 h-3 ${syncing ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Sincronizar</span>
             </button>
             <button
               type="button"
               onClick={onLogout}
-              className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-red-400 hover:bg-zinc-800 transition-colors"
-              title="Desconectar conta salva"
-              aria-label="Desconectar conta salva"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-400 hover:text-red-400 hover:bg-zinc-800 transition-colors"
+              title="Sair da conta salva"
+              aria-label="Sair da conta salva"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-3 h-3" />
+              <span>Sair</span>
             </button>
           </div>
         )}
       </div>
 
-      {account && (google || discord) && (
-        <div className="flex flex-wrap gap-2">
-          {google && (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-200">
-              <GoogleIcon />
-              <span className="truncate max-w-[140px]">{google.email || google.name}</span>
-              <Check className="w-3 h-3 text-emerald-400 shrink-0" />
-            </div>
-          )}
-          {discord && (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-200">
+      {account ? (
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-zinc-900/90 border border-zinc-800">
+          <div className="flex items-center gap-2 min-w-0">
+            {discord?.avatarUrl ? (
+              <img
+                src={discord.avatarUrl}
+                alt={discord.name}
+                referrerPolicy="no-referrer"
+                className="w-5 h-5 rounded-full object-cover shrink-0"
+              />
+            ) : (
               <DiscordIcon />
-              <span className="truncate max-w-[140px]">{discord.name}</span>
-              <Check className="w-3 h-3 text-emerald-400 shrink-0" />
-            </div>
-          )}
+            )}
+            <span className="text-xs font-medium text-zinc-100 truncate">
+              {discord?.name || account.nick}
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium shrink-0">
+            <Check className="w-3.5 h-3.5" />
+            Conectado
+          </span>
         </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onConnect('discord')}
+          disabled={connectingProvider !== null}
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-100 hover:bg-zinc-800 hover:border-zinc-700 transition-colors disabled:opacity-50"
+        >
+          {connectingProvider === 'discord' ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <DiscordIcon />
+          )}
+          <span>Entrar com Discord</span>
+        </button>
       )}
 
-      {(!google || !discord) && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {!google && (
-            <button
-              type="button"
-              onClick={() => onConnect('google')}
-              disabled={connectingProvider !== null}
-              className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-100 hover:bg-zinc-800 hover:border-zinc-700 transition-colors disabled:opacity-50"
-            >
-              {connectingProvider === 'google' ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <GoogleIcon />
-              )}
-              <span>{account ? 'Vincular Google' : 'Entrar com Google'}</span>
-            </button>
-          )}
-          {!discord && (
-            <button
-              type="button"
-              onClick={() => onConnect('discord')}
-              disabled={connectingProvider !== null}
-              className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-100 hover:bg-zinc-800 hover:border-zinc-700 transition-colors disabled:opacity-50"
-            >
-              {connectingProvider === 'discord' ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <DiscordIcon />
-              )}
-              <span>{account ? 'Vincular Discord' : 'Entrar com Discord'}</span>
-            </button>
-          )}
-        </div>
-      )}
-
-      {setupPrompt && (
+      {setupPrompt && !account && (
         <div className="rounded-lg bg-amber-950/30 border border-amber-500/30 p-2.5 text-[11px] text-amber-100 space-y-1.5">
           <div className="flex items-start justify-between gap-2">
             <span className="font-semibold">
-              Falta configurar as chaves OAuth do{' '}
-              {setupPrompt.provider === 'google' ? 'Google' : 'Discord'} no servidor
+              Falta configurar as chaves OAuth do Discord no servidor
             </span>
             <button
               type="button"
@@ -164,9 +146,7 @@ export function AccountSyncSection({
           <p className="text-amber-200/80 leading-relaxed">
             Adicione{' '}
             <code className="font-mono bg-black/40 px-1 rounded">
-              {setupPrompt.provider === 'google'
-                ? 'GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET'
-                : 'DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET'}
+              DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET
             </code>{' '}
             nas variáveis de ambiente e registre a URL de callback:
           </p>

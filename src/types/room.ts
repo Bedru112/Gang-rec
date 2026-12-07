@@ -90,7 +90,7 @@ export interface RoomSummary {
 export type ScreenQualityPreset = '1080p60' | '1080p30' | '720p30';
 export type JoinSource = 'link' | 'friends';
 
-export type OAuthProvider = 'google' | 'discord';
+export type OAuthProvider = 'discord';
 
 export interface LinkedProviderSummary {
   provider: OAuthProvider;
@@ -111,17 +111,14 @@ export interface SavedAccountProfile {
   isAppOwner: boolean;
   friendCodes: string[];
   providers: {
-    google?: LinkedProviderSummary;
     discord?: LinkedProviderSummary;
   };
   updatedAt: number;
 }
 
 export interface AuthProvidersAvailability {
-  google: boolean;
   discord: boolean;
   callbackUrls: {
-    google: string;
     discord: string;
   };
 }

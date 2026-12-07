@@ -160,7 +160,7 @@ export function LegalModal({
                   O <strong>gang rec</strong> foi criado para funcionar sem cadastro obrigatório. Ao usar o site como visitante, tratamos apenas os dados que você informa: seu código identificador aleatório (<span className="font-mono text-zinc-200">{userCode}</span>), nick, foto de perfil opcional, bio opcional, jogo exibido no status e lista de códigos de amigos.
                 </p>
                 <p>
-                  Caso você opte voluntariamente por conectar uma conta <strong>Google</strong> ou <strong>Discord</strong> para salvar seus dados entre dispositivos, armazenamos também o identificador único do provedor, nome de exibição, avatar e (no Google) e-mail vinculados exclusivamente para autenticar e restaurar seu perfil e lista de amigos.
+                  Caso você opte voluntariamente por conectar uma conta <strong>Discord</strong> para salvar seus dados entre dispositivos, armazenamos também o identificador único do Discord, nome de exibição e avatar vinculados exclusivamente para autenticar e restaurar seu perfil e lista de amigos.
                 </p>
               </section>
 
@@ -177,7 +177,7 @@ export function LegalModal({
               <section className="space-y-1.5">
                 <h3 className="text-sm font-semibold text-white">3. Compartilhamento com terceiros e transferência internacional (Art. 33)</h3>
                 <p>
-                  Não vendemos nem compartilhamos seus dados com empresas de publicidade. O processamento técnico envolve apenas a infraestrutura de hospedagem do servidor, os servidores STUN públicos para conexão WebRTC e, se você escolher fazer login opcional, os provedores Google ou Discord (sujeitos às políticas desses provedores, podendo envolver servidores fora do Brasil).
+                  Não vendemos nem compartilhamos seus dados com empresas de publicidade. O processamento técnico envolve apenas a infraestrutura de hospedagem do servidor, os servidores STUN públicos para conexão WebRTC e, se você escolher fazer login opcional, o Discord (sujeito às políticas do Discord, podendo envolver servidores fora do Brasil).
                 </p>
               </section>
 
@@ -240,7 +240,7 @@ export function LegalModal({
               <section className="space-y-1.5">
                 <h3 className="text-sm font-semibold text-white">1. O que usamos</h3>
                 <p>
-                  O <strong>gang rec</strong> não utiliza cookies de publicidade, pixels de rastreamento ou analytics invasivos de terceiros. Utilizamos apenas tecnologias estritamente necessárias para o funcionamento do app e, opcionalmente, para manter sua sessão caso você escolha conectar Google ou Discord.
+                  O <strong>gang rec</strong> não utiliza cookies de publicidade, pixels de rastreamento ou analytics invasivos de terceiros. Utilizamos apenas tecnologias estritamente necessárias para o funcionamento do app e, opcionalmente, para manter sua sessão caso você escolha conectar o Discord.
                 </p>
               </section>
 
@@ -270,7 +270,7 @@ export function LegalModal({
                   <div className="grid grid-cols-3 px-3 py-2 gap-2">
                     <span className="font-mono text-[11px] text-zinc-200 break-all">gangrec_session</span>
                     <span className="text-zinc-400">Opcional (Cookie HttpOnly)</span>
-                    <span className="text-zinc-400">Criado somente se você conectar Google ou Discord para salvar sua conta.</span>
+                    <span className="text-zinc-400">Criado somente se você conectar o Discord para salvar sua conta.</span>
                   </div>
                 </div>
               </section>

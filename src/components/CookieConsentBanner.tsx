@@ -60,7 +60,7 @@ export function CookieConsentBanner({
             Aviso de Cookies e Privacidade (LGPD)
           </h2>
           <p className="text-[11px] sm:text-xs text-zinc-400 leading-relaxed">
-            Usamos armazenamento local essencial para manter seu código, perfil e amigos, e cookie de sessão apenas se você conectar Google ou Discord. Não usamos cookies de anúncios.
+            Usamos armazenamento local essencial para manter seu código, perfil e amigos, e cookie de sessão apenas se você conectar o Discord. Não usamos cookies de anúncios.
           </p>
         </div>
       </div>

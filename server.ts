@@ -37,7 +37,6 @@ interface SavedAccountRecord {
   isAppOwner: boolean;
   friendCodes: string[];
   providers: {
-    google?: LinkedProviderSummary;
     discord?: LinkedProviderSummary;
   };
   createdAt: number;
@@ -104,6 +103,10 @@ const onlineByUserCode = new Map<string, Set<ConnectedClient>>();
 const userRegistry = new Map<string, StoredUserRecord>();
 const accountRegistry = new Map<string, SavedAccountRecord>();
 const providerKeyToAccountId = new Map<string, string>();
+const pendingOAuthPolls = new Map<
+  string,
+  { token: string; isNewAccount: boolean; provider: OAuthProvider; exp: number }
+>();
 const pendingFriendRequests = new Map<string, PendingFriendRequestRecord>();
 const queuedAddedFriends = new Map<string, FriendProfile[]>();
 
@@ -134,9 +137,6 @@ function loadAccountsFromDisk() {
     for (const [accountId, rec] of Object.entries(parsed)) {
       if (!rec || typeof rec.accountId !== 'string' || typeof rec.userCode !== 'string') continue;
       accountRegistry.set(accountId, rec);
-      if (rec.providers?.google?.id) {
-        providerKeyToAccountId.set(`google:${rec.providers.google.id}`, accountId);
-      }
       if (rec.providers?.discord?.id) {
         providerKeyToAccountId.set(`discord:${rec.providers.discord.id}`, accountId);
       }
@@ -303,7 +303,7 @@ interface OAuthStatePayload {
   provider: OAuthProvider;
   nonce: string;
   redirectUri: string;
-  linkAccountId: string | null;
+  pollId: string;
   draftUserCode: string | null;
   exp: number;
 }
@@ -374,33 +374,50 @@ function isHttpsRequest(req: express.Request): boolean {
   return false;
 }
 
+function needsCrossSiteCookie(req: express.Request): boolean {
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  return host.endsWith('.run.app') || secFetchSite === 'cross-site';
+}
+
 function setSessionCookie(req: express.Request, res: express.Response, token: string) {
   const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
   const useSecure = isHttpsRequest(req);
+  const crossSite = useSecure && needsCrossSiteCookie(req);
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
     `Max-Age=${maxAgeSec}`,
     'HttpOnly',
-    useSecure ? 'SameSite=None' : 'SameSite=Lax',
+    crossSite ? 'SameSite=None' : 'SameSite=Lax',
   ];
   if (useSecure) {
-    parts.push('Secure', 'Partitioned');
+    parts.push('Secure');
+  }
+  if (crossSite) {
+    parts.push('Partitioned');
   }
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
 function clearSessionCookie(req: express.Request, res: express.Response) {
   const useSecure = isHttpsRequest(req);
+  const crossSite = useSecure && needsCrossSiteCookie(req);
   const parts = [
     `${SESSION_COOKIE_NAME}=`,
     'Path=/',
     'Max-Age=0',
     'HttpOnly',
-    useSecure ? 'SameSite=None' : 'SameSite=Lax',
+    crossSite ? 'SameSite=None' : 'SameSite=Lax',
   ];
   if (useSecure) {
-    parts.push('Secure', 'Partitioned');
+    parts.push('Secure');
+  }
+  if (crossSite) {
+    parts.push('Partitioned');
   }
   res.setHeader('Set-Cookie', parts.join('; '));
 }
@@ -474,12 +491,7 @@ function resolveOAuthBaseUrl(req: express.Request, requestedOrigin?: string): st
   return `${proto}://${host}`;
 }
 
-function getOAuthCredentials(provider: OAuthProvider): { clientId: string; clientSecret: string } | null {
-  if (provider === 'google') {
-    const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-    const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
-    return clientId && clientSecret ? { clientId, clientSecret } : null;
-  }
+function getOAuthCredentials(_provider: OAuthProvider): { clientId: string; clientSecret: string } | null {
   const clientId = (process.env.DISCORD_CLIENT_ID || '').trim();
   const clientSecret = (process.env.DISCORD_CLIENT_SECRET || '').trim();
   return clientId && clientSecret ? { clientId, clientSecret } : null;
@@ -884,10 +896,8 @@ async function startServer() {
     const requestedOrigin = typeof req.query.origin === 'string' ? req.query.origin : undefined;
     const baseUrl = resolveOAuthBaseUrl(req, requestedOrigin);
     res.json({
-      google: Boolean(getOAuthCredentials('google')),
       discord: Boolean(getOAuthCredentials('discord')),
       callbackUrls: {
-        google: `${baseUrl}/auth/google/callback`,
         discord: `${baseUrl}/auth/discord/callback`,
       },
     });
@@ -895,14 +905,14 @@ async function startServer() {
 
   app.get('/api/auth/:provider/url', (req, res) => {
     const providerParam = String(req.params.provider || '').toLowerCase();
-    if (providerParam !== 'google' && providerParam !== 'discord') {
+    if (providerParam !== 'discord') {
       res.status(400).json({ error: 'Provedor inválido.' });
       return;
     }
-    const provider: OAuthProvider = providerParam;
+    const provider: OAuthProvider = 'discord';
     const requestedOrigin = typeof req.query.origin === 'string' ? req.query.origin : undefined;
     const baseUrl = resolveOAuthBaseUrl(req, requestedOrigin);
-    const redirectUri = `${baseUrl}/auth/${provider}/callback`;
+    const redirectUri = `${baseUrl}/auth/discord/callback`;
     const creds = getOAuthCredentials(provider);
 
     if (!creds) {
@@ -910,37 +920,21 @@ async function startServer() {
         configured: false,
         provider,
         redirectUri,
-        error: `Login com ${provider === 'google' ? 'Google' : 'Discord'} ainda não foi configurado no servidor.`,
+        error: 'Login com Discord ainda não foi configurado no servidor.',
       });
       return;
     }
 
-    const { accountId } = extractSessionAccountId(req);
     const rawDraftCode = typeof req.query.userCode === 'string' ? sanitizeUserCode(req.query.userCode) : '';
+    const pollId = randomBytes(24).toString('hex');
     const state = signTokenPayload({
       provider,
       nonce: randomBytes(16).toString('hex'),
       redirectUri,
-      linkAccountId: accountId,
+      pollId,
       draftUserCode: rawDraftCode.length >= 4 ? rawDraftCode : null,
       exp: Date.now() + OAUTH_STATE_TTL_MS,
     } satisfies OAuthStatePayload);
-
-    if (provider === 'google') {
-      const params = new URLSearchParams({
-        client_id: creds.clientId,
-        redirect_uri: redirectUri,
-        response_type: 'code',
-        scope: 'openid email profile',
-        prompt: 'select_account',
-        state,
-      });
-      res.json({
-        url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
-        redirectUri,
-      });
-      return;
-    }
 
     const params = new URLSearchParams({
       client_id: creds.clientId,
@@ -950,9 +944,41 @@ async function startServer() {
       prompt: 'consent',
       state,
     });
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       url: `https://discord.com/oauth2/authorize?${params.toString()}`,
       redirectUri,
+      pollId,
+    });
+  });
+
+  app.get('/api/auth/poll/:pollId', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const now = Date.now();
+    for (const [key, item] of pendingOAuthPolls.entries()) {
+      if (item.exp <= now) pendingOAuthPolls.delete(key);
+    }
+
+    const pollId = String(req.params.pollId || '').trim();
+    if (!pollId || pollId.length < 16) {
+      res.json({ completed: false });
+      return;
+    }
+
+    const entry = pendingOAuthPolls.get(pollId);
+    if (!entry || entry.exp <= now) {
+      pendingOAuthPolls.delete(pollId);
+      res.json({ completed: false });
+      return;
+    }
+
+    pendingOAuthPolls.delete(pollId);
+    setSessionCookie(req, res, entry.token);
+    res.json({
+      completed: true,
+      provider: entry.provider,
+      token: entry.token,
+      isNewAccount: entry.isNewAccount,
     });
   });
 
@@ -995,11 +1021,20 @@ async function startServer() {
         var msg = ${serialized.replace(/</g, '\\u003c')};
         var targetOrigin = ${serializedOrigin.replace(/</g, '\\u003c')};
         try {
-          if (window.opener) {
-            window.opener.postMessage(msg, targetOrigin);
-            setTimeout(function() { window.close(); }, 350);
+          if (typeof BroadcastChannel !== 'undefined') {
+            var bc = new BroadcastChannel('gangrec_oauth_channel');
+            bc.postMessage(msg);
+            bc.close();
           }
         } catch (e) {}
+        try {
+          if (window.opener) {
+            window.opener.postMessage(msg, targetOrigin);
+          }
+        } catch (e) {}
+        setTimeout(function() {
+          try { window.close(); } catch (e) {}
+        }, 250);
       })();
     </script>
   </body>
@@ -1033,122 +1068,65 @@ async function startServer() {
     }
 
     try {
-      let linkedInfo: LinkedProviderSummary;
-
-      if (expectedProvider === 'google') {
-        const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            code,
-            client_id: creds.clientId,
-            client_secret: creds.clientSecret,
-            redirect_uri: state.redirectUri,
-            grant_type: 'authorization_code',
-          }),
-          signal: AbortSignal.timeout(10000),
-        });
-        if (!tokenRes.ok) {
-          renderPopupResult(false, 'Falha ao validar código com o Google.');
-          return;
-        }
-        const tokenJson = (await tokenRes.json()) as { access_token?: string };
-        if (!tokenJson.access_token) {
-          renderPopupResult(false, 'Token de acesso do Google não recebido.');
-          return;
-        }
-        const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-          headers: { Authorization: `Bearer ${tokenJson.access_token}` },
-          signal: AbortSignal.timeout(10000),
-        });
-        if (!profileRes.ok) {
-          renderPopupResult(false, 'Não foi possível ler seu perfil do Google.');
-          return;
-        }
-        const profileJson = (await profileRes.json()) as {
-          sub?: string;
-          name?: string;
-          email?: string;
-          picture?: string;
-        };
-        if (!profileJson.sub) {
-          renderPopupResult(false, 'Identificador da conta Google inválido.');
-          return;
-        }
-        linkedInfo = {
-          provider: 'google',
-          id: String(profileJson.sub),
-          name: (profileJson.name || profileJson.email || 'Conta Google').slice(0, 48),
-          email: profileJson.email ? String(profileJson.email).slice(0, 120) : null,
-          avatarUrl: profileJson.picture ? String(profileJson.picture).slice(0, 400) : null,
-          linkedAt: Date.now(),
-        };
-      } else {
-        const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            client_id: creds.clientId,
-            client_secret: creds.clientSecret,
-            grant_type: 'authorization_code',
-            code,
-            redirect_uri: state.redirectUri,
-          }),
-          signal: AbortSignal.timeout(10000),
-        });
-        if (!tokenRes.ok) {
-          renderPopupResult(false, 'Falha ao validar código com o Discord.');
-          return;
-        }
-        const tokenJson = (await tokenRes.json()) as { access_token?: string };
-        if (!tokenJson.access_token) {
-          renderPopupResult(false, 'Token de acesso do Discord não recebido.');
-          return;
-        }
-        const profileRes = await fetch('https://discord.com/api/users/@me', {
-          headers: { Authorization: `Bearer ${tokenJson.access_token}` },
-          signal: AbortSignal.timeout(10000),
-        });
-        if (!profileRes.ok) {
-          renderPopupResult(false, 'Não foi possível ler seu perfil do Discord.');
-          return;
-        }
-        const profileJson = (await profileRes.json()) as {
-          id?: string;
-          username?: string;
-          global_name?: string | null;
-          avatar?: string | null;
-        };
-        if (!profileJson.id) {
-          renderPopupResult(false, 'Identificador da conta Discord inválido.');
-          return;
-        }
-        const discordAvatar = profileJson.avatar
-          ? `https://cdn.discordapp.com/avatars/${profileJson.id}/${profileJson.avatar}.png?size=128`
-          : null;
-        linkedInfo = {
-          provider: 'discord',
-          id: String(profileJson.id),
-          name: (profileJson.global_name || profileJson.username || 'Conta Discord').slice(0, 48),
-          email: null,
-          avatarUrl: discordAvatar,
-          linkedAt: Date.now(),
-        };
+      const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: creds.clientId,
+          client_secret: creds.clientSecret,
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: state.redirectUri,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!tokenRes.ok) {
+        renderPopupResult(false, 'Falha ao validar código com o Discord.');
+        return;
       }
+      const tokenJson = (await tokenRes.json()) as { access_token?: string };
+      if (!tokenJson.access_token) {
+        renderPopupResult(false, 'Token de acesso do Discord não recebido.');
+        return;
+      }
+      const profileRes = await fetch('https://discord.com/api/users/@me', {
+        headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!profileRes.ok) {
+        renderPopupResult(false, 'Não foi possível ler seu perfil do Discord.');
+        return;
+      }
+      const profileJson = (await profileRes.json()) as {
+        id?: string;
+        username?: string;
+        global_name?: string | null;
+        avatar?: string | null;
+      };
+      if (!profileJson.id) {
+        renderPopupResult(false, 'Identificador da conta Discord inválido.');
+        return;
+      }
+      const discordAvatar = profileJson.avatar
+        ? `https://cdn.discordapp.com/avatars/${profileJson.id}/${profileJson.avatar}.png?size=128`
+        : null;
+      const linkedInfo: LinkedProviderSummary = {
+        provider: 'discord',
+        id: String(profileJson.id),
+        name: (profileJson.global_name || profileJson.username || 'Conta Discord').slice(0, 48),
+        email: null,
+        avatarUrl: discordAvatar,
+        linkedAt: Date.now(),
+      };
 
-      const providerKey = `${expectedProvider}:${linkedInfo.id}`;
+      const providerKey = `discord:${linkedInfo.id}`;
       const existingIdByProvider = providerKeyToAccountId.get(providerKey);
       let account: SavedAccountRecord | undefined = existingIdByProvider
         ? accountRegistry.get(existingIdByProvider)
         : undefined;
       let isNewAccount = false;
 
-      if (!account && state.linkAccountId && accountRegistry.has(state.linkAccountId)) {
-        account = accountRegistry.get(state.linkAccountId)!;
-        account.providers[expectedProvider] = linkedInfo;
-        account.updatedAt = Date.now();
-        providerKeyToAccountId.set(providerKey, account.accountId);
-      } else if (!account) {
+      if (!account) {
         isNewAccount = true;
         const userCode =
           state.draftUserCode && state.draftUserCode.length >= 4
@@ -1164,7 +1142,7 @@ async function startServer() {
           isAppOwner: false,
           friendCodes: [],
           providers: {
-            [expectedProvider]: linkedInfo,
+            discord: linkedInfo,
           },
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -1172,13 +1150,22 @@ async function startServer() {
         accountRegistry.set(account.accountId, account);
         providerKeyToAccountId.set(providerKey, account.accountId);
       } else {
-        account.providers[expectedProvider] = linkedInfo;
+        account.providers.discord = linkedInfo;
         account.updatedAt = Date.now();
       }
 
-      scheduleSaveAccountsToDisk();
+      writeAccountsImmediately();
       const sessionToken = createSessionToken(account.accountId);
       setSessionCookie(req, res, sessionToken);
+
+      if (state.pollId) {
+        pendingOAuthPolls.set(state.pollId, {
+          token: sessionToken,
+          isNewAccount,
+          provider: 'discord',
+          exp: Date.now() + 2 * 60 * 1000,
+        });
+      }
 
       let callbackOrigin = '*';
       try {
@@ -1192,7 +1179,7 @@ async function startServer() {
         'Tudo certo! Você pode fechar esta janela.',
         {
           type: 'OAUTH_AUTH_SUCCESS',
-          provider: expectedProvider,
+          provider: 'discord',
           token: sessionToken,
           isNewAccount,
         },
@@ -1204,15 +1191,12 @@ async function startServer() {
     }
   };
 
-  app.get(['/auth/google/callback', '/auth/google/callback/'], (req, res) => {
-    void handleOAuthCallback(req, res, 'google');
-  });
-
   app.get(['/auth/discord/callback', '/auth/discord/callback/'], (req, res) => {
     void handleOAuthCallback(req, res, 'discord');
   });
 
   app.get('/api/account/me', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const { accountId } = extractSessionAccountId(req);
     if (!accountId) {
       res.json({ account: null });
@@ -1312,9 +1296,6 @@ async function startServer() {
     }
     const account = accountRegistry.get(accountId);
     if (account) {
-      if (account.providers.google?.id) {
-        providerKeyToAccountId.delete(`google:${account.providers.google.id}`);
-      }
       if (account.providers.discord?.id) {
         providerKeyToAccountId.delete(`discord:${account.providers.discord.id}`);
       }
