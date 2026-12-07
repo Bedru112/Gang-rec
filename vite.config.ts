@@ -54,7 +54,10 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/aistudio/cropped_circle_image__1__0b913316.png'],
           globIgnores: ['assets/aistudio/_*', 'assets/aistudio/WhatsApp_*', 'assets/aistudio/gang_2_*'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/auth\//, /^\/ws/],
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

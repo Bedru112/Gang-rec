@@ -1122,6 +1122,226 @@ async function startServer() {
     });
   });
 
+  type CompleteDiscordOAuthResult =
+    | {
+        ok: true;
+        account: SavedAccountRecord;
+        isNewAccount: boolean;
+        callbackOrigin: string;
+        flowMode: 'redirect' | 'popup';
+        pollId: string;
+      }
+    | {
+        ok: false;
+        message: string;
+        callbackOrigin: string;
+        isRedirectFlow: boolean;
+      };
+
+  const completeDiscordOAuth = async (params: {
+    req: express.Request;
+    code: string;
+    rawState: string;
+    expectedProvider: OAuthProvider;
+  }): Promise<CompleteDiscordOAuthResult> => {
+    const { req, code, rawState, expectedProvider } = params;
+    const state = rawState ? verifyTokenPayload<OAuthStatePayload>(rawState) : null;
+    const isRedirectFlow = state?.flowMode === 'redirect';
+    let callbackOrigin = resolveOAuthBaseUrl(req);
+    if (state?.redirectUri) {
+      try {
+        callbackOrigin = new URL(state.redirectUri).origin;
+      } catch {
+        callbackOrigin = resolveOAuthBaseUrl(req);
+      }
+    }
+
+    if (
+      !state ||
+      state.provider !== expectedProvider ||
+      Date.now() > state.exp ||
+      !code
+    ) {
+      return {
+        ok: false,
+        message: 'Sessão de autenticação expirada ou inválida. Tente novamente.',
+        callbackOrigin,
+        isRedirectFlow,
+      };
+    }
+
+    const creds = getOAuthCredentials(expectedProvider);
+    if (!creds) {
+      return {
+        ok: false,
+        message: 'Credenciais OAuth do Discord não configuradas no servidor.',
+        callbackOrigin,
+        isRedirectFlow,
+      };
+    }
+
+    try {
+      const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: creds.clientId,
+          client_secret: creds.clientSecret,
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: state.redirectUri,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!tokenRes.ok) {
+        const errBody = await tokenRes.text().catch(() => '');
+        console.error('Discord OAuth token exchange failed:', tokenRes.status, errBody);
+        return {
+          ok: false,
+          message: 'Falha ao validar login com o Discord. Confira o Client Secret e o redirect no painel do Discord.',
+          callbackOrigin,
+          isRedirectFlow,
+        };
+      }
+      const tokenJson = (await tokenRes.json()) as { access_token?: string };
+      if (!tokenJson.access_token) {
+        return {
+          ok: false,
+          message: 'Token de acesso do Discord não recebido.',
+          callbackOrigin,
+          isRedirectFlow,
+        };
+      }
+      const profileRes = await fetch('https://discord.com/api/users/@me', {
+        headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!profileRes.ok) {
+        return {
+          ok: false,
+          message: 'Não foi possível ler seu perfil do Discord.',
+          callbackOrigin,
+          isRedirectFlow,
+        };
+      }
+      const profileJson = (await profileRes.json()) as {
+        id?: string;
+        username?: string;
+        global_name?: string | null;
+        avatar?: string | null;
+      };
+      if (!profileJson.id) {
+        return {
+          ok: false,
+          message: 'Identificador da conta Discord inválido.',
+          callbackOrigin,
+          isRedirectFlow,
+        };
+      }
+
+      const discordAvatar = profileJson.avatar
+        ? `https://cdn.discordapp.com/avatars/${profileJson.id}/${profileJson.avatar}.png?size=128`
+        : null;
+      const linkedInfo: LinkedProviderSummary = {
+        provider: 'discord',
+        id: String(profileJson.id),
+        name: (profileJson.global_name || profileJson.username || 'Conta Discord').slice(0, 48),
+        email: null,
+        avatarUrl: discordAvatar,
+        linkedAt: Date.now(),
+      };
+
+      const providerKey = `discord:${linkedInfo.id}`;
+      const existingIdByProvider = providerKeyToAccountId.get(providerKey);
+      let account: SavedAccountRecord | undefined = existingIdByProvider
+        ? accountRegistry.get(existingIdByProvider)
+        : undefined;
+      let isNewAccount = false;
+
+      if (!account) {
+        isNewAccount = true;
+        const userCode =
+          state.draftUserCode && state.draftUserCode.length >= 4
+            ? state.draftUserCode
+            : generatePermanentCode();
+        account = {
+          accountId: randomUUID(),
+          userCode,
+          nick: sanitizeNick(linkedInfo.name || 'Convidado'),
+          avatar: null,
+          bio: null,
+          appearOffline: false,
+          isAppOwner: false,
+          friendCodes: [],
+          providers: {
+            discord: linkedInfo,
+          },
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        accountRegistry.set(account.accountId, account);
+        providerKeyToAccountId.set(providerKey, account.accountId);
+      } else {
+        account.providers.discord = linkedInfo;
+        account.updatedAt = Date.now();
+      }
+
+      writeAccountsImmediately();
+
+      return {
+        ok: true,
+        account,
+        isNewAccount,
+        callbackOrigin,
+        flowMode: state.flowMode,
+        pollId: state.pollId,
+      };
+    } catch (err) {
+      console.error('OAuth callback error:', err);
+      return {
+        ok: false,
+        message: 'Erro inesperado ao concluir login. Tente novamente.',
+        callbackOrigin,
+        isRedirectFlow,
+      };
+    }
+  };
+
+  app.post('/api/auth/complete', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedMutationRequest(req, false)) {
+      res.status(403).json({ error: 'Origem não autorizada.' });
+      return;
+    }
+
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    const rawState = typeof req.body?.state === 'string' ? req.body.state.trim() : '';
+    if (!code || !rawState) {
+      res.status(400).json({ error: 'Dados de autenticação do Discord ausentes.' });
+      return;
+    }
+
+    const result = await completeDiscordOAuth({
+      req,
+      code,
+      rawState,
+      expectedProvider: 'discord',
+    });
+
+    if (result.ok === false) {
+      res.status(400).json({ error: result.message });
+      return;
+    }
+
+    const sessionToken = createSessionToken(result.account.accountId);
+    setSessionCookie(req, res, sessionToken, result.account);
+    res.json({
+      account: toPublicAccountProfile(result.account),
+      token: sessionToken,
+      isNewAccount: result.isNewAccount,
+    });
+  });
+
   const handleOAuthCallback = async (
     req: express.Request,
     res: express.Response,
@@ -1185,20 +1405,19 @@ async function startServer() {
     const rawState = typeof req.query.state === 'string' ? req.query.state : '';
     const oauthErr = typeof req.query.error === 'string' ? req.query.error : '';
 
-    const state = rawState ? verifyTokenPayload<OAuthStatePayload>(rawState) : null;
-    const isRedirectFlow = state?.flowMode === 'redirect';
-    let callbackOrigin = resolveOAuthBaseUrl(req);
-    if (state?.redirectUri) {
+    const parsedState = rawState ? verifyTokenPayload<OAuthStatePayload>(rawState) : null;
+    let fallbackOrigin = resolveOAuthBaseUrl(req);
+    if (parsedState?.redirectUri) {
       try {
-        callbackOrigin = new URL(state.redirectUri).origin;
+        fallbackOrigin = new URL(parsedState.redirectUri).origin;
       } catch {
-        callbackOrigin = resolveOAuthBaseUrl(req);
+        fallbackOrigin = resolveOAuthBaseUrl(req);
       }
     }
 
-    const failOAuth = (msg: string) => {
-      if (isRedirectFlow) {
-        res.redirect(302, `${callbackOrigin}/?auth_error=${encodeURIComponent(msg)}`);
+    const failOAuth = (msg: string, origin = fallbackOrigin, redirectFlow = parsedState?.flowMode === 'redirect') => {
+      if (redirectFlow) {
+        res.redirect(302, `${origin}/?auth_error=${encodeURIComponent(msg)}`);
         return;
       }
       renderPopupResult(false, msg);
@@ -1209,151 +1428,53 @@ async function startServer() {
       return;
     }
 
-    if (
-      !state ||
-      state.provider !== expectedProvider ||
-      Date.now() > state.exp ||
-      !code
-    ) {
-      failOAuth('Sessão de autenticação expirada ou inválida. Tente novamente.');
+    const result = await completeDiscordOAuth({
+      req,
+      code,
+      rawState,
+      expectedProvider,
+    });
+
+    if (result.ok === false) {
+      failOAuth(result.message, result.callbackOrigin, result.isRedirectFlow);
       return;
     }
 
-    const creds = getOAuthCredentials(expectedProvider);
-    if (!creds) {
-      failOAuth('Credenciais OAuth do Discord não configuradas no servidor.');
-      return;
-    }
+    const sessionToken = createSessionToken(result.account.accountId);
+    setSessionCookie(req, res, sessionToken, result.account);
 
-    try {
-      const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          client_id: creds.clientId,
-          client_secret: creds.clientSecret,
-          grant_type: 'authorization_code',
-          code,
-          redirect_uri: state.redirectUri,
-        }),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!tokenRes.ok) {
-        const errBody = await tokenRes.text().catch(() => '');
-        console.error('Discord OAuth token exchange failed:', tokenRes.status, errBody);
-        failOAuth('Falha ao validar login com o Discord. Confira o Client Secret e o redirect no painel do Discord.');
-        return;
-      }
-      const tokenJson = (await tokenRes.json()) as { access_token?: string };
-      if (!tokenJson.access_token) {
-        failOAuth('Token de acesso do Discord não recebido.');
-        return;
-      }
-      const profileRes = await fetch('https://discord.com/api/users/@me', {
-        headers: { Authorization: `Bearer ${tokenJson.access_token}` },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!profileRes.ok) {
-        failOAuth('Não foi possível ler seu perfil do Discord.');
-        return;
-      }
-      const profileJson = (await profileRes.json()) as {
-        id?: string;
-        username?: string;
-        global_name?: string | null;
-        avatar?: string | null;
-      };
-      if (!profileJson.id) {
-        failOAuth('Identificador da conta Discord inválido.');
-        return;
-      }
-      const discordAvatar = profileJson.avatar
-        ? `https://cdn.discordapp.com/avatars/${profileJson.id}/${profileJson.avatar}.png?size=128`
-        : null;
-      const linkedInfo: LinkedProviderSummary = {
+    if (result.flowMode === 'redirect') {
+      const exchangeCode = randomBytes(24).toString('hex');
+      pendingOAuthExchanges.set(exchangeCode, {
+        accountId: result.account.accountId,
+        isNewAccount: result.isNewAccount,
         provider: 'discord',
-        id: String(profileJson.id),
-        name: (profileJson.global_name || profileJson.username || 'Conta Discord').slice(0, 48),
-        email: null,
-        avatarUrl: discordAvatar,
-        linkedAt: Date.now(),
-      };
-
-      const providerKey = `discord:${linkedInfo.id}`;
-      const existingIdByProvider = providerKeyToAccountId.get(providerKey);
-      let account: SavedAccountRecord | undefined = existingIdByProvider
-        ? accountRegistry.get(existingIdByProvider)
-        : undefined;
-      let isNewAccount = false;
-
-      if (!account) {
-        isNewAccount = true;
-        const userCode =
-          state.draftUserCode && state.draftUserCode.length >= 4
-            ? state.draftUserCode
-            : generatePermanentCode();
-        account = {
-          accountId: randomUUID(),
-          userCode,
-          nick: sanitizeNick(linkedInfo.name || 'Convidado'),
-          avatar: null,
-          bio: null,
-          appearOffline: false,
-          isAppOwner: false,
-          friendCodes: [],
-          providers: {
-            discord: linkedInfo,
-          },
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        };
-        accountRegistry.set(account.accountId, account);
-        providerKeyToAccountId.set(providerKey, account.accountId);
-      } else {
-        account.providers.discord = linkedInfo;
-        account.updatedAt = Date.now();
-      }
-
-      writeAccountsImmediately();
-      const sessionToken = createSessionToken(account.accountId);
-      setSessionCookie(req, res, sessionToken, account);
-
-      if (isRedirectFlow) {
-        const exchangeCode = randomBytes(24).toString('hex');
-        pendingOAuthExchanges.set(exchangeCode, {
-          accountId: account.accountId,
-          isNewAccount,
-          provider: 'discord',
-          exp: Date.now() + 2 * 60 * 1000,
-        });
-        res.redirect(302, `${callbackOrigin}/?auth_code=${exchangeCode}`);
-        return;
-      }
-
-      if (state.pollId) {
-        pendingOAuthPolls.set(state.pollId, {
-          token: sessionToken,
-          isNewAccount,
-          provider: 'discord',
-          exp: Date.now() + 2 * 60 * 1000,
-        });
-      }
-
-      renderPopupResult(
-        true,
-        'Tudo certo! Você pode fechar esta janela.',
-        {
-          type: 'OAUTH_AUTH_SUCCESS',
-          provider: 'discord',
-          token: sessionToken,
-          isNewAccount,
-        },
-        callbackOrigin
-      );
-    } catch (err) {
-      console.error('OAuth callback error:', err);
-      failOAuth('Erro inesperado ao concluir login. Tente novamente.');
+        exp: Date.now() + 2 * 60 * 1000,
+      });
+      res.redirect(302, `${result.callbackOrigin}/?auth_code=${exchangeCode}`);
+      return;
     }
+
+    if (result.pollId) {
+      pendingOAuthPolls.set(result.pollId, {
+        token: sessionToken,
+        isNewAccount: result.isNewAccount,
+        provider: 'discord',
+        exp: Date.now() + 2 * 60 * 1000,
+      });
+    }
+
+    renderPopupResult(
+      true,
+      'Tudo certo! Você pode fechar esta janela.',
+      {
+        type: 'OAUTH_AUTH_SUCCESS',
+        provider: 'discord',
+        token: sessionToken,
+        isNewAccount: result.isNewAccount,
+      },
+      result.callbackOrigin
+    );
   };
 
   app.get(['/auth/discord/callback', '/auth/discord/callback/'], (req, res) => {

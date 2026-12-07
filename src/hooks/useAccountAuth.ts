@@ -231,20 +231,83 @@ export function useAccountAuth({
     const init = async () => {
       try {
         const url = new URL(window.location.href);
+        const normalizedPath = url.pathname.replace(/\/+$/, '');
+        const isDiscordCallbackPath = normalizedPath === '/auth/discord/callback';
+        const oauthCode = isDiscordCallbackPath ? url.searchParams.get('code') : null;
+        const oauthState = isDiscordCallbackPath ? url.searchParams.get('state') : null;
+        const oauthError = isDiscordCallbackPath ? url.searchParams.get('error') : null;
+
         const authError = url.searchParams.get('auth_error');
         const authCode = url.searchParams.get('auth_code');
-        if (authError || authCode) {
-          url.searchParams.delete('auth_error');
-          url.searchParams.delete('auth_code');
-          window.history.replaceState({}, '', url.toString());
+        if (authError || authCode || isDiscordCallbackPath) {
+          if (isDiscordCallbackPath) {
+            window.history.replaceState({}, '', `${url.origin}/`);
+          } else {
+            url.searchParams.delete('auth_error');
+            url.searchParams.delete('auth_code');
+            window.history.replaceState({}, '', url.toString());
+          }
         }
 
-        if (authError && !cancelled) {
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+          navigator.serviceWorker
+            .getRegistrations()
+            .then((regs) => {
+              regs.forEach((reg) => {
+                void reg.update().catch(() => {});
+              });
+            })
+            .catch(() => {});
+        }
+
+        if (oauthError && !cancelled) {
+          onNoticeRef.current('A autorização no Discord foi cancelada.');
+        } else if (authError && !cancelled) {
           onNoticeRef.current(authError);
         }
 
         const originParam = encodeURIComponent(window.location.origin);
         const provPromise = fetch(`/api/auth/providers?origin=${originParam}`);
+
+        if (oauthCode && oauthState) {
+          const completeRes = await fetch('/api/auth/complete', {
+            method: 'POST',
+            credentials: 'include',
+            cache: 'no-store',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+            body: JSON.stringify({ code: oauthCode, state: oauthState }),
+          });
+          if (!cancelled && completeRes.ok) {
+            const completeData = (await completeRes.json()) as {
+              account?: SavedAccountProfile;
+              token?: string;
+              isNewAccount?: boolean;
+            };
+            if (completeData.token) {
+              lastHandledTokenRef.current = completeData.token;
+              setAuthToken(completeData.token);
+            }
+            if (completeData.account) {
+              await finalizeAuthenticatedAccount(completeData.account, {
+                tokenOverride: completeData.token || null,
+                isNewAccount: Boolean(completeData.isNewAccount),
+                restoreOnLoad: !completeData.isNewAccount,
+                showNotice: true,
+              });
+            }
+          } else if (!cancelled) {
+            const errJson = (await completeRes.json().catch(() => null)) as { error?: string } | null;
+            onNoticeRef.current(errJson?.error || 'Não foi possível finalizar o login com Discord.');
+          }
+          const provRes = await provPromise;
+          if (!cancelled && provRes.ok) {
+            setProviders((await provRes.json()) as AuthProvidersAvailability);
+          }
+          return;
+        }
 
         if (authCode) {
           const exchangeRes = await fetch('/api/auth/exchange', {
