@@ -119,6 +119,9 @@ const StreamVideo = memo(function StreamVideo({
     if (!el) return;
     el.muted = muted;
     el.volume = Math.max(0, Math.min(1, volume));
+    if (!muted && el.paused) {
+      el.play().catch(() => {});
+    }
   }, [muted, volume, ref]);
 
   return (
@@ -187,6 +190,7 @@ export const MediaStage = memo(function MediaStage({
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [isRecordingClip, setIsRecordingClip] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [spotlightHasAudio, setSpotlightHasAudio] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const mainVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -202,6 +206,26 @@ export const MediaStage = memo(function MediaStage({
   useEffect(() => {
     setAutoplayMuted(false);
   }, [spotlight?.stream.id]);
+
+  useEffect(() => {
+    const stream = spotlight?.stream;
+    if (!stream) {
+      setSpotlightHasAudio(false);
+      return;
+    }
+    const updateAudioPresence = () => {
+      setSpotlightHasAudio(
+        stream.getAudioTracks().some((t) => t.readyState === 'live')
+      );
+    };
+    updateAudioPresence();
+    stream.addEventListener('addtrack', updateAudioPresence);
+    stream.addEventListener('removetrack', updateAudioPresence);
+    return () => {
+      stream.removeEventListener('addtrack', updateAudioPresence);
+      stream.removeEventListener('removetrack', updateAudioPresence);
+    };
+  }, [spotlight?.stream]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -489,12 +513,25 @@ export const MediaStage = memo(function MediaStage({
                     </span>
                   </>
                 )}
+                {!spotlightHasAudio && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-400"
+                    title={
+                      spotlight.isLocal
+                        ? 'Sua transmissão está sem áudio do sistema/janela'
+                        : `${spotlight.owner.nick} compartilhou a tela sem áudio`
+                    }
+                  >
+                    <VolumeX className="w-3 h-3 text-zinc-500" />
+                    <span>Sem áudio</span>
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {!spotlight.isLocal && (
+            {!spotlight.isLocal && spotlightHasAudio && (
               <div className="flex items-center gap-2 mr-1">
                 <button
                   type="button"

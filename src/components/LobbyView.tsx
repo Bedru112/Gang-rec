@@ -16,16 +16,31 @@ import {
   Users,
 } from 'lucide-react';
 import type { JoinStatus } from '../hooks/useGangRoom';
+import type { OAuthProvider, SavedAccountProfile } from '../types/room';
+import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import type { FriendProfile, JoinSource, RoomSummary } from '../types/room';
 import {
   extractRoomCode,
   generateRoomCode,
   resizeImageToDataUrl,
 } from '../utils/avatar';
+import { AccountSyncSection } from './AccountSyncSection';
 import { Avatar } from './Avatar';
+import type { LegalTab } from './LegalModal';
 import { OwnerName } from './OwnerName';
 import { PWAInstallButton } from './PWAInstallButton';
 import { TopLeftFriendBar } from './TopLeftFriendBar';
+
+interface LobbyAccountAuthProps {
+  account: SavedAccountProfile | null;
+  syncing: boolean;
+  connectingProvider: OAuthProvider | null;
+  setupPrompt: OAuthSetupPrompt | null;
+  connectWithProvider: (provider: OAuthProvider) => void;
+  syncAccountNow: () => void;
+  logoutAccount: () => void;
+  dismissSetupPrompt: () => void;
+}
 
 interface LobbyViewProps {
   userCode: string;
@@ -49,6 +64,9 @@ interface LobbyViewProps {
   onRemoveFriend: (code: string) => void;
   onRequestFriendScreen: (friendCode: string) => void;
   onClearFriendFeedback: () => void;
+  accountAuth: LobbyAccountAuthProps;
+  onOpenLegal: (tab: LegalTab) => void;
+  onReopenCookieBanner: () => void;
 }
 
 export function LobbyView({
@@ -73,6 +91,9 @@ export function LobbyView({
   onRemoveFriend,
   onRequestFriendScreen,
   onClearFriendFeedback,
+  accountAuth,
+  onOpenLegal,
+  onReopenCookieBanner,
 }: LobbyViewProps) {
   const [roomInput, setRoomInput] = useState('');
   const [useGangPrefix, setUseGangPrefix] = useState(false);
@@ -488,6 +509,17 @@ export function LobbyView({
                     {appearOffline ? 'Invisível' : 'Online'}
                   </span>
                 </button>
+
+                <AccountSyncSection
+                  account={accountAuth.account}
+                  syncing={accountAuth.syncing}
+                  connectingProvider={accountAuth.connectingProvider}
+                  setupPrompt={accountAuth.setupPrompt}
+                  onConnect={accountAuth.connectWithProvider}
+                  onSyncNow={accountAuth.syncAccountNow}
+                  onLogout={accountAuth.logoutAccount}
+                  onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
+                />
               </div>
             </div>
 
@@ -716,11 +748,44 @@ export function LobbyView({
       </main>
 
       <footer className="border-t border-zinc-900 py-6 px-6">
-        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
-          <span className="font-display font-medium text-zinc-300">
-            gang rec by bedru
-          </span>
-          <span>Desenvolvido por bedru · Compartilhamento de tela online</span>
+        <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3 text-xs text-zinc-500">
+          <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
+            <span className="font-display font-medium text-zinc-300">
+              gang rec by bedru
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>Desenvolvido por bedru · Compartilhamento de tela online</span>
+          </div>
+          <nav aria-label="Links legais" className="flex flex-wrap items-center justify-center gap-4">
+            <button
+              type="button"
+              onClick={() => onOpenLegal('privacy')}
+              className="hover:text-zinc-200 transition-colors"
+            >
+              Política de Privacidade
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLegal('terms')}
+              className="hover:text-zinc-200 transition-colors"
+            >
+              Termos de Uso
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLegal('cookies')}
+              className="hover:text-zinc-200 transition-colors"
+            >
+              Política de Cookies
+            </button>
+            <button
+              type="button"
+              onClick={onReopenCookieBanner}
+              className="hover:text-zinc-200 transition-colors"
+            >
+              Preferências de cookies
+            </button>
+          </nav>
         </div>
       </footer>
     </div>

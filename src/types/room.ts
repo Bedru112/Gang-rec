@@ -90,6 +90,42 @@ export interface RoomSummary {
 export type ScreenQualityPreset = '1080p60' | '1080p30' | '720p30';
 export type JoinSource = 'link' | 'friends';
 
+export type OAuthProvider = 'google' | 'discord';
+
+export interface LinkedProviderSummary {
+  provider: OAuthProvider;
+  id: string;
+  name: string;
+  email: string | null;
+  avatarUrl: string | null;
+  linkedAt: number;
+}
+
+export interface SavedAccountProfile {
+  accountId: string;
+  userCode: string;
+  nick: string;
+  avatar: string | null;
+  bio: string | null;
+  appearOffline: boolean;
+  isAppOwner: boolean;
+  friendCodes: string[];
+  providers: {
+    google?: LinkedProviderSummary;
+    discord?: LinkedProviderSummary;
+  };
+  updatedAt: number;
+}
+
+export interface AuthProvidersAvailability {
+  google: boolean;
+  discord: boolean;
+  callbackUrls: {
+    google: string;
+    discord: string;
+  };
+}
+
 export type ClientToServerMessage =
   | {
       type: 'user:register';

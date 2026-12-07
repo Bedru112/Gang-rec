@@ -1,17 +1,30 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Info, X } from 'lucide-react';
+import {
+  CookieConsentBanner,
+  loadCookieConsent,
+  saveCookieConsent,
+  type CookieConsentLevel,
+} from './components/CookieConsentBanner';
 import { ErrorScreen } from './components/ErrorScreen';
 import { JumpscareOverlay } from './components/JumpscareOverlay';
+import { LegalModal, type LegalTab } from './components/LegalModal';
 import { LobbyView } from './components/LobbyView';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { RoomView } from './components/RoomView';
 import { IncomingNotificationsStack } from './components/TopLeftFriendBar';
+import { useAccountAuth } from './hooks/useAccountAuth';
 import { useGangRoom } from './hooks/useGangRoom';
-import type { IncomingScreenRequest, JoinSource } from './types/room';
+import type {
+  IncomingScreenRequest,
+  JoinSource,
+  SavedAccountProfile,
+} from './types/room';
 import {
   buildCurrentOriginRoomUrl,
   extractRoomCode,
   getOrCreatePermanentUserCode,
+  setPermanentUserCode,
 } from './utils/avatar';
 
 interface SavedProfile {
@@ -83,12 +96,18 @@ function getRoomCodeFromUrl(): string | null {
 }
 
 export default function App() {
-  const [userCode] = useState<string>(() => getOrCreatePermanentUserCode());
+  const [userCode, setUserCode] = useState<string>(() => getOrCreatePermanentUserCode());
   const [profile, setProfile] = useState<SavedProfile>(() => loadSavedProfile());
   const [appearOffline, setAppearOffline] = useState<boolean>(() => loadAppearOffline());
   const [isAppOwner, setIsAppOwner] = useState<boolean>(() => loadAppOwner());
   const [currentGame, setCurrentGame] = useState<string | null>(() => loadCurrentGame());
   const [jumpscareActive, setJumpscareActive] = useState(false);
+
+  const [cookieConsentMissing, setCookieConsentMissing] = useState<boolean>(
+    () => loadCookieConsent() === null
+  );
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
+  const [legalModalTab, setLegalModalTab] = useState<LegalTab>('privacy');
 
   const [invitedRoomCode, setInvitedRoomCode] = useState<string | null>(() =>
     getRoomCodeFromUrl()
@@ -154,6 +173,84 @@ export default function App() {
     onTriggerJumpscare: handleTriggerJumpscare,
     onKickedFromRoom: handleKickedFromRoom,
   });
+
+  const replaceFriendCodesRef = useRef(roomState.replaceFriendCodes);
+  replaceFriendCodesRef.current = roomState.replaceFriendCodes;
+  const showNoticeRef = useRef(roomState.showNotice);
+  showNoticeRef.current = roomState.showNotice;
+
+  const handleRestoreAccount = useCallback((saved: SavedAccountProfile) => {
+    const restoredCode = setPermanentUserCode(saved.userCode);
+    setUserCode(restoredCode);
+    const nextProfile: SavedProfile = {
+      nick: saved.nick,
+      avatar: saved.avatar,
+      bio: saved.bio,
+    };
+    setProfile(nextProfile);
+    setAppearOffline(saved.appearOffline);
+    setIsAppOwner(saved.isAppOwner);
+    try {
+      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(nextProfile));
+      localStorage.setItem(APPEAR_OFFLINE_STORAGE_KEY, String(saved.appearOffline));
+      localStorage.setItem(APP_OWNER_STORAGE_KEY, String(saved.isAppOwner));
+    } catch {
+      // ignore
+    }
+    replaceFriendCodesRef.current(saved.friendCodes);
+  }, []);
+
+  const localAccountSnapshot = useMemo(
+    () => ({
+      userCode,
+      nick: profile.nick,
+      avatar: profile.avatar,
+      bio: profile.bio,
+      appearOffline,
+      isAppOwner,
+      friendCodes: roomState.friendCodes,
+    }),
+    [userCode, profile.nick, profile.avatar, profile.bio, appearOffline, isAppOwner, roomState.friendCodes]
+  );
+
+  const accountAuth = useAccountAuth({
+    localSnapshot: localAccountSnapshot,
+    onRestoreAccount: handleRestoreAccount,
+    onNotice: (msg) => showNoticeRef.current(msg),
+  });
+
+  const handleOpenLegal = useCallback((tab: LegalTab) => {
+    setLegalModalTab(tab);
+    setLegalModalOpen(true);
+  }, []);
+
+  const handleAcceptCookies = useCallback((level: CookieConsentLevel) => {
+    saveCookieConsent(level);
+    setCookieConsentMissing(false);
+  }, []);
+
+  const handleDeleteLocalData = useCallback(() => {
+    try {
+      localStorage.removeItem(PROFILE_STORAGE_KEY);
+      localStorage.removeItem(APPEAR_OFFLINE_STORAGE_KEY);
+      localStorage.removeItem(APP_OWNER_STORAGE_KEY);
+      localStorage.removeItem(CURRENT_GAME_STORAGE_KEY);
+      localStorage.removeItem('gangrec_friends_v1');
+      localStorage.removeItem('gangrec_permanent_code_v1');
+      localStorage.removeItem('gangrec_cookie_consent_v1');
+    } catch {
+      // ignore
+    }
+    const freshCode = getOrCreatePermanentUserCode();
+    setUserCode(freshCode);
+    setProfile({ nick: '', avatar: null, bio: null });
+    setAppearOffline(false);
+    setIsAppOwner(false);
+    setCurrentGame(null);
+    replaceFriendCodesRef.current([]);
+    setCookieConsentMissing(true);
+    showNoticeRef.current('Dados locais apagados conforme a LGPD.');
+  }, []);
 
   const handleUpdateProfile = useCallback(
     (nextNick: string, nextAvatar: string | null, nextBio?: string | null) => {
@@ -303,6 +400,7 @@ export default function App() {
           friends={roomState.friends}
           friendFeedback={roomState.friendFeedback}
           localScreenStream={roomState.localScreenStream}
+          hasLocalScreenAudio={roomState.hasLocalScreenAudio}
           localCameraStream={roomState.localCameraStream}
           localMicStream={roomState.localMicStream}
           isDeafened={roomState.isDeafened}
@@ -332,6 +430,7 @@ export default function App() {
           onSaveProfile={handleUpdateProfile}
           onSwitchRoom={handleEnterRoom}
           onLeaveRoom={handleLeaveRoom}
+          accountAuth={accountAuth}
         />
       ) : (
         <LobbyView
@@ -356,6 +455,9 @@ export default function App() {
           onRemoveFriend={roomState.removeFriend}
           onRequestFriendScreen={roomState.requestFriendScreenShare}
           onClearFriendFeedback={roomState.clearFriendFeedback}
+          accountAuth={accountAuth}
+          onOpenLegal={handleOpenLegal}
+          onReopenCookieBanner={() => setCookieConsentMissing(true)}
         />
       )}
 
@@ -429,6 +531,22 @@ export default function App() {
       <JumpscareOverlay
         active={jumpscareActive}
         onFinish={() => setJumpscareActive(false)}
+      />
+
+      <LegalModal
+        isOpen={legalModalOpen}
+        initialTab={legalModalTab}
+        userCode={userCode}
+        account={accountAuth.account}
+        onClose={() => setLegalModalOpen(false)}
+        onDeleteLocalData={handleDeleteLocalData}
+        onDeleteSavedAccount={accountAuth.deleteSavedAccount}
+      />
+
+      <CookieConsentBanner
+        visible={cookieConsentMissing}
+        onAccept={handleAcceptCookies}
+        onOpenLegal={handleOpenLegal}
       />
 
       <OfflineIndicator />

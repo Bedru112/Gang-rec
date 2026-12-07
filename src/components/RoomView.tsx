@@ -32,12 +32,15 @@ import {
   X,
 } from 'lucide-react';
 import type { ConnectionStatus } from '../hooks/useGangRoom';
+import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import type {
   ChatMessage,
   FriendProfile,
   IncomingJoinRequest,
   JoinSource,
+  OAuthProvider,
   Participant,
+  SavedAccountProfile,
   ScreenQualityPreset,
 } from '../types/room';
 import {
@@ -78,6 +81,7 @@ interface RoomViewProps {
   friends: FriendProfile[];
   friendFeedback: { type: 'error' | 'success'; text: string } | null;
   localScreenStream: MediaStream | null;
+  hasLocalScreenAudio: boolean;
   localCameraStream: MediaStream | null;
   localMicStream: MediaStream | null;
   isDeafened: boolean;
@@ -107,6 +111,16 @@ interface RoomViewProps {
   onSaveProfile: (nick: string, avatar: string | null, bio?: string | null) => void;
   onSwitchRoom: (newRoomId: string, source?: JoinSource) => void;
   onLeaveRoom: () => void;
+  accountAuth?: {
+    account: SavedAccountProfile | null;
+    syncing: boolean;
+    connectingProvider: OAuthProvider | null;
+    setupPrompt: OAuthSetupPrompt | null;
+    connectWithProvider: (provider: OAuthProvider) => void;
+    syncAccountNow: () => void;
+    logoutAccount: () => void;
+    dismissSetupPrompt: () => void;
+  };
 }
 
 export function RoomView({
@@ -130,6 +144,7 @@ export function RoomView({
   friends,
   friendFeedback,
   localScreenStream,
+  hasLocalScreenAudio,
   localCameraStream,
   localMicStream,
   isDeafened,
@@ -159,6 +174,7 @@ export function RoomView({
   onSaveProfile,
   onSwitchRoom,
   onLeaveRoom,
+  accountAuth,
 }: RoomViewProps) {
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 640 : true
@@ -620,6 +636,27 @@ export function RoomView({
               </div>
             )}
           </div>
+
+          {isSharing && !hasLocalScreenAudio && (
+            <div
+              role="status"
+              className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-zinc-900/90 border border-zinc-700/80 text-xs text-zinc-200"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <VolumeX className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  Sua tela está sem áudio. No Chrome, para jogos com som ou ao usar call em outro app, escolha <strong>Tela inteira</strong> e marque <strong>Compartilhar áudio do sistema</strong>.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void startScreenShare()}
+                className="px-2.5 py-1 rounded-lg bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
+              >
+                Recompartilhar com áudio
+              </button>
+            </div>
+          )}
 
           {screenQuality === '1080p60' && (
             <div
@@ -1313,6 +1350,7 @@ export function RoomView({
         onClose={() => setProfileModalOpen(false)}
         onSave={handleProfileSave}
         onToggleAppearOffline={onToggleAppearOffline}
+        accountAuth={accountAuth}
       />
     </div>
   );

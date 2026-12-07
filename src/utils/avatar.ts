@@ -1,5 +1,18 @@
 const PERMANENT_CODE_STORAGE_KEY = 'gangrec_permanent_code_v1';
 
+export function setPermanentUserCode(code: string): string {
+  const normalized = normalizeUserCode(code);
+  if (normalized.length >= 4) {
+    try {
+      localStorage.setItem(PERMANENT_CODE_STORAGE_KEY, normalized);
+    } catch {
+      // Ignore storage error
+    }
+    return normalized;
+  }
+  return getOrCreatePermanentUserCode();
+}
+
 export function getOrCreatePermanentUserCode(): string {
   try {
     const existing = localStorage.getItem(PERMANENT_CODE_STORAGE_KEY);

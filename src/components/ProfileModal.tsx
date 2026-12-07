@@ -1,7 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Check, Copy, Eye, EyeOff, Lock, Trash2, X } from 'lucide-react';
+import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
+import type { OAuthProvider, SavedAccountProfile } from '../types/room';
+import { AccountSyncSection } from './AccountSyncSection';
 import { Avatar } from './Avatar';
 import { resizeImageToDataUrl } from '../utils/avatar';
+
+interface ProfileModalAccountAuth {
+  account: SavedAccountProfile | null;
+  syncing: boolean;
+  connectingProvider: OAuthProvider | null;
+  setupPrompt: OAuthSetupPrompt | null;
+  connectWithProvider: (provider: OAuthProvider) => void;
+  syncAccountNow: () => void;
+  logoutAccount: () => void;
+  dismissSetupPrompt: () => void;
+}
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -13,6 +27,7 @@ interface ProfileModalProps {
   onClose: () => void;
   onSave: (nick: string, avatar: string | null, bio: string | null) => void;
   onToggleAppearOffline: (next: boolean) => void;
+  accountAuth?: ProfileModalAccountAuth;
 }
 
 export function ProfileModal({
@@ -25,6 +40,7 @@ export function ProfileModal({
   onClose,
   onSave,
   onToggleAppearOffline,
+  accountAuth,
 }: ProfileModalProps) {
   const [nick, setNick] = useState(initialNick);
   const [avatar, setAvatar] = useState<string | null>(initialAvatar);
@@ -231,6 +247,20 @@ export function ProfileModal({
                 {appearOffline ? 'Invisível' : 'Visível'}
               </span>
             </button>
+
+            {accountAuth && (
+              <AccountSyncSection
+                compact
+                account={accountAuth.account}
+                syncing={accountAuth.syncing}
+                connectingProvider={accountAuth.connectingProvider}
+                setupPrompt={accountAuth.setupPrompt}
+                onConnect={accountAuth.connectWithProvider}
+                onSyncNow={accountAuth.syncAccountNow}
+                onLogout={accountAuth.logoutAccount}
+                onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
+              />
+            )}
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-2">

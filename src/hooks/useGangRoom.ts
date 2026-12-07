@@ -88,6 +88,19 @@ async function applyVideoSenderLimits(
   }
 }
 
+async function applyAudioSenderLimits(sender: RTCRtpSender, maxBitrate = 128_000) {
+  try {
+    const params = sender.getParameters();
+    if (!params.encodings || params.encodings.length === 0) {
+      params.encodings = [{}];
+    }
+    params.encodings[0].maxBitrate = maxBitrate;
+    await sender.setParameters(params);
+  } catch {
+    // Ignore if browser rejects parameter update
+  }
+}
+
 interface UseGangRoomOptions {
   roomId: string | null;
   joinSource: JoinSource;
@@ -152,18 +165,29 @@ function extractGameNameFromTrackLabel(label: string): string | null {
   return cleaned ? cleaned.slice(0, 40) : null;
 }
 
+function getDisplayVideoConstraints(preset: ScreenQualityPreset): MediaTrackConstraints {
+  return preset === '1080p60'
+    ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, max: 60 } }
+    : preset === '1080p30'
+      ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } }
+      : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+}
+
 function getDisplayConstraints(preset: ScreenQualityPreset): DisplayMediaStreamOptions {
-  const video: MediaTrackConstraints =
-    preset === '1080p60'
-      ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, max: 60 } }
-      : preset === '1080p30'
-        ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } }
-        : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+  const video = getDisplayVideoConstraints(preset);
+  const audio: MediaTrackConstraints & Record<string, unknown> = {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    suppressLocalAudioPlayback: false,
+  };
 
   return {
     video,
-    audio: true,
-  };
+    audio,
+    systemAudio: 'include',
+    windowAudio: 'window',
+  } as DisplayMediaStreamOptions;
 }
 
 function loadStoredFriendCodes(): string[] {
@@ -227,6 +251,7 @@ export function useGangRoom({
   const [incomingScreenRequests, setIncomingScreenRequests] = useState<IncomingScreenRequest[]>([]);
 
   const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
+  const [hasLocalScreenAudio, setHasLocalScreenAudio] = useState(false);
   const [localCameraStream, setLocalCameraStream] = useState<MediaStream | null>(null);
   const [localMicStream, setLocalMicStream] = useState<MediaStream | null>(null);
   const [isDeafened, setIsDeafened] = useState(false);
@@ -256,6 +281,7 @@ export function useGangRoom({
   const onKickedFromRoomRef = useRef(onKickedFromRoom);
   const reconnectTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const lastRegisteredCodeRef = useRef(userCode);
 
   roomIdRef.current = roomId;
   joinSourceRef.current = joinSource;
@@ -394,6 +420,8 @@ export function useGangRoom({
           entry.screenSenders.push(sender);
           if (track.kind === 'video') {
             void applyVideoSenderLimits(sender, bitrate, maxFps);
+          } else if (track.kind === 'audio') {
+            void applyAudioSenderLimits(sender, 128_000);
           }
         }
       }
@@ -676,6 +704,7 @@ export function useGangRoom({
       }
       localScreenRef.current = null;
       setLocalScreenStream(null);
+      setHasLocalScreenAudio(false);
       for (const entry of peersRef.current.values()) {
         for (const sender of entry.screenSenders) {
           try {
@@ -715,9 +744,52 @@ export function useGangRoom({
             getDisplayConstraints(targetPreset)
           );
         } catch (firstErr) {
-          const errName = firstErr instanceof Error ? firstErr.name : '';
-          if (errName === 'OverconstrainedError' || errName === 'NotSupportedError' || errName === 'TypeError') {
-            stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+          const firstName = firstErr instanceof Error ? firstErr.name : '';
+          if (
+            firstName === 'OverconstrainedError' ||
+            firstName === 'NotSupportedError' ||
+            firstName === 'TypeError'
+          ) {
+            try {
+              stream = await navigator.mediaDevices.getDisplayMedia({
+                video: getDisplayVideoConstraints(targetPreset),
+                audio: {
+                  echoCancellation: false,
+                  noiseSuppression: false,
+                  autoGainControl: false,
+                },
+              });
+            } catch (secondErr) {
+              const secondName = secondErr instanceof Error ? secondErr.name : '';
+              if (
+                secondName === 'OverconstrainedError' ||
+                secondName === 'NotSupportedError' ||
+                secondName === 'TypeError'
+              ) {
+                try {
+                  stream = await navigator.mediaDevices.getDisplayMedia({
+                    video: true,
+                    audio: true,
+                  });
+                } catch (thirdErr) {
+                  const thirdName = thirdErr instanceof Error ? thirdErr.name : '';
+                  if (
+                    thirdName === 'OverconstrainedError' ||
+                    thirdName === 'NotSupportedError' ||
+                    thirdName === 'TypeError'
+                  ) {
+                    stream = await navigator.mediaDevices.getDisplayMedia({
+                      video: true,
+                      audio: false,
+                    });
+                  } else {
+                    throw thirdErr;
+                  }
+                }
+              } else {
+                throw secondErr;
+              }
+            }
           } else {
             throw firstErr;
           }
@@ -733,7 +805,30 @@ export function useGangRoom({
         localScreenRef.current = stream;
         setLocalScreenStream(stream);
 
+        const audioTracks = stream.getAudioTracks();
+        const hasAudio = audioTracks.some((t) => t.readyState === 'live');
+        setHasLocalScreenAudio(hasAudio);
+
+        for (const audioTrack of audioTracks) {
+          try {
+            audioTrack.contentHint = 'music';
+          } catch {
+            // ignore
+          }
+          void audioTrack
+            .applyConstraints({
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false,
+            })
+            .catch(() => {});
+          audioTrack.onended = () => {
+            setHasLocalScreenAudio(stream.getAudioTracks().some((t) => t.readyState === 'live'));
+          };
+        }
+
         const videoTrack = stream.getVideoTracks()[0];
+        let displaySurface: string | undefined;
         if (videoTrack) {
           try {
             videoTrack.contentHint = 'detail';
@@ -746,6 +841,7 @@ export function useGangRoom({
           const settings = videoTrack.getSettings() as MediaTrackSettings & {
             displaySurface?: string;
           };
+          displaySurface = settings.displaySurface;
           if (videoTrack.label) {
             const detected = extractGameNameFromTrackLabel(videoTrack.label);
             if (detected && (settings.displaySurface === 'window' || !currentGameRef.current)) {
@@ -774,7 +870,21 @@ export function useGangRoom({
             entry.screenSenders.push(sender);
             if (track.kind === 'video') {
               void applyVideoSenderLimits(sender, bitrate, maxFps);
+            } else if (track.kind === 'audio') {
+              void applyAudioSenderLimits(sender, 128_000);
             }
+          }
+        }
+
+        if (!hasAudio) {
+          if (displaySurface === 'window') {
+            showNotice(
+              'Tela compartilhada sem áudio. No Chrome, janelas de jogos muitas vezes não enviam som: use "Tela inteira" e marque "Compartilhar áudio do sistema".'
+            );
+          } else {
+            showNotice(
+              'Tela compartilhada sem áudio. Marque "Compartilhar áudio do sistema" na janela do navegador para enviar o som.'
+            );
           }
         }
 
@@ -1647,6 +1757,49 @@ export function useGangRoom({
     }
   }, [roomId, sendWs, cleanupAllRoomMediaAndPeers]);
 
+  const replaceFriendCodes = useCallback(
+    (nextCodes: string[]) => {
+      const cleaned = Array.from(
+        new Set(nextCodes.map((c) => normalizeUserCode(String(c))).filter((c) => c.length >= 4))
+      );
+      setFriendCodes(cleaned);
+      friendCodesRef.current = cleaned;
+      saveStoredFriendCodes(cleaned);
+      if (cleaned.length > 0) {
+        sendWs({
+          type: 'friends:sync',
+          payload: { friendCodes: cleaned },
+        });
+      } else {
+        setFriends([]);
+      }
+    },
+    [sendWs]
+  );
+
+  useEffect(() => {
+    if (lastRegisteredCodeRef.current === userCode) return;
+    lastRegisteredCodeRef.current = userCode;
+    sendWs({
+      type: 'user:register',
+      payload: {
+        userCode,
+        nick: nickRef.current.trim() || 'Convidado',
+        avatar: avatarRef.current,
+        bio: bioRef.current,
+        appearOffline: appearOfflineRef.current,
+        isAppOwner: isAppOwnerRef.current,
+        currentGame: currentGameRef.current,
+      },
+    });
+    if (friendCodesRef.current.length > 0) {
+      sendWs({
+        type: 'friends:sync',
+        payload: { friendCodes: friendCodesRef.current },
+      });
+    }
+  }, [userCode, sendWs]);
+
   return {
     connectionStatus,
     joinStatus,
@@ -1660,12 +1813,14 @@ export function useGangRoom({
     noticeMsg,
     screenBlockedByIframe,
     friends,
+    friendCodes,
     friendFeedback,
     incomingFriendRequests,
     incomingInvites,
     incomingJoinRequests,
     incomingScreenRequests,
     localScreenStream,
+    hasLocalScreenAudio,
     localCameraStream,
     localMicStream,
     isDeafened,
@@ -1685,6 +1840,7 @@ export function useGangRoom({
     addFriendByCode,
     respondToFriendRequest,
     removeFriend,
+    replaceFriendCodes,
     inviteFriendToRoom,
     dismissInvite,
     requestFriendScreenShare,
@@ -1696,6 +1852,7 @@ export function useGangRoom({
     kickParticipant,
     cancelPendingJoin,
     clearFriendFeedback: () => setFriendFeedback(null),
+    showNotice,
     clearNotice,
     clearError: () => {
       setErrorMsg(null);
