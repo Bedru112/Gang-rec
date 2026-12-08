@@ -104,6 +104,9 @@ export interface PublicRoomItem {
 export type ScreenQualityPreset = '1080p60' | '1080p30' | '720p30';
 export type JoinSource = 'link' | 'friends' | 'public';
 
+export const QUICK_ACCOUNT_NICK = 'gang ghost';
+export const QUICK_ACCOUNT_AVATAR = '/assets/aistudio/cropped_circle_image__1__0b913316.png';
+
 export type OAuthProvider = 'discord';
 
 export interface LinkedProviderSummary {
@@ -117,6 +120,23 @@ export interface LinkedProviderSummary {
 
 export interface SavedAccountProfile {
   accountId: string;
+  userCode: string;
+  nick: string;
+  avatar: string | null;
+  bio: string | null;
+  appearOffline: boolean;
+  isAppOwner: boolean;
+  friendCodes: string[];
+  providers: {
+    discord?: LinkedProviderSummary;
+  };
+  updatedAt: number;
+}
+
+export interface LocalSavedAccountSlot {
+  slotId: string;
+  kind: 'discord' | 'local';
+  accountId?: string;
   userCode: string;
   nick: string;
   avatar: string | null;
@@ -146,8 +166,15 @@ export type ClientToServerMessage =
         avatar: string | null;
         bio?: string | null;
         appearOffline: boolean;
-        isAppOwner: boolean;
+        isQuickAccount?: boolean;
         currentGame?: string | null;
+        authToken?: string | null;
+      };
+    }
+  | {
+      type: 'user:delete-local';
+      payload: {
+        userCode: string;
       };
     }
   | {
@@ -204,11 +231,12 @@ export type ClientToServerMessage =
         avatar: string | null;
         bio?: string | null;
         appearOffline: boolean;
-        isAppOwner: boolean;
+        isQuickAccount?: boolean;
         currentGame?: string | null;
         joinSource?: JoinSource;
         isPublic?: boolean;
         roomTitle?: string | null;
+        authToken?: string | null;
       };
     }
   | {
@@ -269,7 +297,6 @@ export type ClientToServerMessage =
         nick: string;
         avatar: string | null;
         bio?: string | null;
-        isAppOwner?: boolean;
       };
     }
   | {

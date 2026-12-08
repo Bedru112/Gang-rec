@@ -47,8 +47,23 @@
     </div>
     <script>
       function retry() {
+        const fallback = 'https://gang-rec.onrender.com';
         const params = new URLSearchParams(window.location.search);
-        window.location.href = params.get('url') || 'https://gang-rec.onrender.com';
+        const raw = params.get('url');
+        if (!raw) {
+          window.location.href = fallback;
+          return;
+        }
+        try {
+          const parsed = new URL(raw);
+          if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+            window.location.href = parsed.toString();
+            return;
+          }
+        } catch {
+          // fallback below
+        }
+        window.location.href = fallback;
       }
     </script>
   </body>

@@ -1,20 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Check, Copy, Eye, EyeOff, Lock, Trash2, X } from 'lucide-react';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
-import type { OAuthProvider, SavedAccountProfile } from '../types/room';
+import type {
+  LocalSavedAccountSlot,
+  OAuthProvider,
+  SavedAccountProfile,
+} from '../types/room';
 import { AccountSyncSection } from './AccountSyncSection';
 import { Avatar } from './Avatar';
 import { checkNickAvailability, resizeImageToDataUrl } from '../utils/avatar';
 
 interface ProfileModalAccountAuth {
   account: SavedAccountProfile | null;
+  activeSlot?: LocalSavedAccountSlot | null;
+  savedAccounts?: LocalSavedAccountSlot[];
+  maxSavedAccounts?: number;
   syncing: boolean;
   connectingProvider: OAuthProvider | null;
   setupPrompt: OAuthSetupPrompt | null;
   connectWithProvider: (provider: OAuthProvider) => void;
+  createLocalAccount?: (
+    nick: string
+  ) => Promise<{ ok: boolean; error?: string; slot?: LocalSavedAccountSlot }>;
+  switchAccount?: (slotId: string) => Promise<boolean>;
   syncAccountNow: () => void;
-  logoutAccount: () => void;
-  deleteSavedAccount: () => Promise<boolean>;
+  logoutAccount: (slotId?: string) => void;
+  deleteSavedAccount: (slotId?: string) => Promise<boolean>;
   dismissSetupPrompt: () => void;
 }
 
@@ -25,6 +36,7 @@ interface ProfileModalProps {
   initialAvatar: string | null;
   initialBio: string | null;
   appearOffline: boolean;
+  isQuickAccount?: boolean;
   onClose: () => void;
   onSave: (nick: string, avatar: string | null, bio: string | null) => void;
   onToggleAppearOffline: (next: boolean) => void;
@@ -38,6 +50,7 @@ export function ProfileModal({
   initialAvatar,
   initialBio,
   appearOffline,
+  isQuickAccount = false,
   onClose,
   onSave,
   onToggleAppearOffline,
@@ -64,7 +77,7 @@ export function ProfileModal({
   }, [isOpen, initialNick, initialAvatar, initialBio]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isQuickAccount) return;
     const trimmed = nick.trim();
     if (!trimmed || trimmed.toLowerCase() === 'convidado') {
       setNickError(null);
@@ -83,7 +96,7 @@ export function ProfileModal({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isOpen, nick, userCode]);
+  }, [isOpen, isQuickAccount, nick, userCode]);
 
   if (!isOpen) return null;
 
@@ -116,6 +129,10 @@ export function ProfileModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isQuickAccount) {
+      onClose();
+      return;
+    }
     const trimmed = nick.trim() || 'Convidado';
     if (trimmed.toLowerCase() !== 'convidado') {
       setSaving(true);
@@ -138,7 +155,7 @@ export function ProfileModal({
       aria-modal="true"
       aria-labelledby="profile-modal-title"
     >
-      <div className="w-full max-w-md rounded-2xl bg-[#101116] border border-zinc-800 p-6 shadow-2xl">
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-[#101116] border border-zinc-800 p-6 shadow-2xl">
         <div className="flex items-center justify-between mb-6">
           <h2 id="profile-modal-title" className="text-lg font-display font-semibold text-white">
             Editar perfil na sala
@@ -154,48 +171,60 @@ export function ProfileModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
+          {isQuickAccount && (
+            <div className="rounded-xl bg-zinc-950 border border-zinc-800 px-3.5 py-2.5 text-xs text-zinc-300 leading-relaxed">
+              Conta rápida ativa: foto padrão da gang, nome fixo <strong className="text-white">gang ghost</strong> e sem bio. Não é possível alterar o perfil neste modo.
+            </div>
+          )}
+
           <div className="flex flex-col items-center gap-4">
             <div className="relative group">
               <Avatar src={avatar} nick={nick} size="xl" />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="absolute bottom-0 right-0 p-2 rounded-full bg-white text-black hover:bg-zinc-200 transition-colors shadow-lg"
-                title="Alterar foto de perfil"
-                aria-label="Alterar foto de perfil"
-              >
-                <Camera className="w-4 h-4" />
-              </button>
-            </div>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleFileChange}
-              className="hidden"
-            />
-
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-zinc-800 text-zinc-200 hover:bg-zinc-700 transition-colors whitespace-nowrap"
-              >
-                Escolher foto
-              </button>
-              {avatar && (
+              {!isQuickAccount && (
                 <button
                   type="button"
-                  onClick={() => setAvatar(null)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="absolute bottom-0 right-0 p-2 rounded-full bg-white text-black hover:bg-zinc-200 transition-colors shadow-lg"
+                  title="Alterar foto de perfil"
+                  aria-label="Alterar foto de perfil"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Remover
+                  <Camera className="w-4 h-4" />
                 </button>
               )}
             </div>
-            {uploadError && <p className="text-xs text-red-400">{uploadError}</p>}
+
+            {!isQuickAccount && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-zinc-800 text-zinc-200 hover:bg-zinc-700 transition-colors whitespace-nowrap"
+                  >
+                    Escolher foto
+                  </button>
+                  {avatar && (
+                    <button
+                      type="button"
+                      onClick={() => setAvatar(null)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Remover
+                    </button>
+                  )}
+                </div>
+                {uploadError && <p className="text-xs text-red-400">{uploadError}</p>}
+              </>
+            )}
           </div>
 
           <div className="space-y-3">
@@ -203,41 +232,52 @@ export function ProfileModal({
               <label htmlFor="modal-nick-input" className="block text-xs font-medium text-zinc-400 mb-1.5">
                 Seu nick
               </label>
-              <input
-                id="modal-nick-input"
-                type="text"
-                value={nick}
-                onChange={(e) => {
-                  setNickError(null);
-                  setNick(e.target.value);
-                }}
-                maxLength={24}
-                placeholder="Como quer ser chamado"
-                className={`w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border text-sm text-white placeholder:text-zinc-600 focus:outline-none transition-colors ${
-                  nickError ? 'border-red-500/80 focus:border-red-400' : 'border-zinc-800 focus:border-zinc-500'
-                }`}
-                required
-              />
-              {nickError && <p className="mt-1.5 text-xs text-red-400">{nickError}</p>}
+              {isQuickAccount ? (
+                <div className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-zinc-300 flex items-center justify-between gap-2">
+                  <span className="font-medium text-white">{nick}</span>
+                  <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                </div>
+              ) : (
+                <>
+                  <input
+                    id="modal-nick-input"
+                    type="text"
+                    value={nick}
+                    onChange={(e) => {
+                      setNickError(null);
+                      setNick(e.target.value);
+                    }}
+                    maxLength={24}
+                    placeholder="Como quer ser chamado"
+                    className={`w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border text-sm text-white placeholder:text-zinc-600 focus:outline-none transition-colors ${
+                      nickError ? 'border-red-500/80 focus:border-red-400' : 'border-zinc-800 focus:border-zinc-500'
+                    }`}
+                    required
+                  />
+                  {nickError && <p className="mt-1.5 text-xs text-red-400">{nickError}</p>}
+                </>
+              )}
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label htmlFor="modal-bio-input" className="block text-xs font-medium text-zinc-400">
-                  Bio (opcional)
-                </label>
-                <span className="text-[11px] font-mono text-zinc-600">{bio.length}/120</span>
+            {!isQuickAccount && (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="modal-bio-input" className="block text-xs font-medium text-zinc-400">
+                    Bio (opcional)
+                  </label>
+                  <span className="text-[11px] font-mono text-zinc-600">{bio.length}/120</span>
+                </div>
+                <textarea
+                  id="modal-bio-input"
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value.slice(0, 120))}
+                  maxLength={120}
+                  rows={2}
+                  placeholder="Conte algo sobre você ou o que joga..."
+                  className="w-full px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
+                />
               </div>
-              <textarea
-                id="modal-bio-input"
-                value={bio}
-                onChange={(e) => setBio(e.target.value.slice(0, 120))}
-                maxLength={120}
-                rows={2}
-                placeholder="Conte algo sobre você ou o que joga..."
-                className="w-full px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
-              />
-            </div>
+            )}
 
             <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
               <div className="flex items-center gap-2 min-w-0">
@@ -290,14 +330,19 @@ export function ProfileModal({
               </span>
             </button>
 
-            {accountAuth && (
+            {accountAuth && !isQuickAccount && (
               <AccountSyncSection
                 compact
                 account={accountAuth.account}
+                activeSlot={accountAuth.activeSlot}
+                savedAccounts={accountAuth.savedAccounts}
+                maxSavedAccounts={accountAuth.maxSavedAccounts}
                 syncing={accountAuth.syncing}
                 connectingProvider={accountAuth.connectingProvider}
                 setupPrompt={accountAuth.setupPrompt}
                 onConnect={accountAuth.connectWithProvider}
+                onCreateLocalAccount={accountAuth.createLocalAccount}
+                onSwitchAccount={accountAuth.switchAccount}
                 onSyncNow={accountAuth.syncAccountNow}
                 onLogout={accountAuth.logoutAccount}
                 onDeleteAccount={accountAuth.deleteSavedAccount}
@@ -307,20 +352,32 @@ export function ProfileModal({
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-sm font-medium rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={saving || Boolean(nickError)}
-              className="px-5 py-2 text-sm font-semibold rounded-xl bg-white text-black hover:bg-zinc-200 disabled:opacity-50 transition-colors whitespace-nowrap"
-            >
-              {saving ? 'Verificando...' : 'Salvar alterações'}
-            </button>
+            {isQuickAccount ? (
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-5 py-2 text-sm font-semibold rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors whitespace-nowrap"
+              >
+                Fechar
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 text-sm font-medium rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || Boolean(nickError)}
+                  className="px-5 py-2 text-sm font-semibold rounded-xl bg-white text-black hover:bg-zinc-200 disabled:opacity-50 transition-colors whitespace-nowrap"
+                >
+                  {saving ? 'Verificando...' : 'Salvar alterações'}
+                </button>
+              </>
+            )}
           </div>
         </form>
       </div>

@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Check,
+  Ghost,
   Loader2,
   LogOut,
+  Plus,
+  RefreshCw,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -12,22 +16,36 @@ import {
   X,
 } from 'lucide-react';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
-import type { OAuthProvider, SavedAccountProfile } from '../types/room';
+import {
+  QUICK_ACCOUNT_AVATAR,
+  QUICK_ACCOUNT_NICK,
+  type LocalSavedAccountSlot,
+  type OAuthProvider,
+  type SavedAccountProfile,
+} from '../types/room';
 import { Avatar } from './Avatar';
 import type { LegalTab } from './LegalModal';
 import { OwnerName } from './OwnerName';
 
 interface WelcomeAuthScreenProps {
   account: SavedAccountProfile | null;
+  activeSlot: LocalSavedAccountSlot | null;
+  savedAccounts: LocalSavedAccountSlot[];
+  maxSavedAccounts: number;
   loading: boolean;
   connectingProvider: OAuthProvider | null;
   setupPrompt: OAuthSetupPrompt | null;
   invitedRoomCode: string | null;
   onConnectDiscord: () => void;
+  onCreateLocalAccount: (
+    nick: string
+  ) => Promise<{ ok: boolean; error?: string; slot?: LocalSavedAccountSlot }>;
+  onSwitchAccount: (slotId: string) => Promise<boolean>;
   onContinueWithAccount: () => void;
+  onEnterQuickAccount: () => void;
   onContinueGuest: () => void;
-  onLogout: () => void;
-  onDeleteAccount: () => Promise<boolean>;
+  onLogout: (slotId?: string) => void;
+  onDeleteAccount: (slotId?: string) => Promise<boolean>;
   onDismissSetupPrompt: () => void;
   onOpenLegal: (tab: LegalTab) => void;
   onReopenCookieBanner: () => void;
@@ -43,12 +61,18 @@ function DiscordIcon({ className = 'w-4 h-4' }: { className?: string }) {
 
 export function WelcomeAuthScreen({
   account,
+  activeSlot,
+  savedAccounts,
+  maxSavedAccounts,
   loading,
   connectingProvider,
   setupPrompt,
   invitedRoomCode,
   onConnectDiscord,
+  onCreateLocalAccount,
+  onSwitchAccount,
   onContinueWithAccount,
+  onEnterQuickAccount,
   onContinueGuest,
   onLogout,
   onDeleteAccount,
@@ -57,33 +81,277 @@ export function WelcomeAuthScreen({
   onReopenCookieBanner,
 }: WelcomeAuthScreenProps) {
   const [mode, setMode] = useState<'create' | 'login'>('create');
+  const [showAddAccountForm, setShowAddAccountForm] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [termsError, setTermsError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [localNick, setLocalNick] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [creatingLocal, setCreatingLocal] = useState(false);
+  const [switchingSlotId, setSwitchingSlotId] = useState<string | null>(null);
+  const [confirmDeleteSlotId, setConfirmDeleteSlotId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const discord = account?.providers.discord;
+  const hasSavedAccounts = savedAccounts.length > 0;
+  const atAccountLimit = savedAccounts.length >= maxSavedAccounts;
+  const showAuthForm = !hasSavedAccounts || showAddAccountForm;
 
-  const handleConfirmDelete = async () => {
+  const handleConfirmDelete = async (slotId?: string) => {
     if (deleting) return;
     setDeleting(true);
     try {
-      const ok = await onDeleteAccount();
+      const ok = await onDeleteAccount(slotId);
       if (ok) {
-        setConfirmDelete(false);
+        setConfirmDeleteSlotId(null);
       }
     } finally {
       setDeleting(false);
     }
   };
 
-  const handleCreateClick = () => {
+  const handleCreateDiscordClick = () => {
     if (!acceptedTerms) {
-      setTermsError('Marque a caixinha concordando com os Termos, Privacidade e Cookies antes de criar sua conta.');
+      setTermsError(
+        'Marque a caixinha concordando com os Termos, Privacidade e Cookies antes de criar sua conta.'
+      );
       return;
     }
     setTermsError(null);
+    setLocalError(null);
     onConnectDiscord();
+  };
+
+  const handleCreateLocalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!acceptedTerms) {
+      setTermsError(
+        'Marque a caixinha concordando com os Termos, Privacidade e Cookies antes de criar sua conta.'
+      );
+      return;
+    }
+    setTermsError(null);
+    setLocalError(null);
+    setCreatingLocal(true);
+    try {
+      const res = await onCreateLocalAccount(localNick);
+      if (!res.ok) {
+        setLocalError(res.error || 'Não foi possível criar a conta.');
+        return;
+      }
+      setLocalNick('');
+      setShowAddAccountForm(false);
+      onContinueWithAccount();
+    } finally {
+      setCreatingLocal(false);
+    }
+  };
+
+  const handleSwitchAndStayOrEnter = async (slotId: string, enterAfter: boolean) => {
+    setSwitchingSlotId(slotId);
+    try {
+      const ok = await onSwitchAccount(slotId);
+      if (ok && enterAfter) {
+        onContinueWithAccount();
+      }
+    } finally {
+      setSwitchingSlotId(null);
+    }
+  };
+
+  const renderQuickAccountCard = () => (
+    <div className="rounded-xl bg-[#070709] border border-zinc-800/80 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <Avatar src={QUICK_ACCOUNT_AVATAR} nick={QUICK_ACCOUNT_NICK} size="sm" />
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-xs font-semibold text-white">Conta rápida</span>
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-300">
+              <Ghost className="w-2.5 h-2.5 text-zinc-400" />
+              <span>{QUICK_ACCOUNT_NICK}</span>
+            </span>
+          </div>
+          <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
+            Uso único: cria call privada, entra por link, sem amigos e apagada ao fechar ou sair.
+          </p>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={onEnterQuickAccount}
+        className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700/80 text-zinc-100 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
+      >
+        <Ghost className="w-3.5 h-3.5 text-zinc-300" />
+        <span>
+          {invitedRoomCode
+            ? `Entrar na ${invitedRoomCode}`
+            : `Entrar rápido`}
+        </span>
+        <ArrowRight className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+
+  const renderSavedAccountsSwitcher = () => {
+    if (savedAccounts.length === 0) return null;
+
+    return (
+      <div className="space-y-2.5 pt-1">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+            <RefreshCw className="w-3.5 h-3.5 text-zinc-400" />
+            <span>
+              Trocar de conta ({savedAccounts.length}/{maxSavedAccounts})
+            </span>
+          </span>
+          {!atAccountLimit && !showAddAccountForm && (
+            <button
+              type="button"
+              onClick={() => {
+                setTermsError(null);
+                setLocalError(null);
+                setShowAddAccountForm(true);
+              }}
+              className="inline-flex items-center gap-1 text-xs font-medium text-white hover:text-zinc-300 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Adicionar conta</span>
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          {savedAccounts.map((slot) => {
+            const isCurrent = activeSlot?.slotId === slot.slotId;
+            const slotDiscord = slot.providers.discord;
+            const isConfirming = confirmDeleteSlotId === slot.slotId;
+
+            return (
+              <div
+                key={slot.slotId}
+                className={`rounded-xl border p-3 transition-colors ${
+                  isCurrent
+                    ? 'bg-zinc-900/90 border-emerald-800/70'
+                    : 'bg-[#070709] border-zinc-800 hover:border-zinc-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Avatar
+                      src={slot.avatar || slotDiscord?.avatarUrl || null}
+                      nick={slot.nick}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <OwnerName
+                          nick={slot.nick}
+                          isAppOwner={slot.isAppOwner}
+                          className="text-xs sm:text-sm font-semibold text-white"
+                        />
+                        {isCurrent && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-800/70 text-[10px] font-medium text-emerald-300">
+                            Ativa
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] text-zinc-500 mt-0.5">
+                        <span className="font-mono text-zinc-400">{slot.userCode}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          {slot.kind === 'discord' ? (
+                            <>
+                              <DiscordIcon className="w-3 h-3 text-[#5865F2]" />
+                              <span>Discord</span>
+                            </>
+                          ) : (
+                            <span>Sem Discord</span>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!isCurrent && (
+                      <button
+                        type="button"
+                        disabled={switchingSlotId !== null}
+                        onClick={() => void handleSwitchAndStayOrEnter(slot.slotId, !activeSlot)}
+                        className="px-3 py-1.5 rounded-lg bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-50"
+                      >
+                        {switchingSlotId === slot.slotId ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : activeSlot ? (
+                          'Trocar'
+                        ) : (
+                          'Usar'
+                        )}
+                      </button>
+                    )}
+
+                    {!isCurrent && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onLogout(slot.slotId)}
+                          className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                          title={`Remover ${slot.nick} da lista`}
+                          aria-label={`Remover ${slot.nick} da lista`}
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteSlotId(slot.slotId)}
+                          className="p-1.5 rounded-lg bg-red-950/30 border border-red-900/50 text-red-300 hover:text-red-200 hover:bg-red-950/60 transition-colors"
+                          title={`Apagar conta ${slot.nick}`}
+                          aria-label={`Apagar conta ${slot.nick}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {isConfirming && !isCurrent && (
+                  <div className="mt-2.5 pt-2.5 border-t border-red-900/40 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-red-200">
+                      Apagar esta conta permanentemente?
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleConfirmDelete(slot.slotId)}
+                        disabled={deleting}
+                        className="px-2.5 py-1 rounded-md bg-red-600 text-white text-[11px] font-semibold hover:bg-red-500 disabled:opacity-50"
+                      >
+                        {deleting ? 'Apagando...' : 'Confirmar'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteSlotId(null)}
+                        disabled={deleting}
+                        className="px-2.5 py-1 rounded-md bg-zinc-800 text-zinc-200 text-[11px] hover:bg-zinc-700"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {atAccountLimit && (
+          <p className="text-[11px] text-zinc-500">
+            Limite de {maxSavedAccounts} contas atingido. Saia ou apague uma conta acima para adicionar outra.
+          </p>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -93,7 +361,10 @@ export function WelcomeAuthScreen({
           <div className="flex items-center gap-2.5">
             <img
               src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
-              alt="gang rec"
+              alt="Logotipo do gang rec"
+              width={36}
+              height={36}
+              decoding="async"
               referrerPolicy="no-referrer"
               className="h-9 w-9 rounded-full object-cover shrink-0"
             />
@@ -111,138 +382,188 @@ export function WelcomeAuthScreen({
       </header>
 
       <main className="flex-1 flex items-center justify-center px-4 py-10">
-        <div className="w-full max-w-md space-y-6">
+        <div className="w-full max-w-lg space-y-6">
           {loading ? (
             <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-8 text-center space-y-3 shadow-2xl">
               <Loader2 className="w-6 h-6 text-zinc-300 animate-spin mx-auto" />
-              <p className="text-sm text-zinc-400">Verificando sua conta...</p>
+              <p className="text-sm text-zinc-400">Finalizando login com Discord...</p>
             </div>
-          ) : account ? (
+          ) : !showAuthForm ? (
             <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-7 space-y-5 shadow-2xl">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                  Conta pronta no Discord
-                </span>
-                <span className="text-[11px] font-mono text-zinc-500">{account.userCode}</span>
-              </div>
-
-              <div className="space-y-1">
-                <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
-                  Sua conta voltou!
-                </h1>
-                <p className="text-xs sm:text-sm text-zinc-400">
-                  Seu perfil, código fixo e lista de amigos foram carregados pelo Discord.
-                </p>
-              </div>
-
-              <div className="rounded-xl bg-[#070709] border border-zinc-800 p-4 flex items-center gap-3.5">
-                <Avatar
-                  src={account.avatar || discord?.avatarUrl || null}
-                  nick={account.nick || discord?.name || 'GR'}
-                  size="lg"
-                />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <OwnerName
-                    nick={account.nick || discord?.name || 'Convidado'}
-                    isAppOwner={account.isAppOwner}
-                    className="text-base font-semibold text-white"
-                  />
-                  {account.bio && (
-                    <p className="text-xs text-zinc-400 line-clamp-2">{account.bio}</p>
-                  )}
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-500 pt-0.5">
-                    {discord && (
-                      <span className="inline-flex items-center gap-1 text-zinc-300">
-                        <DiscordIcon className="w-3.5 h-3.5 text-[#5865F2]" />
-                        <span>{discord.name}</span>
-                      </span>
-                    )}
-                    <span className="inline-flex items-center gap-1">
-                      <Users className="w-3 h-3" />
-                      <span>
-                        {account.friendCodes.length}{' '}
-                        {account.friendCodes.length === 1 ? 'amigo salvo' : 'amigos salvos'}
-                      </span>
+              {account && activeSlot ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                      {activeSlot.kind === 'discord'
+                        ? 'Conta pronta no Discord'
+                        : 'Conta local pronta (sem Discord)'}
                     </span>
+                    <span className="text-[11px] font-mono text-zinc-500">{account.userCode}</span>
                   </div>
-                </div>
-              </div>
 
-              <div className="space-y-2.5">
-                <button
-                  type="button"
-                  onClick={onContinueWithAccount}
-                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors"
-                >
-                  <span>
-                    {invitedRoomCode
-                      ? `Entrar com esta conta na sala ${invitedRoomCode}`
-                      : 'Usar esta conta e entrar'}
-                  </span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={onLogout}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>Sair da conta</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(true)}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-950/30 border border-red-900/50 text-xs font-medium text-red-300 hover:text-red-200 hover:bg-red-950/60 transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Apagar conta</span>
-                  </button>
-                </div>
-
-                {confirmDelete && (
-                  <div className="rounded-xl bg-red-950/40 border border-red-900/60 p-3.5 space-y-2.5">
-                    <p className="text-xs text-red-200 leading-relaxed">
-                      Tem certeza que deseja apagar sua conta? Seu código fixo, perfil e amigos salvos serão removidos permanentemente.
+                  <div className="space-y-1">
+                    <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
+                      Sua conta voltou!
+                    </h1>
+                    <p className="text-xs sm:text-sm text-zinc-400">
+                      {activeSlot.kind === 'discord'
+                        ? 'Seu perfil, código fixo e lista de amigos foram carregados pelo Discord.'
+                        : 'Seu perfil, código fixo e lista de amigos estão salvos neste dispositivo.'}
                     </p>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleConfirmDelete()}
-                        disabled={deleting}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors disabled:opacity-50"
-                      >
-                        {deleting ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  </div>
+
+                  <div className="rounded-xl bg-[#070709] border border-zinc-800 p-4 flex items-center gap-3.5">
+                    <Avatar
+                      src={account.avatar || discord?.avatarUrl || null}
+                      nick={account.nick || discord?.name || 'GR'}
+                      size="lg"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <OwnerName
+                        nick={account.nick || discord?.name || 'Convidado'}
+                        isAppOwner={account.isAppOwner}
+                        className="text-base font-semibold text-white"
+                      />
+                      {account.bio && (
+                        <p className="text-xs text-zinc-400 line-clamp-2">{account.bio}</p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-500 pt-0.5">
+                        {activeSlot.kind === 'discord' && discord ? (
+                          <span className="inline-flex items-center gap-1 text-zinc-300">
+                            <DiscordIcon className="w-3.5 h-3.5 text-[#5865F2]" />
+                            <span>{discord.name}</span>
+                          </span>
                         ) : (
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Conta sem Discord</span>
                         )}
-                        <span>Confirmar exclusão</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDelete(false)}
-                        disabled={deleting}
-                        className="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700 transition-colors"
-                      >
-                        Cancelar
-                      </button>
+                        <span className="inline-flex items-center gap-1">
+                          <Users className="w-3 h-3" />
+                          <span>
+                            {account.friendCodes.length}{' '}
+                            {account.friendCodes.length === 1 ? 'amigo salvo' : 'amigos salvos'}
+                          </span>
+                        </span>
+                      </div>
                     </div>
                   </div>
-                )}
+
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={onContinueWithAccount}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors"
+                    >
+                      <span>
+                        {invitedRoomCode
+                          ? `Entrar com esta conta na sala ${invitedRoomCode}`
+                          : 'Usar esta conta e entrar'}
+                      </span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onLogout(activeSlot.slotId)}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sair da conta</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteSlotId(activeSlot.slotId)}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-950/30 border border-red-900/50 text-xs font-medium text-red-300 hover:text-red-200 hover:bg-red-950/60 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Apagar conta</span>
+                      </button>
+                    </div>
+
+                    {confirmDeleteSlotId === activeSlot.slotId && (
+                      <div className="rounded-xl bg-red-950/40 border border-red-900/60 p-3.5 space-y-2.5">
+                        <p className="text-xs text-red-200 leading-relaxed">
+                          Tem certeza que deseja apagar esta conta? Seu código fixo, perfil e amigos salvos serão removidos permanentemente.
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleConfirmDelete(activeSlot.slotId)}
+                            disabled={deleting}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors disabled:opacity-50"
+                          >
+                            {deleting ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                            <span>Confirmar exclusão</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteSlotId(null)}
+                            disabled={deleting}
+                            className="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700 transition-colors"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-1 text-center">
+                  <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
+                    Escolha uma conta
+                  </h1>
+                  <p className="text-xs sm:text-sm text-zinc-400">
+                    Selecione uma das suas contas salvas abaixo ou use a conta rápida.
+                  </p>
+                </div>
+              )}
+
+              {renderSavedAccountsSwitcher()}
+
+              {renderQuickAccountCard()}
+
+              <div className="pt-2 border-t border-zinc-800/80 text-center">
+                <button
+                  type="button"
+                  onClick={onContinueGuest}
+                  className="text-xs text-zinc-400 hover:text-white transition-colors"
+                >
+                  Continuar sem conta (modo visitante)
+                </button>
               </div>
             </div>
           ) : (
             <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-7 space-y-5 shadow-2xl">
+              {hasSavedAccounts && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddAccountForm(false);
+                    setTermsError(null);
+                    setLocalError(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-white transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>
+                    Voltar para contas salvas ({savedAccounts.length}/{maxSavedAccounts})
+                  </span>
+                </button>
+              )}
+
               <div className="space-y-1.5 text-center">
                 <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
-                  Entre ou crie sua conta
+                  {hasSavedAccounts ? 'Adicionar outra conta' : 'Entre ou crie sua conta'}
                 </h1>
                 <p className="text-xs sm:text-sm text-zinc-400">
-                  Use seu Discord para salvar seu código fixo, perfil, bio e amigos em qualquer dispositivo.
+                  Crie com Discord (nuvem) ou sem Discord (salva neste navegador). Máximo de {maxSavedAccounts} contas.
                 </p>
               </div>
 
@@ -252,6 +573,7 @@ export function WelcomeAuthScreen({
                   onClick={() => {
                     setMode('create');
                     setTermsError(null);
+                    setLocalError(null);
                   }}
                   className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
                     mode === 'create'
@@ -267,6 +589,7 @@ export function WelcomeAuthScreen({
                   onClick={() => {
                     setMode('login');
                     setTermsError(null);
+                    setLocalError(null);
                   }}
                   className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
                     mode === 'login'
@@ -281,10 +604,6 @@ export function WelcomeAuthScreen({
 
               {mode === 'create' ? (
                 <div className="space-y-4">
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    A primeira conta do <strong className="text-zinc-200">gang rec</strong> criada com seu Discord fica salva permanentemente para você recuperar quando quiser.
-                  </p>
-
                   <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#070709] border border-zinc-800/90 cursor-pointer select-none hover:border-zinc-700 transition-colors">
                     <button
                       type="button"
@@ -347,44 +666,116 @@ export function WelcomeAuthScreen({
                     <p className="text-xs text-amber-300 leading-snug">{termsError}</p>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={handleCreateClick}
-                    disabled={connectingProvider !== null}
-                    className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-sm font-semibold transition-colors disabled:opacity-60"
+                  <div className="rounded-xl bg-[#5865F2]/10 border border-[#5865F2]/40 p-4 space-y-3">
+                    <div className="space-y-1">
+                      <div className="text-sm font-display font-semibold text-white">
+                        Recomendado · Conta com Discord
+                      </div>
+                      <p className="text-xs text-zinc-300 leading-relaxed">
+                        Salva sua foto de perfil, nick, bio, código fixo e amigos na nuvem para acessar em qualquer dispositivo.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCreateDiscordClick}
+                      disabled={connectingProvider !== null || atAccountLimit}
+                      className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-sm font-semibold shadow-lg transition-colors disabled:opacity-60"
+                    >
+                      {connectingProvider === 'discord' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <DiscordIcon className="w-5 h-5" />
+                      )}
+                      <span>Criar conta com Discord</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-[11px] text-zinc-500">
+                    <div className="h-px flex-1 bg-zinc-800/80" />
+                    <span>ou sem Discord (apenas neste navegador)</span>
+                    <div className="h-px flex-1 bg-zinc-800/80" />
+                  </div>
+
+                  {/* Compact Sem Discord local account option */}
+                  <form
+                    onSubmit={handleCreateLocalSubmit}
+                    className="rounded-xl bg-[#070709] border border-zinc-800/80 p-3 space-y-2"
                   >
-                    {connectingProvider === 'discord' ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <DiscordIcon className="w-5 h-5" />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-zinc-300">
+                        Criar conta local sem Discord
+                      </span>
+                      <span className="text-[10px] text-zinc-500">Salva só aqui</span>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={localNick}
+                        onChange={(e) => {
+                          setLocalError(null);
+                          setLocalNick(e.target.value);
+                        }}
+                        maxLength={24}
+                        placeholder="Digite seu nick"
+                        aria-label="Seu nick para conta sem Discord"
+                        className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#0D0E13] border border-zinc-800 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-zinc-500 transition-colors"
+                      />
+                      <button
+                        type="submit"
+                        disabled={creatingLocal || atAccountLimit}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                      >
+                        {creatingLocal ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <UserPlus className="w-3.5 h-3.5" />
+                        )}
+                        <span>Criar sem Discord</span>
+                      </button>
+                    </div>
+                    {localError && (
+                      <p className="text-[11px] text-red-400 leading-snug">{localError}</p>
                     )}
-                    <span>Criar conta com Discord</span>
-                  </button>
+                  </form>
                 </div>
               ) : (
-                <div className="space-y-4">
-                  <div className="rounded-xl bg-[#070709] border border-zinc-800/80 p-3.5 flex items-start gap-2.5">
-                    <ShieldCheck className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Entre com o mesmo Discord que você usou da primeira vez para puxar sua conta de volta (código fixo, foto, nick, bio e amigos).
-                    </p>
+                <div className="space-y-3.5">
+                  <div className="rounded-xl bg-[#5865F2]/10 border border-[#5865F2]/40 p-4 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <ShieldCheck className="w-4 h-4 text-[#8C98FF] shrink-0 mt-0.5" />
+                      <p className="text-xs text-zinc-300 leading-relaxed">
+                        Entre com o Discord que você usou da primeira vez para puxar seu código fixo, foto de perfil, nick, bio e amigos.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={onConnectDiscord}
+                      disabled={connectingProvider !== null || atAccountLimit}
+                      className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-sm font-semibold shadow-lg transition-colors disabled:opacity-60"
+                    >
+                      {connectingProvider === 'discord' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <DiscordIcon className="w-5 h-5" />
+                      )}
+                      <span>Entrar com Discord</span>
+                    </button>
                   </div>
 
                   <button
                     type="button"
-                    onClick={onConnectDiscord}
-                    disabled={connectingProvider !== null}
-                    className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-sm font-semibold transition-colors disabled:opacity-60"
+                    onClick={() => setMode('create')}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-zinc-900/70 border border-zinc-800/80 text-zinc-400 text-xs font-medium hover:text-white hover:bg-zinc-900 transition-colors"
                   >
-                    {connectingProvider === 'discord' ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <DiscordIcon className="w-5 h-5" />
-                    )}
-                    <span>Entrar com Discord</span>
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Ou criar conta local sem Discord</span>
                   </button>
                 </div>
               )}
+
+              {renderQuickAccountCard()}
 
               {setupPrompt && (
                 <div className="rounded-lg bg-amber-950/30 border border-amber-500/30 p-3 text-[11px] text-amber-100 space-y-1.5">

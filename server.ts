@@ -3,20 +3,22 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
-import type {
-  Participant,
-  ChatMessage,
-  FriendProfile,
-  IncomingFriendRequest,
-  IncomingJoinRequest,
-  ClientToServerMessage,
-  ServerToClientMessage,
-  OAuthProvider,
-  LinkedProviderSummary,
-  SavedAccountProfile,
-  PublicRoomItem,
+import {
+  QUICK_ACCOUNT_AVATAR,
+  QUICK_ACCOUNT_NICK,
+  type Participant,
+  type ChatMessage,
+  type FriendProfile,
+  type IncomingFriendRequest,
+  type IncomingJoinRequest,
+  type ClientToServerMessage,
+  type ServerToClientMessage,
+  type OAuthProvider,
+  type LinkedProviderSummary,
+  type SavedAccountProfile,
+  type PublicRoomItem,
 } from './src/types/room.ts';
 
 interface StoredUserRecord {
@@ -69,10 +71,13 @@ interface ConnectedClient {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  isQuickAccount: boolean;
   currentGame: string | null;
   roomId: string | null;
   pendingRoomId: string | null;
   participant: Participant | null;
+  authorizedAccountIds: Set<string>;
+  friendCodes: Set<string>;
 }
 
 interface RoomState {
@@ -90,12 +95,13 @@ interface RoomState {
 
 const PORT = process.env.NODE_ENV === 'production' ? Number(process.env.PORT) || 3000 : 3000;
 const MAX_CHAT_HISTORY = 80;
-const MAX_AVATAR_BYTES = 200_000;
+const MAX_AVATAR_BYTES = 300_000;
 const DATA_DIR = process.env.DATA_DIR?.trim()
   ? path.resolve(process.env.DATA_DIR.trim())
   : path.resolve(process.cwd(), 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
+const OWNER_AUTH_FILE = path.join(DATA_DIR, 'owner_auth.json');
 const SESSION_COOKIE_NAME = 'gangrec_session';
 const BACKUP_COOKIE_NAME = 'gangrec_backup';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -119,6 +125,97 @@ const pendingOAuthExchanges = new Map<
 >();
 const pendingFriendRequests = new Map<string, PendingFriendRequestRecord>();
 const queuedAddedFriends = new Map<string, FriendProfile[]>();
+const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
+
+interface OwnerAuthRecord {
+  salt: string;
+  hash: string;
+  claimedAt: number;
+}
+
+function getRequestClientIp(req: express.Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+function checkRateLimit(bucketKey: string, limit: number, windowMs: number): boolean {
+  const now = Date.now();
+  if (rateLimitBuckets.size > 5000) {
+    for (const [k, v] of rateLimitBuckets.entries()) {
+      if (v.resetAt <= now) rateLimitBuckets.delete(k);
+    }
+  }
+  const existing = rateLimitBuckets.get(bucketKey);
+  if (!existing || existing.resetAt <= now) {
+    rateLimitBuckets.set(bucketKey, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (existing.count >= limit) {
+    return false;
+  }
+  existing.count += 1;
+  return true;
+}
+
+function safeEqualStrings(a: string, b: string): boolean {
+  const hashA = createHash('sha256').update(a, 'utf-8').digest();
+  const hashB = createHash('sha256').update(b, 'utf-8').digest();
+  return timingSafeEqual(hashA, hashB);
+}
+
+function hashOwnerPasscode(passcode: string, saltHex?: string): { salt: string; hash: string } {
+  const salt = saltHex || randomBytes(16).toString('hex');
+  const hash = scryptSync(passcode, salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+function verifyOwnerPasscodeHash(passcode: string, salt: string, expectedHashHex: string): boolean {
+  try {
+    const derived = scryptSync(passcode, salt, 64);
+    const expected = Buffer.from(expectedHashHex, 'hex');
+    return derived.length === expected.length && timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function loadOwnerAuthFromDisk(): OwnerAuthRecord | null {
+  try {
+    if (!fs.existsSync(OWNER_AUTH_FILE)) return null;
+    const raw = fs.readFileSync(OWNER_AUTH_FILE, 'utf-8');
+    const parsed = JSON.parse(raw) as Partial<OwnerAuthRecord>;
+    if (
+      typeof parsed.salt === 'string' &&
+      parsed.salt.length >= 16 &&
+      typeof parsed.hash === 'string' &&
+      parsed.hash.length >= 64
+    ) {
+      return {
+        salt: parsed.salt,
+        hash: parsed.hash,
+        claimedAt: typeof parsed.claimedAt === 'number' ? parsed.claimedAt : Date.now(),
+      };
+    }
+  } catch {
+    // ignore malformed file
+  }
+  return null;
+}
+
+function claimOwnerAuthOnDisk(record: OwnerAuthRecord): boolean {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(OWNER_AUTH_FILE, JSON.stringify(record), { encoding: 'utf-8', flag: 'wx' });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function loadUsersFromDisk() {
   try {
@@ -253,10 +350,12 @@ function isNickTaken(
   nick: string,
   ownUserCode?: string | null,
   ownAccountId?: string | null,
-  ownClientId?: string | null
+  ownClientId?: string | null,
+  isQuickAccount = false
 ): boolean {
   const key = normalizeNickKey(nick);
   if (!key || key === 'convidado') return false;
+  if (key === 'gang ghost') return !isQuickAccount;
 
   for (const acc of accountRegistry.values()) {
     if (ownAccountId && acc.accountId === ownAccountId) continue;
@@ -306,6 +405,7 @@ function sanitizeBio(raw: string | null | undefined): string | null {
 
 function sanitizeAvatar(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null;
+  if (raw === QUICK_ACCOUNT_AVATAR) return raw;
   if (raw.length > MAX_AVATAR_BYTES) return null;
   if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(raw)) {
     return raw;
@@ -363,8 +463,11 @@ function verifyTokenPayload<T>(token: string): T | null {
   }
 }
 
+const MAX_SAVED_ACCOUNTS = 3;
+
 interface SessionTokenPayload {
   accountId: string;
+  authorizedAccountIds?: string[];
   exp: number;
 }
 
@@ -390,19 +493,45 @@ interface AccountBackupPayload {
   exp: number;
 }
 
-function createSessionToken(accountId: string): string {
+function mergeAuthorizedAccountIds(
+  existingIds: string[] | undefined,
+  includeId?: string | null
+): string[] {
+  const out: string[] = [];
+  if (includeId && typeof includeId === 'string' && includeId.trim()) {
+    out.push(includeId.trim());
+  }
+  if (Array.isArray(existingIds)) {
+    for (const id of existingIds) {
+      if (typeof id === 'string' && id.trim() && !out.includes(id.trim())) {
+        out.push(id.trim());
+      }
+    }
+  }
+  return out.slice(0, MAX_SAVED_ACCOUNTS);
+}
+
+function createSessionToken(accountId: string, authorizedAccountIds?: string[]): string {
+  const merged = mergeAuthorizedAccountIds(authorizedAccountIds, accountId || null);
   return signTokenPayload({
     accountId,
+    authorizedAccountIds: merged,
     exp: Date.now() + SESSION_TTL_MS,
   } satisfies SessionTokenPayload);
 }
 
-function verifySessionToken(token: string): string | null {
+function verifySessionPayload(token: string): SessionTokenPayload | null {
   const payload = verifyTokenPayload<SessionTokenPayload>(token);
   if (!payload || typeof payload.accountId !== 'string' || typeof payload.exp !== 'number') {
     return null;
   }
   if (Date.now() > payload.exp) return null;
+  return payload;
+}
+
+function verifySessionToken(token: string): string | null {
+  const payload = verifySessionPayload(token);
+  if (!payload || !payload.accountId) return null;
   return payload.accountId;
 }
 
@@ -457,7 +586,7 @@ function rehydrateAccountFromBackupCookie(
       : [],
     providers: backup.discord ? { discord: backup.discord } : {},
     createdAt: Date.now(),
-    updatedAt: Date.now(),
+    updatedAt: 0,
   };
 
   accountRegistry.set(rebuilt.accountId, rebuilt);
@@ -477,28 +606,82 @@ function rehydrateAccountFromBackupCookie(
   return rebuilt;
 }
 
-function extractSessionAccountId(req: express.Request): { accountId: string | null; usedBearer: boolean } {
+function extractAuthorizedIdsFromToken(
+  token: string,
+  cookieHeader?: string
+): { accountId: string | null; authorizedAccountIds: string[] } | null {
+  const payload = verifySessionPayload(token);
+  if (!payload) return null;
+  const cookies = parseCookies(cookieHeader);
+  const rawIds = mergeAuthorizedAccountIds(
+    payload.authorizedAccountIds,
+    payload.accountId || null
+  ).filter((id) => accountRegistry.has(id) || Boolean(rehydrateAccountFromBackupCookie(id, cookies)));
+  const activeId =
+    payload.accountId &&
+    (accountRegistry.has(payload.accountId) ||
+      Boolean(rehydrateAccountFromBackupCookie(payload.accountId, cookies)))
+      ? payload.accountId
+      : null;
+  return {
+    accountId: activeId,
+    authorizedAccountIds: rawIds,
+  };
+}
+
+function getDiscordAccountByUserCode(userCode: string): SavedAccountRecord | null {
+  if (!userCode) return null;
+  for (const acc of accountRegistry.values()) {
+    if (acc.userCode === userCode) {
+      return acc;
+    }
+  }
+  return null;
+}
+
+function isClientAuthorizedForUserCode(client: ConnectedClient, userCode: string): boolean {
+  if (!userCode) return false;
+  const ownerAccount = getDiscordAccountByUserCode(userCode);
+  if (!ownerAccount) return true;
+  return client.authorizedAccountIds.has(ownerAccount.accountId);
+}
+
+function resolveServerOwnerFlag(userCode: string, isQuick: boolean): boolean {
+  if (isQuick || !userCode) return false;
+  const discordAcc = getDiscordAccountByUserCode(userCode);
+  if (discordAcc) return Boolean(discordAcc.isAppOwner);
+  const stored = userRegistry.get(userCode);
+  return Boolean(stored?.isAppOwner);
+}
+
+function ingestClientAuthToken(client: ConnectedClient, token: unknown) {
+  if (typeof token !== 'string' || !token.trim()) return;
+  const resolved = extractAuthorizedIdsFromToken(token.trim());
+  if (!resolved) return;
+  for (const id of resolved.authorizedAccountIds) {
+    client.authorizedAccountIds.add(id);
+  }
+}
+
+function extractSessionAccountId(req: express.Request): {
+  accountId: string | null;
+  authorizedAccountIds: string[];
+  usedBearer: boolean;
+} {
   const cookies = parseCookies(req.headers.cookie);
+
   const authHeader = req.headers.authorization;
   if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7).trim();
-    const accountId = verifySessionToken(token);
-    if (accountId) {
-      if (accountRegistry.has(accountId) || rehydrateAccountFromBackupCookie(accountId, cookies)) {
-        return { accountId, usedBearer: true };
-      }
-    }
+    const resolved = extractAuthorizedIdsFromToken(token, req.headers.cookie);
+    if (resolved) return { ...resolved, usedBearer: true };
   }
   const cookieToken = cookies[SESSION_COOKIE_NAME];
   if (cookieToken) {
-    const accountId = verifySessionToken(cookieToken);
-    if (accountId) {
-      if (accountRegistry.has(accountId) || rehydrateAccountFromBackupCookie(accountId, cookies)) {
-        return { accountId, usedBearer: false };
-      }
-    }
+    const resolved = extractAuthorizedIdsFromToken(cookieToken, req.headers.cookie);
+    if (resolved) return { ...resolved, usedBearer: false };
   }
-  return { accountId: null, usedBearer: false };
+  return { accountId: null, authorizedAccountIds: [], usedBearer: false };
 }
 
 function isHttpsRequest(req: express.Request): boolean {
@@ -580,46 +763,69 @@ function clearSessionCookie(req: express.Request, res: express.Response) {
 }
 
 function isAllowedMutationRequest(req: express.Request, usedBearer: boolean): boolean {
+  const origin = req.headers.origin;
+  if (origin && typeof origin === 'string') {
+    if (!isTrustedOriginUrl(req, origin)) {
+      return false;
+    }
+  }
   if (usedBearer) return true;
   if (req.headers['x-requested-with']) return true;
-  const origin = req.headers.origin;
-  if (!origin || typeof origin !== 'string') return false;
-  try {
-    const parsedOrigin = new URL(origin);
-    const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
-      .split(',')[0]
-      .trim()
-      .toLowerCase();
-    return Boolean(expectedHost && parsedOrigin.host.toLowerCase() === expectedHost);
-  } catch {
-    return false;
-  }
+  return Boolean(origin);
 }
 
-function isTrustedOriginUrl(candidate: string): string | null {
+function getRequestHostHeader(req: http.IncomingMessage): string {
+  return String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+}
+
+function isTrustedOriginUrl(req: http.IncomingMessage, candidate: string): string | null {
   try {
     const parsed = new URL(candidate);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    const host = parsed.hostname.toLowerCase();
+    const parsedHost = parsed.host.toLowerCase();
+    const parsedHostname = parsed.hostname.toLowerCase();
+
+    const reqHost = getRequestHostHeader(req);
+    const reqHostname = reqHost.split(':')[0];
+    const allowedHosts = new Set<string>();
+    if (reqHost) {
+      allowedHosts.add(reqHost);
+      if (reqHost.startsWith('ais-dev-')) {
+        allowedHosts.add(reqHost.replace(/^ais-dev-/, 'ais-pre-'));
+      } else if (reqHost.startsWith('ais-pre-')) {
+        allowedHosts.add(reqHost.replace(/^ais-pre-/, 'ais-dev-'));
+      }
+    }
+    if (allowedHosts.has(parsedHost)) {
+      return parsed.origin;
+    }
     if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host.endsWith('.run.app') ||
-      host.endsWith('.onrender.com') ||
-      host.endsWith('.ai.studio')
+      (parsedHostname === 'localhost' || parsedHostname === '127.0.0.1') &&
+      (reqHostname === 'localhost' || reqHostname === '127.0.0.1')
     ) {
       return parsed.origin;
     }
-    const configuredOrigins = [process.env.APP_URL, process.env.PUBLIC_APP_URL]
-      .filter((v): v is string => Boolean(v && v.startsWith('http')))
-      .map((v) => {
-        try {
-          return new URL(v).origin;
-        } catch {
-          return '';
+
+    const configuredOrigins = new Set<string>();
+    for (const rawEnv of [process.env.APP_URL, process.env.PUBLIC_APP_URL, process.env.GANGREC_URL]) {
+      const trimmed = (rawEnv || '').trim();
+      if (!trimmed || trimmed.includes('MY_APP_URL') || !trimmed.startsWith('http')) continue;
+      try {
+        const originUrl = new URL(trimmed).origin;
+        configuredOrigins.add(originUrl);
+        if (originUrl.includes('://ais-dev-')) {
+          configuredOrigins.add(originUrl.replace('://ais-dev-', '://ais-pre-'));
+        } else if (originUrl.includes('://ais-pre-')) {
+          configuredOrigins.add(originUrl.replace('://ais-pre-', '://ais-dev-'));
         }
-      });
-    if (configuredOrigins.includes(parsed.origin)) {
+      } catch {
+        // ignore invalid env URL
+      }
+    }
+    if (configuredOrigins.has(parsed.origin)) {
       return parsed.origin;
     }
     return null;
@@ -630,7 +836,7 @@ function isTrustedOriginUrl(candidate: string): string | null {
 
 function resolveOAuthBaseUrl(req: express.Request, requestedOrigin?: string): string {
   if (requestedOrigin) {
-    const trusted = isTrustedOriginUrl(requestedOrigin);
+    const trusted = isTrustedOriginUrl(req, requestedOrigin);
     if (trusted) return trusted;
   }
   const rawPublicUrl = (process.env.PUBLIC_APP_URL || '').trim();
@@ -727,7 +933,7 @@ function broadcastPublicRoomsToLobby() {
     if (!c.roomId && c.ws.readyState === WebSocket.OPEN) {
       sendJson(c.ws, {
         type: 'rooms:public-list',
-        payload: { rooms: roomsList },
+        payload: { rooms: c.isQuickAccount ? [] : roomsList },
       });
     }
   }
@@ -770,6 +976,10 @@ function registerClientCode(
   client.appearOffline = appearOffline;
   client.isAppOwner = isAppOwner;
   client.currentGame = currentGame;
+
+  if (client.isQuickAccount) {
+    return;
+  }
 
   userRegistry.set(client.userCode, {
     userCode: client.userCode,
@@ -814,6 +1024,9 @@ function registerClientCode(
 
 function unregisterClientCode(client: ConnectedClient) {
   if (!client.userCode) return;
+  if (client.isQuickAccount) {
+    userRegistry.delete(client.userCode);
+  }
   const set = onlineByUserCode.get(client.userCode);
   if (set) {
     set.delete(client);
@@ -826,8 +1039,9 @@ function unregisterClientCode(client: ConnectedClient) {
 function buildFriendProfile(code: string): FriendProfile | null {
   const activeSet = onlineByUserCode.get(code);
   if (activeSet && activeSet.size > 0) {
-    const clients = Array.from(activeSet);
-    const visibleClients = clients.filter((c) => !c.appearOffline);
+    const clients = Array.from(activeSet).filter((c) => !c.isQuickAccount);
+    if (clients.length > 0) {
+      const visibleClients = clients.filter((c) => !c.appearOffline);
 
     if (visibleClients.length > 0) {
       const primary =
@@ -847,17 +1061,18 @@ function buildFriendProfile(code: string): FriendProfile | null {
     }
 
     const latest = clients[clients.length - 1];
-    return {
-      userCode: code,
-      nick: latest.nick,
-      avatar: latest.avatar,
-      bio: latest.bio,
-      isAppOwner: latest.isAppOwner,
-      online: false,
-      currentRoomId: null,
-      currentGame: null,
-      isSharingScreen: false,
-    };
+      return {
+        userCode: code,
+        nick: latest.nick,
+        avatar: latest.avatar,
+        bio: latest.bio,
+        isAppOwner: latest.isAppOwner,
+        online: false,
+        currentRoomId: null,
+        currentGame: null,
+        isSharingScreen: false,
+      };
+    }
   }
 
   const stored = userRegistry.get(code);
@@ -1083,6 +1298,8 @@ async function startServer() {
   app.use(express.json({ limit: '512kb' }));
   app.use((_req, res, next) => {
     res.setHeader('Permissions-Policy', 'display-capture=*, camera=*, microphone=*');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
 
@@ -1114,6 +1331,10 @@ async function startServer() {
   });
 
   app.get('/api/auth/:provider/url', (req, res) => {
+    if (!checkRateLimit(`auth-url:${getRequestClientIp(req)}`, 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas tentativas. Aguarde um instante.' });
+      return;
+    }
     const providerParam = String(req.params.provider || '').toLowerCase();
     if (providerParam !== 'discord') {
       res.status(400).json({ error: 'Provedor inválido.' });
@@ -1189,18 +1410,26 @@ async function startServer() {
     pendingOAuthPolls.delete(pollId);
     const accId = verifySessionToken(entry.token);
     const acc = accId ? accountRegistry.get(accId) : undefined;
-    setSessionCookie(req, res, entry.token, acc);
+    const existingSession = extractSessionAccountId(req);
+    const mergedToken = accId
+      ? createSessionToken(accId, existingSession.authorizedAccountIds)
+      : entry.token;
+    setSessionCookie(req, res, mergedToken, acc);
     res.json({
       completed: true,
       provider: entry.provider,
-      token: entry.token,
+      token: mergedToken,
       isNewAccount: entry.isNewAccount,
     });
   });
 
   app.post('/api/auth/exchange', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isAllowedMutationRequest(req, false) && !req.headers['x-requested-with']) {
+    if (!checkRateLimit(`auth-ex:${getRequestClientIp(req)}`, 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas tentativas. Aguarde um instante.' });
+      return;
+    }
+    if (!isAllowedMutationRequest(req, false)) {
       res.status(403).json({ error: 'Origem não autorizada.' });
       return;
     }
@@ -1230,7 +1459,11 @@ async function startServer() {
       return;
     }
 
-    const sessionToken = createSessionToken(account.accountId);
+    const existingSession = extractSessionAccountId(req);
+    const sessionToken = createSessionToken(
+      account.accountId,
+      existingSession.authorizedAccountIds
+    );
     setSessionCookie(req, res, sessionToken, account);
     res.json({
       account: toPublicAccountProfile(account),
@@ -1439,6 +1672,10 @@ async function startServer() {
 
   app.post('/api/auth/complete', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    if (!checkRateLimit(`auth-complete:${getRequestClientIp(req)}`, 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas tentativas. Aguarde um instante.' });
+      return;
+    }
     if (!isAllowedMutationRequest(req, false)) {
       res.status(403).json({ error: 'Origem não autorizada.' });
       return;
@@ -1463,7 +1700,11 @@ async function startServer() {
       return;
     }
 
-    const sessionToken = createSessionToken(result.account.accountId);
+    const existingSession = extractSessionAccountId(req);
+    const sessionToken = createSessionToken(
+      result.account.accountId,
+      existingSession.authorizedAccountIds
+    );
     setSessionCookie(req, res, sessionToken, result.account);
     res.json({
       account: toPublicAccountProfile(result.account),
@@ -1481,7 +1722,7 @@ async function startServer() {
       ok: boolean,
       message: string,
       payload?: Record<string, unknown>,
-      targetOrigin = '*'
+      targetOrigin = resolveOAuthBaseUrl(req)
     ) => {
       const safeMsg = escapeHtml(message);
       const serialized = JSON.stringify(payload || { type: 'OAUTH_AUTH_ERROR', message });
@@ -1550,7 +1791,7 @@ async function startServer() {
         res.redirect(302, `${origin}/?auth_error=${encodeURIComponent(msg)}`);
         return;
       }
-      renderPopupResult(false, msg);
+      renderPopupResult(false, msg, undefined, origin);
     };
 
     if (oauthErr) {
@@ -1570,7 +1811,11 @@ async function startServer() {
       return;
     }
 
-    const sessionToken = createSessionToken(result.account.accountId);
+    const existingSession = extractSessionAccountId(req);
+    const sessionToken = createSessionToken(
+      result.account.accountId,
+      existingSession.authorizedAccountIds
+    );
     setSessionCookie(req, res, sessionToken, result.account);
 
     if (result.flowMode === 'redirect') {
@@ -1622,8 +1867,55 @@ async function startServer() {
     res.json({ account: account ? toPublicAccountProfile(account) : null });
   });
 
+  app.post('/api/auth/switch', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkRateLimit(`auth-switch:${getRequestClientIp(req)}`, 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas tentativas. Aguarde um instante.' });
+      return;
+    }
+    const { authorizedAccountIds, usedBearer } = extractSessionAccountId(req);
+    if (!isAllowedMutationRequest(req, usedBearer)) {
+      res.status(403).json({ error: 'Origem não autorizada.' });
+      return;
+    }
+
+    const rawTarget = req.body?.targetAccountId;
+    if (rawTarget === null || rawTarget === undefined || rawTarget === '') {
+      if (authorizedAccountIds.length === 0) {
+        res.json({ account: null, token: null });
+        return;
+      }
+      const pausedToken = createSessionToken('', authorizedAccountIds);
+      setSessionCookie(req, res, pausedToken);
+      res.json({ account: null, token: pausedToken });
+      return;
+    }
+
+    if (typeof rawTarget !== 'string' || !authorizedAccountIds.includes(rawTarget)) {
+      res.status(403).json({ error: 'Sessão não autorizada para essa conta.' });
+      return;
+    }
+
+    const targetAccount = accountRegistry.get(rawTarget);
+    if (!targetAccount) {
+      res.status(404).json({ error: 'Conta não encontrada.' });
+      return;
+    }
+
+    const nextToken = createSessionToken(targetAccount.accountId, authorizedAccountIds);
+    setSessionCookie(req, res, nextToken, targetAccount);
+    res.json({
+      account: toPublicAccountProfile(targetAccount),
+      token: nextToken,
+    });
+  });
+
   app.put('/api/account/sync', (req, res) => {
-    const { accountId, usedBearer } = extractSessionAccountId(req);
+    if (!checkRateLimit(`account-sync:${getRequestClientIp(req)}`, 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas tentativas. Aguarde um instante.' });
+      return;
+    }
+    const { accountId, authorizedAccountIds, usedBearer } = extractSessionAccountId(req);
     if (!accountId) {
       res.status(401).json({ error: 'Sessão não autenticada.' });
       return;
@@ -1639,13 +1931,21 @@ async function startServer() {
     }
 
     const body = (req.body || {}) as {
+      userCode?: unknown;
       nick?: unknown;
       avatar?: unknown;
       bio?: unknown;
       appearOffline?: unknown;
-      isAppOwner?: unknown;
       friendCodes?: unknown;
     };
+
+    if (
+      typeof body.userCode === 'string' &&
+      sanitizeUserCode(body.userCode) !== account.userCode
+    ) {
+      res.status(409).json({ error: 'Conta ativa alterada no dispositivo.' });
+      return;
+    }
 
     if (typeof body.nick === 'string') {
       const candidateNick = sanitizeNick(body.nick);
@@ -1665,9 +1965,6 @@ async function startServer() {
     }
     if (typeof body.appearOffline === 'boolean') {
       account.appearOffline = body.appearOffline;
-    }
-    if (typeof body.isAppOwner === 'boolean') {
-      account.isAppOwner = body.isAppOwner;
     }
     if (Array.isArray(body.friendCodes)) {
       const seen = new Set<string>();
@@ -1692,16 +1989,159 @@ async function startServer() {
       lastSeen: Date.now(),
     });
     scheduleSaveUsersToDisk();
-    scheduleSaveAccountsToDisk();
-    setSessionCookie(req, res, createSessionToken(account.accountId), account);
+    if (body.avatar !== undefined) {
+      writeAccountsImmediately();
+    } else {
+      scheduleSaveAccountsToDisk();
+    }
+    setSessionCookie(
+      req,
+      res,
+      createSessionToken(account.accountId, authorizedAccountIds),
+      account
+    );
 
     res.json({ account: toPublicAccountProfile(account) });
   });
 
-  app.post('/api/account/logout', (req, res) => {
-    const { usedBearer } = extractSessionAccountId(req);
-    if (!isAllowedMutationRequest(req, usedBearer) && req.headers.origin) {
+  app.post('/api/owner/claim', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkRateLimit(`owner-claim:${getRequestClientIp(req)}`, 10, 60_000)) {
+      res.status(429).json({ error: 'Muitas tentativas. Aguarde um minuto.' });
+      return;
+    }
+    const { accountId, authorizedAccountIds, usedBearer } = extractSessionAccountId(req);
+    if (!isAllowedMutationRequest(req, usedBearer)) {
       res.status(403).json({ error: 'Origem não autorizada.' });
+      return;
+    }
+
+    const rawPasscode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+    const requestedUserCode =
+      typeof req.body?.userCode === 'string' ? sanitizeUserCode(req.body.userCode) : '';
+
+    if (rawPasscode.length < 6 || rawPasscode.length > 128) {
+      res.status(400).json({ error: 'Código de verificação inválido.' });
+      return;
+    }
+
+    const envPasscode = (process.env.OWNER_PASSCODE || '').trim();
+    let verified = false;
+
+    if (envPasscode) {
+      if (safeEqualStrings(rawPasscode, envPasscode)) {
+        verified = true;
+      } else if (/^(GR|GH|HE)-?[A-Z0-9]+$/i.test(envPasscode)) {
+        verified = safeEqualStrings(
+          sanitizeUserCode(rawPasscode),
+          sanitizeUserCode(envPasscode)
+        );
+      }
+    } else {
+      const normalizedClaim = /^(GR|GH|HE)-?[A-Z0-9]+$/i.test(rawPasscode)
+        ? sanitizeUserCode(rawPasscode)
+        : rawPasscode;
+      const existingAuth = loadOwnerAuthFromDisk();
+      if (existingAuth) {
+        verified = verifyOwnerPasscodeHash(normalizedClaim, existingAuth.salt, existingAuth.hash);
+      } else {
+        const fresh = hashOwnerPasscode(normalizedClaim);
+        const claimed = claimOwnerAuthOnDisk({
+          salt: fresh.salt,
+          hash: fresh.hash,
+          claimedAt: Date.now(),
+        });
+        if (claimed) {
+          verified = true;
+        } else {
+          const raceAuth = loadOwnerAuthFromDisk();
+          verified = raceAuth
+            ? verifyOwnerPasscodeHash(normalizedClaim, raceAuth.salt, raceAuth.hash)
+            : false;
+        }
+      }
+    }
+
+    if (!verified) {
+      res.status(403).json({ error: 'Código de verificação incorreto.' });
+      return;
+    }
+
+    const sessionAccount = accountId ? accountRegistry.get(accountId) : undefined;
+    const targetCode = sessionAccount?.userCode || requestedUserCode;
+    if (!targetCode || targetCode.length < 4) {
+      res.status(400).json({ error: 'Código de usuário inválido.' });
+      return;
+    }
+
+    const linkedDiscordAcc = getDiscordAccountByUserCode(targetCode);
+    if (linkedDiscordAcc && !authorizedAccountIds.includes(linkedDiscordAcc.accountId)) {
+      res.status(403).json({ error: 'Entre com a conta Discord dona deste código primeiro.' });
+      return;
+    }
+
+    if (sessionAccount) {
+      sessionAccount.isAppOwner = true;
+      sessionAccount.updatedAt = Date.now();
+      writeAccountsImmediately();
+      setSessionCookie(
+        req,
+        res,
+        createSessionToken(sessionAccount.accountId, authorizedAccountIds),
+        sessionAccount
+      );
+    }
+
+    const existingUser = userRegistry.get(targetCode);
+    userRegistry.set(targetCode, {
+      userCode: targetCode,
+      nick: sessionAccount?.nick || existingUser?.nick || 'Convidado',
+      avatar: sessionAccount?.avatar ?? existingUser?.avatar ?? null,
+      bio: sessionAccount?.bio ?? existingUser?.bio ?? null,
+      isAppOwner: true,
+      lastSeen: Date.now(),
+    });
+    scheduleSaveUsersToDisk();
+
+    const onlineSet = onlineByUserCode.get(targetCode);
+    if (onlineSet) {
+      for (const c of onlineSet) {
+        if (c.isQuickAccount) continue;
+        c.isAppOwner = true;
+        if (c.roomId && c.participant) {
+          const room = rooms.get(c.roomId);
+          if (room) {
+            c.participant = { ...c.participant, isAppOwner: true };
+            broadcastToRoom(room, {
+              type: 'user:updated',
+              payload: { participant: c.participant },
+            });
+          }
+        }
+      }
+    }
+
+    res.json({ ok: true, isAppOwner: true });
+  });
+
+  app.post('/api/account/logout', (req, res) => {
+    const { accountId, authorizedAccountIds, usedBearer } = extractSessionAccountId(req);
+    if (!isAllowedMutationRequest(req, usedBearer)) {
+      res.status(403).json({ error: 'Origem não autorizada.' });
+      return;
+    }
+    const removeId = typeof req.body?.accountId === 'string' ? req.body.accountId.trim() : '';
+    if (removeId && authorizedAccountIds.length > 0) {
+      const remaining = authorizedAccountIds.filter((id) => id !== removeId);
+      if (remaining.length === 0) {
+        clearSessionCookie(req, res);
+      } else {
+        const nextActive = accountId && accountId !== removeId ? accountId : '';
+        const nextToken = createSessionToken(nextActive, remaining);
+        const nextAcc = nextActive ? accountRegistry.get(nextActive) : undefined;
+        setSessionCookie(req, res, nextToken, nextAcc);
+      }
+      res.json({ ok: true });
       return;
     }
     clearSessionCookie(req, res);
@@ -1709,16 +2149,23 @@ async function startServer() {
   });
 
   app.delete('/api/account', (req, res) => {
-    const { accountId, usedBearer } = extractSessionAccountId(req);
-    if (!accountId) {
-      res.status(401).json({ error: 'Sessão não autenticada.' });
-      return;
-    }
+    const { accountId, authorizedAccountIds, usedBearer } = extractSessionAccountId(req);
     if (!isAllowedMutationRequest(req, usedBearer)) {
       res.status(403).json({ error: 'Origem não autorizada.' });
       return;
     }
-    const account = accountRegistry.get(accountId);
+    const requestedId =
+      typeof req.body?.accountId === 'string' && req.body.accountId.trim()
+        ? req.body.accountId.trim()
+        : accountId;
+    if (
+      !requestedId ||
+      (requestedId !== accountId && !authorizedAccountIds.includes(requestedId))
+    ) {
+      res.status(401).json({ error: 'Sessão não autenticada.' });
+      return;
+    }
+    const account = accountRegistry.get(requestedId);
     if (account) {
       if (account.providers.discord?.id) {
         providerKeyToAccountId.delete(`discord:${account.providers.discord.id}`);
@@ -1741,16 +2188,28 @@ async function startServer() {
           pendingFriendRequests.delete(reqId);
         }
       }
-      accountRegistry.delete(accountId);
+      accountRegistry.delete(requestedId);
       writeAccountsImmediately();
       scheduleSaveUsersToDisk();
     }
-    clearSessionCookie(req, res);
+    const remaining = authorizedAccountIds.filter((id) => id !== requestedId);
+    if (remaining.length === 0) {
+      clearSessionCookie(req, res);
+    } else {
+      const nextActive = accountId && accountId !== requestedId ? accountId : '';
+      const nextToken = createSessionToken(nextActive, remaining);
+      const nextAcc = nextActive ? accountRegistry.get(nextActive) : undefined;
+      setSessionCookie(req, res, nextToken, nextAcc);
+    }
     res.json({ ok: true });
   });
 
   app.get('/api/profile/check-nick', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    if (!checkRateLimit(`check-nick:${getRequestClientIp(req)}`, 80, 60_000)) {
+      res.status(429).json({ available: false, error: 'Muitas verificações. Aguarde um instante.' });
+      return;
+    }
     const rawNick = typeof req.query.nick === 'string' ? req.query.nick : '';
     const rawUserCode =
       typeof req.query.userCode === 'string' ? sanitizeUserCode(req.query.userCode) : '';
@@ -1799,15 +2258,45 @@ async function startServer() {
     });
   });
 
-  const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({
+      error: 'Rota da API não encontrada.',
+      statusCode: 404,
+    });
+  });
 
-  wss.on('connection', (ws) => {
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    verifyClient: (info, done) => {
+      const origin = info.req.headers.origin;
+      if (origin && !isTrustedOriginUrl(info.req, origin)) {
+        done(false, 403, 'Untrusted origin');
+        return;
+      }
+      done(true);
+    },
+  });
+
+  wss.on('connection', (ws, req) => {
     const tagged = ws as WebSocket & { _isAliveFlag?: boolean };
     tagged._isAliveFlag = true;
     ws.on('pong', () => {
       tagged._isAliveFlag = true;
     });
+
+    const initialAuthorized = new Set<string>();
+    const cookieMap = parseCookies(req.headers.cookie);
+    const cookieToken = cookieMap[SESSION_COOKIE_NAME];
+    if (cookieToken) {
+      const resolved = extractAuthorizedIdsFromToken(cookieToken, req.headers.cookie);
+      if (resolved) {
+        for (const id of resolved.authorizedAccountIds) {
+          initialAuthorized.add(id);
+        }
+      }
+    }
 
     const client: ConnectedClient = {
       id: randomUUID(),
@@ -1818,10 +2307,13 @@ async function startServer() {
       bio: null,
       appearOffline: false,
       isAppOwner: false,
+      isQuickAccount: false,
       currentGame: null,
       roomId: null,
       pendingRoomId: null,
       participant: null,
+      authorizedAccountIds: initialAuthorized,
+      friendCodes: new Set<string>(),
     };
     allConnectedClients.add(client);
     sendJson(ws, {
@@ -1839,21 +2331,36 @@ async function startServer() {
       }
 
       if (parsed.type === 'user:register') {
+        ingestClientAuthToken(client, (parsed.payload as { authToken?: unknown }).authToken);
         const userCode = sanitizeUserCode(parsed.payload.userCode || '');
-        const nick = sanitizeNick(parsed.payload.nick || '');
-        const avatar = sanitizeAvatar(parsed.payload.avatar);
-        const bio = sanitizeBio(parsed.payload.bio);
-        const appearOffline = Boolean(parsed.payload.appearOffline);
-        const isAppOwner = Boolean(parsed.payload.isAppOwner);
-        const currentGame = sanitizeGame(parsed.payload.currentGame);
+        const isQuick = Boolean(parsed.payload.isQuickAccount);
         if (userCode.length < 4) return;
+        if (!isQuick && !isClientAuthorizedForUserCode(client, userCode)) {
+          sendJson(ws, {
+            type: 'profile:error',
+            payload: {
+              message: 'Esta conta é protegida por login Discord. Entre com o Discord dono deste código.',
+            },
+          });
+          return;
+        }
+        if (client.isQuickAccount && !isQuick && client.userCode) {
+          userRegistry.delete(client.userCode);
+        }
+        client.isQuickAccount = isQuick;
+        const nick = isQuick ? QUICK_ACCOUNT_NICK : sanitizeNick(parsed.payload.nick || '');
+        const avatar = isQuick ? QUICK_ACCOUNT_AVATAR : sanitizeAvatar(parsed.payload.avatar);
+        const bio = isQuick ? null : sanitizeBio(parsed.payload.bio);
+        const appearOffline = Boolean(parsed.payload.appearOffline);
+        const isAppOwner = resolveServerOwnerFlag(userCode, isQuick);
+        const currentGame = sanitizeGame(parsed.payload.currentGame);
 
         const existingSavedNick = userRegistry.get(userCode)?.nick;
         const fallbackNick =
-          existingSavedNick && !isNickTaken(existingSavedNick, userCode, null, client.id)
+          existingSavedNick && !isNickTaken(existingSavedNick, userCode, null, client.id, isQuick)
             ? existingSavedNick
             : 'Convidado';
-        const nickConflict = isNickTaken(nick, userCode, null, client.id);
+        const nickConflict = isNickTaken(nick, userCode, null, client.id, isQuick);
         const resolvedNick = nickConflict ? fallbackNick : nick;
 
         registerClientCode(
@@ -1870,6 +2377,12 @@ async function startServer() {
           type: 'user:registered',
           payload: { userCode: client.userCode || userCode },
         });
+        if (isQuick) {
+          sendJson(ws, {
+            type: 'rooms:public-list',
+            payload: { rooms: [] },
+          });
+        }
         if (nickConflict && normalizeNickKey(nick) !== 'convidado') {
           sendJson(ws, {
             type: 'profile:error',
@@ -1879,6 +2392,22 @@ async function startServer() {
             },
           });
         }
+        return;
+      }
+
+      if (parsed.type === 'user:delete-local') {
+        const targetCode = sanitizeUserCode(parsed.payload.userCode || '');
+        if (!targetCode || targetCode !== client.userCode) return;
+        if (getDiscordAccountByUserCode(targetCode)) return;
+        const activePeers = onlineByUserCode.get(targetCode);
+        if (activePeers && activePeers.size > 1) return;
+        userRegistry.delete(targetCode);
+        client.nick = 'Convidado';
+        client.isAppOwner = false;
+        if (client.participant) {
+          client.participant = { ...client.participant, nick: 'Convidado', isAppOwner: false };
+        }
+        scheduleSaveUsersToDisk();
         return;
       }
 
@@ -1907,6 +2436,13 @@ async function startServer() {
       }
 
       if (parsed.type === 'friend:request') {
+        if (client.isQuickAccount) {
+          sendJson(ws, {
+            type: 'friend:error',
+            payload: { message: 'Conta rápida (gang ghost) não pode adicionar amigos.' },
+          });
+          return;
+        }
         const targetCode = sanitizeUserCode(parsed.payload.friendCode || '');
         if (targetCode.length < 4) {
           sendJson(ws, {
@@ -1984,6 +2520,7 @@ async function startServer() {
       }
 
       if (parsed.type === 'friend:respond') {
+        if (client.isQuickAccount) return;
         const req = pendingFriendRequests.get(parsed.payload.requestId);
         if (!req || req.toUserCode !== client.userCode) {
           return;
@@ -1998,6 +2535,7 @@ async function startServer() {
         const receiverProfile = buildFriendProfile(req.toUserCode);
 
         if (senderProfile) {
+          client.friendCodes.add(senderProfile.userCode);
           sendJson(ws, {
             type: 'friend:added',
             payload: { friend: senderProfile },
@@ -2008,6 +2546,7 @@ async function startServer() {
           const senderSockets = onlineByUserCode.get(req.fromUserCode);
           if (senderSockets && senderSockets.size > 0) {
             for (const s of senderSockets) {
+              s.friendCodes.add(receiverProfile.userCode);
               sendJson(s.ws, {
                 type: 'friend:added',
                 payload: { friend: receiverProfile },
@@ -2023,13 +2562,23 @@ async function startServer() {
       }
 
       if (parsed.type === 'friends:sync') {
+        if (client.isQuickAccount) {
+          client.friendCodes.clear();
+          sendJson(ws, {
+            type: 'friends:status',
+            payload: { friends: [] },
+          });
+          return;
+        }
         const codes = Array.isArray(parsed.payload.friendCodes)
           ? parsed.payload.friendCodes.slice(0, 50)
           : [];
         const friends: FriendProfile[] = [];
+        const syncedSet = new Set<string>();
         for (const rawCode of codes) {
           const code = sanitizeUserCode(String(rawCode || ''));
           if (!code) continue;
+          syncedSet.add(code);
           const profile = buildFriendProfile(code);
           if (profile) {
             friends.push(profile);
@@ -2046,6 +2595,7 @@ async function startServer() {
             });
           }
         }
+        client.friendCodes = syncedSet;
         sendJson(ws, {
           type: 'friends:status',
           payload: { friends },
@@ -2054,10 +2604,17 @@ async function startServer() {
       }
 
       if (parsed.type === 'friend:invite') {
+        if (client.isQuickAccount) return;
         const targetCode = sanitizeUserCode(parsed.payload.friendCode || '');
         const targetRoomId = sanitizeRoomId(parsed.payload.roomId || '');
+        if (!client.roomId || client.roomId !== targetRoomId) {
+          return;
+        }
         const room = rooms.get(targetRoomId);
-        if (room) {
+        if (!room || !room.clients.has(client.id)) {
+          return;
+        }
+        if (targetCode.length >= 4) {
           room.invitedUserCodes.add(targetCode);
         }
 
@@ -2102,18 +2659,29 @@ async function startServer() {
         const targetCode = sanitizeUserCode(parsed.payload.friendCode || '');
         if (!targetCode) return;
 
+        let inSameRoom = false;
         const targets = new Set<ConnectedClient>();
-        const byCode = onlineByUserCode.get(targetCode);
-        if (byCode) {
-          for (const t of byCode) targets.add(t);
-        }
         if (client.roomId) {
           const currentRoom = rooms.get(client.roomId);
           if (currentRoom) {
             for (const c of currentRoom.clients.values()) {
-              if (c.userCode === targetCode) targets.add(c);
+              if (c.userCode === targetCode) {
+                targets.add(c);
+                inSameRoom = true;
+              }
             }
           }
+        }
+        if (!inSameRoom && !client.friendCodes.has(targetCode)) {
+          sendJson(ws, {
+            type: 'friend:error',
+            payload: { message: 'Adicione esse usuário como amigo ou entre na mesma call para pedir a tela.' },
+          });
+          return;
+        }
+        const byCode = onlineByUserCode.get(targetCode);
+        if (byCode && (inSameRoom || client.friendCodes.has(targetCode))) {
+          for (const t of byCode) targets.add(t);
         }
 
         if (targets.size === 0) {
@@ -2160,19 +2728,33 @@ async function startServer() {
       if (parsed.type === 'rooms:list-public') {
         sendJson(ws, {
           type: 'rooms:public-list',
-          payload: { rooms: buildPublicRoomsList() },
+          payload: { rooms: client.isQuickAccount ? [] : buildPublicRoomsList() },
         });
         return;
       }
 
       if (parsed.type === 'room:join') {
+        ingestClientAuthToken(client, (parsed.payload as { authToken?: unknown }).authToken);
         const roomId = sanitizeRoomId(parsed.payload.roomId || '');
         const userCode = sanitizeUserCode(parsed.payload.userCode || '');
-        const nick = sanitizeNick(parsed.payload.nick || '');
-        const avatar = sanitizeAvatar(parsed.payload.avatar);
-        const bio = sanitizeBio(parsed.payload.bio);
+        const isQuick = Boolean(parsed.payload.isQuickAccount) || client.isQuickAccount;
+        const effectiveUserCode = userCode.length >= 4 ? userCode : client.userCode;
+        if (!isQuick && effectiveUserCode && !isClientAuthorizedForUserCode(client, effectiveUserCode)) {
+          sendJson(ws, {
+            type: 'room:join-declined',
+            payload: {
+              roomId,
+              reason: 'Esta conta é protegida por login Discord. Entre com o Discord dono deste código para usá-la.',
+            },
+          });
+          return;
+        }
+        client.isQuickAccount = isQuick;
+        const nick = isQuick ? QUICK_ACCOUNT_NICK : sanitizeNick(parsed.payload.nick || '');
+        const avatar = isQuick ? QUICK_ACCOUNT_AVATAR : sanitizeAvatar(parsed.payload.avatar);
+        const bio = isQuick ? null : sanitizeBio(parsed.payload.bio);
         const appearOffline = Boolean(parsed.payload.appearOffline);
-        const isAppOwner = Boolean(parsed.payload.isAppOwner);
+        const isAppOwner = resolveServerOwnerFlag(effectiveUserCode || '', isQuick);
         const currentGame = sanitizeGame(parsed.payload.currentGame);
         const joinSource =
           parsed.payload.joinSource === 'friends'
@@ -2180,11 +2762,21 @@ async function startServer() {
             : parsed.payload.joinSource === 'public'
               ? 'public'
               : 'link';
-        const requestedPublic = Boolean(parsed.payload.isPublic);
-        const requestedTitle = sanitizeRoomTitle(parsed.payload.roomTitle);
+        const requestedPublic = isQuick ? false : Boolean(parsed.payload.isPublic);
+        const requestedTitle = isQuick ? null : sanitizeRoomTitle(parsed.payload.roomTitle);
 
-        const effectiveUserCode = userCode.length >= 4 ? userCode : client.userCode;
-        if (isNickTaken(nick, effectiveUserCode, null, client.id)) {
+        if (isQuick && (joinSource !== 'link' || Boolean(parsed.payload.isPublic))) {
+          sendJson(ws, {
+            type: 'room:join-declined',
+            payload: {
+              roomId,
+              reason: 'Conta rápida (gang ghost) não tem acesso a servidores públicos nem lista de amigos.',
+            },
+          });
+          return;
+        }
+
+        if (isNickTaken(nick, effectiveUserCode, null, client.id, isQuick)) {
           sendJson(ws, {
             type: 'profile:error',
             payload: {
@@ -2230,6 +2822,16 @@ async function startServer() {
         }
 
         let room = rooms.get(roomId);
+        if (isQuick && room && room.isPublic) {
+          sendJson(ws, {
+            type: 'room:join-declined',
+            payload: {
+              roomId,
+              reason: 'Conta rápida (gang ghost) não tem acesso a servidores públicos.',
+            },
+          });
+          return;
+        }
         if (!room) {
           room = {
             id: roomId,
@@ -2392,7 +2994,7 @@ async function startServer() {
       }
 
       if (parsed.type === 'room:set-visibility') {
-        if (!client.roomId) return;
+        if (!client.roomId || client.isQuickAccount) return;
         const room = rooms.get(client.roomId);
         if (!room || room.hostId !== client.id) return;
 
@@ -2536,6 +3138,9 @@ async function startServer() {
       }
 
       if (parsed.type === 'profile:update') {
+        if (client.isQuickAccount) {
+          return;
+        }
         const nextNick = sanitizeNick(parsed.payload.nick || '');
         if (isNickTaken(nextNick, client.userCode, null, client.id)) {
           sendJson(ws, {
@@ -2553,10 +3158,7 @@ async function startServer() {
           parsed.payload.bio !== undefined
             ? sanitizeBio(parsed.payload.bio)
             : client.bio;
-        const nextOwner =
-          typeof parsed.payload.isAppOwner === 'boolean'
-            ? parsed.payload.isAppOwner
-            : client.isAppOwner;
+        const nextOwner = resolveServerOwnerFlag(client.userCode || '', client.isQuickAccount);
 
         client.nick = nextNick;
         client.avatar = nextAvatar;
@@ -2702,20 +3304,33 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
+    const distAssetsDir = path.join(distDir, 'assets');
     const publicDir = path.resolve(process.cwd(), 'public');
+    if (fs.existsSync(distAssetsDir)) {
+      app.use('/assets', express.static(distAssetsDir, { maxAge: '365d', immutable: true }));
+    }
     if (fs.existsSync(distDir)) {
       app.use(express.static(distDir));
     }
     if (fs.existsSync(publicDir)) {
-      app.use(express.static(publicDir));
+      app.use(express.static(publicDir, { maxAge: '7d' }));
     }
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
       const indexHtml = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexHtml)) {
-        res.sendFile(indexHtml);
-      } else {
+      if (!fs.existsSync(indexHtml)) {
         res.status(404).send('Build not found');
+        return;
       }
+      const cleanPath = req.path.replace(/\/+$/, '') || '/';
+      const isValidRoute =
+        cleanPath === '/' ||
+        cleanPath === '/auth/discord/callback' ||
+        /^\/(?:sala|room)\/[A-Za-z0-9_-]{2,}$/i.test(cleanPath);
+      if (!isValidRoute) {
+        res.status(404).sendFile(indexHtml);
+        return;
+      }
+      res.sendFile(indexHtml);
     });
   }
 

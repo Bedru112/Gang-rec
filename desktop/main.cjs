@@ -179,7 +179,14 @@ function createMainWindow() {
       mainWindow.loadURL(url);
       return { action: 'deny' };
     }
-    shell.openExternal(url).catch(() => {});
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        shell.openExternal(parsed.toString()).catch(() => {});
+      }
+    } catch {
+      // ignore invalid URLs
+    }
     return { action: 'deny' };
   });
 

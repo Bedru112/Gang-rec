@@ -39,6 +39,7 @@ import type {
   FriendProfile,
   IncomingJoinRequest,
   JoinSource,
+  LocalSavedAccountSlot,
   OAuthProvider,
   Participant,
   SavedAccountProfile,
@@ -69,6 +70,7 @@ interface RoomViewProps {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  isQuickAccount?: boolean;
   currentGame: string | null;
   serverAppUrl: string;
   connectionStatus: ConnectionStatus;
@@ -115,15 +117,23 @@ interface RoomViewProps {
   onSaveProfile: (nick: string, avatar: string | null, bio?: string | null) => void;
   onSwitchRoom: (newRoomId: string, source?: JoinSource) => void;
   onLeaveRoom: () => void;
+  onGoToWelcome?: () => void;
   accountAuth?: {
     account: SavedAccountProfile | null;
+    activeSlot?: LocalSavedAccountSlot | null;
+    savedAccounts?: LocalSavedAccountSlot[];
+    maxSavedAccounts?: number;
     syncing: boolean;
     connectingProvider: OAuthProvider | null;
     setupPrompt: OAuthSetupPrompt | null;
     connectWithProvider: (provider: OAuthProvider) => void;
+    createLocalAccount?: (
+      nick: string
+    ) => Promise<{ ok: boolean; error?: string; slot?: LocalSavedAccountSlot }>;
+    switchAccount?: (slotId: string) => Promise<boolean>;
     syncAccountNow: () => void;
-    logoutAccount: () => void;
-    deleteSavedAccount: () => Promise<boolean>;
+    logoutAccount: (slotId?: string) => void;
+    deleteSavedAccount: (slotId?: string) => Promise<boolean>;
     dismissSetupPrompt: () => void;
   };
 }
@@ -136,6 +146,7 @@ export function RoomView({
   bio,
   appearOffline,
   isAppOwner,
+  isQuickAccount = false,
   currentGame,
   serverAppUrl,
   connectionStatus,
@@ -182,6 +193,7 @@ export function RoomView({
   onSaveProfile,
   onSwitchRoom,
   onLeaveRoom,
+  onGoToWelcome,
   accountAuth,
 }: RoomViewProps) {
   const [sidebarOpen, setSidebarOpen] = useState(() =>
@@ -193,6 +205,7 @@ export function RoomView({
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [copiedRoomCode, setCopiedRoomCode] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [confirmGoHomeOpen, setConfirmGoHomeOpen] = useState(false);
   const [mutedPeerMics, setMutedPeerMics] = useState<Record<string, boolean>>({});
   const [peerVolumes, setPeerVolumes] = useState<Record<string, number>>({});
   const [unreadCount, setUnreadCount] = useState(0);
@@ -441,23 +454,33 @@ export function RoomView({
       {/* Room Top Bar: Top-Left has logo + Add Friend by Code + Room Info */}
       <header className="min-h-14 py-1.5 shrink-0 border-b border-zinc-800/80 bg-[#0A0B0F] px-3 sm:px-4 flex flex-wrap items-center justify-between gap-3 z-30">
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
-          <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setConfirmGoHomeOpen(true)}
+            title="Voltar para a tela inicial"
+            aria-label="Voltar para a tela inicial do gang rec"
+            className="flex items-center gap-2 shrink-0 hover:opacity-85 transition-opacity"
+          >
             <img
               src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
-              alt="gang rec"
+              alt="Logotipo do gang rec"
+              width={32}
+              height={32}
+              decoding="async"
               referrerPolicy="no-referrer"
               className="h-8 w-8 rounded-full object-cover shrink-0"
             />
             <span className="font-display font-bold text-white tracking-tight hidden lg:inline">
               gang rec
             </span>
-          </div>
+          </button>
 
           <TopLeftFriendBar
             userCode={userCode}
             friends={friends}
             friendFeedback={friendFeedback}
             activeRoomId={roomId}
+            isQuickAccount={isQuickAccount}
             onAddFriend={addFriendByCode}
             onRemoveFriend={removeFriend}
             onInviteFriend={inviteFriendToRoom}
@@ -946,7 +969,7 @@ export function RoomView({
                     )}
                   </div>
 
-                  {isSelfHost && (
+                  {isSelfHost && !isQuickAccount && (
                     <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800/60">
                       <span className="inline-flex items-center gap-1.5 text-zinc-400">
                         {isRoomPublic ? (
@@ -1077,7 +1100,7 @@ export function RoomView({
                           </div>
 
                           <div className="flex items-center gap-1 shrink-0">
-                            {!isSelf && !isAlreadyFriend && p.userCode && (
+                            {!isQuickAccount && !isSelf && !isAlreadyFriend && p.userCode && (
                               <button
                                 type="button"
                                 onClick={() => addFriendByCode(p.userCode)}
@@ -1401,11 +1424,70 @@ export function RoomView({
         initialAvatar={avatar}
         initialBio={bio}
         appearOffline={appearOffline}
+        isQuickAccount={isQuickAccount}
         onClose={() => setProfileModalOpen(false)}
         onSave={handleProfileSave}
         onToggleAppearOffline={onToggleAppearOffline}
         accountAuth={accountAuth}
       />
+
+      {confirmGoHomeOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-go-home-title"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-[#0D0E13] border border-zinc-800 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2
+                  id="confirm-go-home-title"
+                  className="text-base font-display font-bold text-white"
+                >
+                  Sair da call e ir ao início?
+                </h2>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  {isQuickAccount
+                    ? 'Você está em uma call. Ao voltar para a tela inicial, sua conta gang ghost de uso único será apagada.'
+                    : 'Você está em uma chamada ativa. Deseja encerrar a conexão com a sala e voltar para a tela inicial?'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmGoHomeOpen(false)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
+                aria-label="Fechar aviso"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmGoHomeOpen(false)}
+                className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-semibold text-zinc-200 transition-colors"
+              >
+                Continuar na call
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmGoHomeOpen(false);
+                  if (onGoToWelcome) {
+                    onGoToWelcome();
+                  } else {
+                    onLeaveRoom();
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold transition-colors"
+              >
+                Sair e ir ao início
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

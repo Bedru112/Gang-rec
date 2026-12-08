@@ -28,7 +28,7 @@ export const Avatar = memo(function Avatar({
     return (
       <img
         src={src}
-        alt={nick || 'Avatar'}
+        alt={nick ? `Foto de perfil de ${nick}` : 'Foto de perfil'}
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"
@@ -39,7 +39,7 @@ export const Avatar = memo(function Avatar({
 
   return (
     <div
-      aria-label={nick || 'Avatar'}
+      aria-label={nick ? `Iniciais de ${nick}` : 'Iniciais do usuário'}
       className={`${sizeCls} rounded-full bg-zinc-800 border border-zinc-700/80 text-zinc-200 font-display font-semibold flex items-center justify-center shrink-0 select-none ${className}`}
     >
       {getInitials(nick)}

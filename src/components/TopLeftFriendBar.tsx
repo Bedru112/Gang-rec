@@ -29,6 +29,7 @@ interface TopLeftFriendBarProps {
   friends: FriendProfile[];
   friendFeedback: { type: 'error' | 'success'; text: string } | null;
   activeRoomId: string | null;
+  isQuickAccount?: boolean;
   onAddFriend: (code: string) => void;
   onRemoveFriend: (code: string) => void;
   onInviteFriend: (friendCode: string, roomId: string) => void;
@@ -42,6 +43,7 @@ export function TopLeftFriendBar({
   friends,
   friendFeedback,
   activeRoomId,
+  isQuickAccount = false,
   onAddFriend,
   onRemoveFriend,
   onInviteFriend,
@@ -53,6 +55,19 @@ export function TopLeftFriendBar({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [copiedSelf, setCopiedSelf] = useState(false);
 
+  if (isQuickAccount) {
+    return (
+      <div
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D0E13] border border-zinc-800 text-xs text-zinc-500 whitespace-nowrap"
+        title="Conta rápida não pode adicionar amigos"
+      >
+        <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+        <span className="hidden sm:inline">Sem amigos na conta rápida</span>
+        <span className="sm:hidden">Sem amigos</span>
+      </div>
+    );
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = codeInput.trim();
@@ -60,7 +75,7 @@ export function TopLeftFriendBar({
     const normalized = normalizeUserCode(trimmed);
     onAddFriend(trimmed);
     setCodeInput('');
-    if (normalized !== 'GH-67674L' && normalized !== 'HE-4255I') {
+    if (!normalized.startsWith('GH-') && normalized !== 'HE-4255I') {
       setDrawerOpen(true);
     }
   };

@@ -46,7 +46,10 @@ export function PWAInstallButton() {
               <div className="flex items-center gap-3">
                 <img
                   src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
-                  alt="gang rec"
+                  alt="Ícone do aplicativo gang rec"
+                  width={40}
+                  height={40}
+                  decoding="async"
                   className="w-10 h-10 rounded-full object-cover"
                 />
                 <h3 className="text-base font-display font-semibold text-white">

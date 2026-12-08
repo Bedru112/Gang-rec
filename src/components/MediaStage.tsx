@@ -407,7 +407,10 @@ export const MediaStage = memo(function MediaStage({
           <div className="mx-auto w-20 h-20 rounded-full flex items-center justify-center overflow-hidden">
             <img
               src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
-              alt="gang rec"
+              alt="Logotipo do gang rec"
+              width={80}
+              height={80}
+              decoding="async"
               referrerPolicy="no-referrer"
               className="w-20 h-20 rounded-full object-cover"
             />
@@ -474,7 +477,9 @@ export const MediaStage = memo(function MediaStage({
             <div className="flex items-center gap-3 min-w-0">
               <img
                 src="/assets/gang_server_banner.png"
-                alt="GANG SERVER"
+                alt="Banner oficial do servidor GANG no Discord"
+                loading="lazy"
+                decoding="async"
                 className="h-10 w-18 object-contain rounded-lg bg-black shrink-0"
               />
               <div className="min-w-0">

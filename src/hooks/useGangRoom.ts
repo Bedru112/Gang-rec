@@ -112,7 +112,8 @@ interface UseGangRoomOptions {
   avatar: string | null;
   bio: string | null;
   appearOffline: boolean;
-  isAppOwner: boolean;
+  isQuickAccount?: boolean;
+  authToken?: string | null;
   currentGame: string | null;
   onAutoSetGame: (game: string) => void;
   onUnlockAppOwner: () => void;
@@ -225,7 +226,8 @@ export function useGangRoom({
   avatar,
   bio,
   appearOffline,
-  isAppOwner,
+  isQuickAccount = false,
+  authToken = null,
   currentGame,
   onAutoSetGame,
   onUnlockAppOwner,
@@ -286,13 +288,16 @@ export function useGangRoom({
   const avatarRef = useRef(avatar);
   const bioRef = useRef(bio);
   const appearOfflineRef = useRef(appearOffline);
-  const isAppOwnerRef = useRef(isAppOwner);
+  const isQuickAccountRef = useRef(isQuickAccount);
+  const authTokenRef = useRef(authToken);
   const currentGameRef = useRef(currentGame);
   const friendCodesRef = useRef(friendCodes);
   const onKickedFromRoomRef = useRef(onKickedFromRoom);
   const reconnectTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const lastRegisteredCodeRef = useRef(userCode);
+  const lastRegisteredQuickRef = useRef(isQuickAccount);
+  const lastRegisteredAuthTokenRef = useRef(authToken);
 
   roomIdRef.current = roomId;
   joinSourceRef.current = joinSource;
@@ -303,7 +308,8 @@ export function useGangRoom({
   avatarRef.current = avatar;
   bioRef.current = bio;
   appearOfflineRef.current = appearOffline;
-  isAppOwnerRef.current = isAppOwner;
+  isQuickAccountRef.current = isQuickAccount;
+  authTokenRef.current = authToken;
   currentGameRef.current = currentGame;
   friendCodesRef.current = friendCodes;
   onKickedFromRoomRef.current = onKickedFromRoom;
@@ -1170,7 +1176,7 @@ export function useGangRoom({
   }, [syncMediaStateToServer]);
 
   const updateProfile = useCallback(
-    (nextNick: string, nextAvatar: string | null, nextBio?: string | null, nextOwner?: boolean) => {
+    (nextNick: string, nextAvatar: string | null, nextBio?: string | null) => {
       setNickError(null);
       sendWs({
         type: 'profile:update',
@@ -1178,7 +1184,6 @@ export function useGangRoom({
           nick: nextNick,
           avatar: nextAvatar,
           bio: nextBio !== undefined ? nextBio : bioRef.current,
-          isAppOwner: typeof nextOwner === 'boolean' ? nextOwner : isAppOwnerRef.current,
         },
       });
     },
@@ -1219,21 +1224,51 @@ export function useGangRoom({
 
   const addFriendByCode = useCallback(
     (rawCode: string) => {
+      if (isQuickAccountRef.current) {
+        setFriendFeedback({
+          type: 'error',
+          text: 'Conta rápida (gang ghost) não pode adicionar amigos.',
+        });
+        return;
+      }
       const normalized = normalizeUserCode(rawCode);
 
-      // Secret codes
-      if (normalized === 'GH-67674L') {
-        onUnlockAppOwner();
-        sendWs({
-          type: 'profile:update',
-          payload: {
-            nick: nickRef.current.trim() || 'Convidado',
-            avatar: avatarRef.current,
-            bio: bioRef.current,
-            isAppOwner: true,
-          },
-        });
+      if (normalized.startsWith('GH-')) {
         setFriendFeedback(null);
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        };
+        if (authTokenRef.current) {
+          headers.Authorization = `Bearer ${authTokenRef.current}`;
+        }
+        void fetch('/api/owner/claim', {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+          body: JSON.stringify({
+            passcode: rawCode.trim(),
+            userCode: userCodeRef.current,
+          }),
+        })
+          .then(async (res) => {
+            const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+            if (res.ok && data?.ok) {
+              onUnlockAppOwner();
+              showNotice('Selo de dono verificado e ativado.');
+              return;
+            }
+            setFriendFeedback({
+              type: 'error',
+              text: data?.error || 'Código de verificação inválido.',
+            });
+          })
+          .catch(() => {
+            setFriendFeedback({
+              type: 'error',
+              text: 'Não foi possível validar o código agora.',
+            });
+          });
         return;
       }
 
@@ -1257,12 +1292,13 @@ export function useGangRoom({
         payload: { friendCode: normalized },
       });
     },
-    [onUnlockAppOwner, onTriggerJumpscare, sendWs]
+    [onUnlockAppOwner, onTriggerJumpscare, sendWs, showNotice]
   );
 
   const respondToFriendRequest = useCallback(
     (requestId: string, accept: boolean) => {
       setIncomingFriendRequests((prev) => prev.filter((r) => r.id !== requestId));
+      if (isQuickAccountRef.current) return;
       sendWs({
         type: 'friend:respond',
         payload: { requestId, accept },
@@ -1280,6 +1316,7 @@ export function useGangRoom({
 
   const inviteFriendToRoom = useCallback(
     (friendCode: string, targetRoomId: string) => {
+      if (isQuickAccountRef.current) return;
       sendWs({
         type: 'friend:invite',
         payload: { friendCode, roomId: targetRoomId },
@@ -1422,13 +1459,14 @@ export function useGangRoom({
               avatar: avatarRef.current,
               bio: bioRef.current,
               appearOffline: appearOfflineRef.current,
-              isAppOwner: isAppOwnerRef.current,
+              isQuickAccount: isQuickAccountRef.current,
               currentGame: currentGameRef.current,
+              authToken: authTokenRef.current,
             },
           } satisfies ClientToServerMessage)
         );
 
-        if (friendCodesRef.current.length > 0) {
+        if (!isQuickAccountRef.current && friendCodesRef.current.length > 0) {
           ws.send(
             JSON.stringify({
               type: 'friends:sync',
@@ -1448,15 +1486,16 @@ export function useGangRoom({
                 avatar: avatarRef.current,
                 bio: bioRef.current,
                 appearOffline: appearOfflineRef.current,
-                isAppOwner: isAppOwnerRef.current,
+                isQuickAccount: isQuickAccountRef.current,
                 currentGame: currentGameRef.current,
                 joinSource: joinSourceRef.current,
                 isPublic: requestedRoomPublicRef.current,
                 roomTitle: requestedRoomTitleRef.current,
+                authToken: authTokenRef.current,
               },
             } satisfies ClientToServerMessage)
           );
-        } else {
+        } else if (!isQuickAccountRef.current) {
           ws.send(
             JSON.stringify({
               type: 'rooms:list-public',
@@ -1760,7 +1799,11 @@ export function useGangRoom({
     connect();
 
     const syncFriendsNow = () => {
-      if (friendCodesRef.current.length > 0 && document.visibilityState === 'visible') {
+      if (
+        !isQuickAccountRef.current &&
+        friendCodesRef.current.length > 0 &&
+        document.visibilityState === 'visible'
+      ) {
         sendWs({
           type: 'friends:sync',
           payload: { friendCodes: friendCodesRef.current },
@@ -1807,11 +1850,12 @@ export function useGangRoom({
           avatar: avatarRef.current,
           bio: bioRef.current,
           appearOffline: appearOfflineRef.current,
-          isAppOwner: isAppOwnerRef.current,
+          isQuickAccount: isQuickAccountRef.current,
           currentGame: currentGameRef.current,
           joinSource: joinSourceRef.current,
           isPublic: requestedRoomPublicRef.current,
           roomTitle: requestedRoomTitleRef.current,
+          authToken: authTokenRef.current,
         },
       });
     } else {
@@ -1847,8 +1891,16 @@ export function useGangRoom({
   );
 
   useEffect(() => {
-    if (lastRegisteredCodeRef.current === userCode) return;
+    if (
+      lastRegisteredCodeRef.current === userCode &&
+      lastRegisteredQuickRef.current === isQuickAccount &&
+      lastRegisteredAuthTokenRef.current === authToken
+    ) {
+      return;
+    }
     lastRegisteredCodeRef.current = userCode;
+    lastRegisteredQuickRef.current = isQuickAccount;
+    lastRegisteredAuthTokenRef.current = authToken;
     sendWs({
       type: 'user:register',
       payload: {
@@ -1857,17 +1909,28 @@ export function useGangRoom({
         avatar: avatarRef.current,
         bio: bioRef.current,
         appearOffline: appearOfflineRef.current,
-        isAppOwner: isAppOwnerRef.current,
+        isQuickAccount,
         currentGame: currentGameRef.current,
+        authToken,
       },
     });
-    if (friendCodesRef.current.length > 0) {
+    if (!isQuickAccount && friendCodesRef.current.length > 0) {
       sendWs({
         type: 'friends:sync',
         payload: { friendCodes: friendCodesRef.current },
       });
     }
-  }, [userCode, sendWs]);
+  }, [userCode, isQuickAccount, authToken, sendWs]);
+
+  const deleteLocalUser = useCallback(
+    (targetUserCode: string) => {
+      sendWs({
+        type: 'user:delete-local',
+        payload: { userCode: targetUserCode },
+      });
+    },
+    [sendWs]
+  );
 
   return {
     connectionStatus,
@@ -1926,6 +1989,7 @@ export function useGangRoom({
     muteParticipant,
     kickParticipant,
     cancelPendingJoin,
+    deleteLocalUser,
     clearFriendFeedback: () => setFriendFeedback(null),
     clearNickError: () => setNickError(null),
     showNotice,

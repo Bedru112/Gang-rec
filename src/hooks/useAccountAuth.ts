@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AuthProvidersAvailability,
+  LocalSavedAccountSlot,
   OAuthProvider,
   SavedAccountProfile,
 } from '../types/room';
+import { checkNickAvailability, generateFreshUserCode } from '../utils/avatar';
 
 const OAUTH_CHANNEL_NAME = 'gangrec_oauth_channel';
+const SAVED_SLOTS_STORAGE_KEY = 'gangrec_saved_accounts_v1';
+const ACTIVE_SLOT_STORAGE_KEY = 'gangrec_active_account_id_v1';
+export const MAX_SAVED_ACCOUNTS = 3;
 
 interface LocalSnapshot {
   userCode: string;
@@ -20,6 +25,8 @@ interface LocalSnapshot {
 interface UseAccountAuthOptions {
   localSnapshot: LocalSnapshot;
   onRestoreAccount: (account: SavedAccountProfile) => void;
+  onDeleteLocalUser?: (userCode: string) => void;
+  onAuthTokenChange?: (token: string | null) => void;
   onNotice: (message: string) => void;
 }
 
@@ -62,22 +69,185 @@ function isRunningInIframe(): boolean {
   }
 }
 
+function hasOAuthCallbackParams(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const url = new URL(window.location.href);
+    const normalizedPath = url.pathname.replace(/\/+$/, '');
+    const isDiscordCallbackPath = normalizedPath === '/auth/discord/callback';
+    if (isDiscordCallbackPath && url.searchParams.get('code') && url.searchParams.get('state')) {
+      return true;
+    }
+    return Boolean(url.searchParams.get('auth_code'));
+  } catch {
+    return false;
+  }
+}
+
+function loadSavedSlotsFromStorage(): LocalSavedAccountSlot[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(SAVED_SLOTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const valid: LocalSavedAccountSlot[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      if (typeof item.slotId !== 'string' || typeof item.userCode !== 'string') continue;
+      valid.push({
+        slotId: item.slotId,
+        kind: item.kind === 'discord' ? 'discord' : 'local',
+        accountId: typeof item.accountId === 'string' ? item.accountId : undefined,
+        userCode: item.userCode,
+        nick: typeof item.nick === 'string' && item.nick.trim() ? item.nick : 'Convidado',
+        avatar: typeof item.avatar === 'string' ? item.avatar : null,
+        bio: typeof item.bio === 'string' ? item.bio : null,
+        appearOffline: Boolean(item.appearOffline),
+        isAppOwner: Boolean(item.isAppOwner),
+        friendCodes: Array.isArray(item.friendCodes)
+          ? item.friendCodes.filter((c: unknown): c is string => typeof c === 'string')
+          : [],
+        providers: item.providers && typeof item.providers === 'object' ? item.providers : {},
+        updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
+      });
+      if (valid.length >= MAX_SAVED_ACCOUNTS) break;
+    }
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedSlots(slots: LocalSavedAccountSlot[]) {
+  try {
+    localStorage.setItem(
+      SAVED_SLOTS_STORAGE_KEY,
+      JSON.stringify(slots.slice(0, MAX_SAVED_ACCOUNTS))
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function loadActiveSlotIdFromStorage(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const val = localStorage.getItem(ACTIVE_SLOT_STORAGE_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistActiveSlotId(slotId: string | null) {
+  try {
+    if (slotId) {
+      localStorage.setItem(ACTIVE_SLOT_STORAGE_KEY, slotId);
+    } else {
+      localStorage.removeItem(ACTIVE_SLOT_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function toSlotFromServerAccount(acc: SavedAccountProfile): LocalSavedAccountSlot {
+  return {
+    slotId: acc.accountId,
+    kind: 'discord',
+    accountId: acc.accountId,
+    userCode: acc.userCode,
+    nick: acc.nick,
+    avatar: acc.avatar,
+    bio: acc.bio,
+    appearOffline: acc.appearOffline,
+    isAppOwner: acc.isAppOwner,
+    friendCodes: acc.friendCodes,
+    providers: acc.providers,
+    updatedAt: acc.updatedAt || Date.now(),
+  };
+}
+
+function toSavedProfileFromSlot(slot: LocalSavedAccountSlot): SavedAccountProfile {
+  return {
+    accountId: slot.accountId || slot.slotId,
+    userCode: slot.userCode,
+    nick: slot.nick,
+    avatar: slot.avatar,
+    bio: slot.bio,
+    appearOffline: slot.appearOffline,
+    isAppOwner: slot.isAppOwner,
+    friendCodes: slot.friendCodes,
+    providers: slot.providers,
+    updatedAt: slot.updatedAt,
+  };
+}
+
+function upsertAccountSlot(
+  slots: LocalSavedAccountSlot[],
+  incoming: LocalSavedAccountSlot
+): { nextSlots: LocalSavedAccountSlot[]; added: boolean; limitReached: boolean } {
+  const existingIdx = slots.findIndex(
+    (s) =>
+      s.slotId === incoming.slotId ||
+      s.userCode === incoming.userCode ||
+      (incoming.accountId && s.accountId === incoming.accountId)
+  );
+  if (existingIdx >= 0) {
+    const next = [...slots];
+    next[existingIdx] = incoming;
+    return { nextSlots: next, added: false, limitReached: false };
+  }
+  if (slots.length >= MAX_SAVED_ACCOUNTS) {
+    return { nextSlots: slots, added: false, limitReached: true };
+  }
+  return { nextSlots: [...slots, incoming], added: true, limitReached: false };
+}
+
 export function useAccountAuth({
   localSnapshot,
   onRestoreAccount,
+  onDeleteLocalUser,
+  onAuthTokenChange,
   onNotice,
 }: UseAccountAuthOptions) {
-  const [account, setAccount] = useState<SavedAccountProfile | null>(null);
+  const [savedAccounts, setSavedAccounts] = useState<LocalSavedAccountSlot[]>(() =>
+    loadSavedSlotsFromStorage()
+  );
+  const [activeSlotId, setActiveSlotId] = useState<string | null>(() => {
+    const storedSlots = loadSavedSlotsFromStorage();
+    const storedId = loadActiveSlotIdFromStorage();
+    if (storedId && storedSlots.some((s) => s.slotId === storedId)) {
+      return storedId;
+    }
+    return null;
+  });
   const [providers, setProviders] = useState<AuthProvidersAvailability | null>(null);
   const [authToken, setAuthToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => hasOAuthCallbackParams());
   const [syncing, setSyncing] = useState(false);
   const [connectingProvider, setConnectingProvider] = useState<OAuthProvider | null>(null);
   const [setupPrompt, setSetupPrompt] = useState<OAuthSetupPrompt | null>(null);
 
+  const activeSlot = useMemo(
+    () => savedAccounts.find((s) => s.slotId === activeSlotId) ?? null,
+    [savedAccounts, activeSlotId]
+  );
+
+  const account = useMemo<SavedAccountProfile | null>(
+    () => (activeSlot ? toSavedProfileFromSlot(activeSlot) : null),
+    [activeSlot]
+  );
+
   const authTokenRef = useRef<string | null>(authToken);
   const localSnapshotRef = useRef(localSnapshot);
+  const savedAccountsRef = useRef(savedAccounts);
+  const activeSlotIdRef = useRef(activeSlotId);
+  const activeSlotRef = useRef(activeSlot);
   const onRestoreRef = useRef(onRestoreAccount);
+  const onDeleteLocalUserRef = useRef(onDeleteLocalUser);
+  const onAuthTokenChangeRef = useRef(onAuthTokenChange);
   const onNoticeRef = useRef(onNotice);
   const lastSyncedHashRef = useRef<string>('');
   const lastHandledTokenRef = useRef<string | null>(null);
@@ -87,9 +257,52 @@ export function useAccountAuth({
 
   authTokenRef.current = authToken;
   localSnapshotRef.current = localSnapshot;
+  savedAccountsRef.current = savedAccounts;
+  activeSlotIdRef.current = activeSlotId;
+  activeSlotRef.current = activeSlot;
   onRestoreRef.current = onRestoreAccount;
+  onDeleteLocalUserRef.current = onDeleteLocalUser;
+  onAuthTokenChangeRef.current = onAuthTokenChange;
   onNoticeRef.current = onNotice;
   connectingProviderRef.current = connectingProvider;
+
+  useEffect(() => {
+    onAuthTokenChangeRef.current?.(authToken);
+  }, [authToken]);
+
+  // Immediately align initial profile state with cached active slot (0ms load)
+  const restoredInitialRef = useRef(false);
+  useEffect(() => {
+    if (restoredInitialRef.current) return;
+    restoredInitialRef.current = true;
+    const initialSlot = activeSlotRef.current;
+    if (initialSlot && !hasOAuthCallbackParams()) {
+      const profile = toSavedProfileFromSlot(initialSlot);
+      lastSyncedHashRef.current = buildSnapshotHash(profile);
+      if (
+        localSnapshotRef.current.userCode !== initialSlot.userCode ||
+        (!localSnapshotRef.current.avatar && Boolean(initialSlot.avatar))
+      ) {
+        onRestoreRef.current(profile);
+      }
+    }
+  }, []);
+
+  const updateSavedSlots = useCallback(
+    (updater: (prev: LocalSavedAccountSlot[]) => LocalSavedAccountSlot[]) => {
+      const next = updater(savedAccountsRef.current).slice(0, MAX_SAVED_ACCOUNTS);
+      savedAccountsRef.current = next;
+      persistSavedSlots(next);
+      setSavedAccounts(next);
+    },
+    []
+  );
+
+  const selectActiveSlotId = useCallback((nextId: string | null) => {
+    activeSlotIdRef.current = nextId;
+    setActiveSlotId(nextId);
+    persistActiveSlotId(nextId);
+  }, []);
 
   const buildHeaders = useCallback((tokenOverride?: string | null): HeadersInit => {
     const token = tokenOverride ?? authTokenRef.current;
@@ -104,21 +317,28 @@ export function useAccountAuth({
   }, []);
 
   const syncAccountNow = useCallback(
-    async (tokenOverride?: string | null, silent = true, nickFallback?: string) => {
+    async (
+      tokenOverride?: string | null,
+      silent = true,
+      nickFallback?: string,
+      expectedUserCode?: string
+    ) => {
       const snap = localSnapshotRef.current;
+      const targetCode = expectedUserCode || snap.userCode;
       const resolvedNick = snap.nick.trim() || nickFallback?.trim() || 'Convidado';
       try {
         setSyncing(true);
         const res = await fetch('/api/account/sync', {
           method: 'PUT',
           credentials: 'include',
+          signal: AbortSignal.timeout(6000),
           headers: buildHeaders(tokenOverride),
           body: JSON.stringify({
+            userCode: targetCode,
             nick: resolvedNick,
             avatar: snap.avatar,
             bio: snap.bio ? snap.bio.trim() || null : null,
             appearOffline: snap.appearOffline,
-            isAppOwner: snap.isAppOwner,
             friendCodes: snap.friendCodes,
           }),
         });
@@ -133,12 +353,24 @@ export function useAccountAuth({
         }
         const data = (await res.json()) as { account?: SavedAccountProfile | null };
         if (data.account) {
-          lastSyncedHashRef.current = buildSnapshotHash(data.account);
-          setAccount(data.account);
+          const latestSnap = localSnapshotRef.current;
+          const serverAccount = data.account;
+          const hasNewerLocalAvatar =
+            latestSnap.userCode === serverAccount.userCode &&
+            latestSnap.avatar !== serverAccount.avatar &&
+            latestSnap.avatar !== snap.avatar;
+          const effectiveAccount = hasNewerLocalAvatar
+            ? { ...serverAccount, avatar: latestSnap.avatar }
+            : serverAccount;
+          if (!hasNewerLocalAvatar) {
+            lastSyncedHashRef.current = buildSnapshotHash(serverAccount);
+          }
+          const slot = toSlotFromServerAccount(effectiveAccount);
+          updateSavedSlots((prev) => upsertAccountSlot(prev, slot).nextSlots);
           if (!silent) {
             onNoticeRef.current('Conta sincronizada na nuvem com sucesso.');
           }
-          return data.account;
+          return effectiveAccount;
         }
       } catch {
         // Ignore network errors during background sync
@@ -147,7 +379,51 @@ export function useAccountAuth({
       }
       return null;
     },
-    [buildHeaders]
+    [buildHeaders, updateSavedSlots]
+  );
+
+  const mergeServerAccountWithCache = useCallback(
+    (serverAccount: SavedAccountProfile): { merged: SavedAccountProfile; needsReupload: boolean } => {
+      const cachedSlot = savedAccountsRef.current.find(
+        (s) => s.accountId === serverAccount.accountId || s.userCode === serverAccount.userCode
+      );
+      const localSnap =
+        localSnapshotRef.current.userCode === serverAccount.userCode
+          ? localSnapshotRef.current
+          : null;
+      const cachedAvatar = cachedSlot?.avatar ?? localSnap?.avatar ?? null;
+      const cachedBio = cachedSlot?.bio ?? localSnap?.bio ?? null;
+
+      let nextAvatar = serverAccount.avatar;
+      let needsReupload = false;
+      if (
+        !nextAvatar &&
+        cachedAvatar &&
+        (serverAccount.updatedAt === 0 ||
+          (cachedSlot?.updatedAt ?? 0) >= serverAccount.updatedAt ||
+          Boolean(localSnap?.avatar))
+      ) {
+        nextAvatar = cachedAvatar;
+        needsReupload = true;
+      }
+
+      const nextBio =
+        serverAccount.bio ?? (serverAccount.updatedAt === 0 ? cachedBio : null);
+
+      return {
+        merged: {
+          ...serverAccount,
+          avatar: nextAvatar,
+          bio: nextBio,
+          updatedAt:
+            needsReupload && cachedSlot?.updatedAt
+              ? cachedSlot.updatedAt
+              : serverAccount.updatedAt,
+        },
+        needsReupload,
+      };
+    },
+    []
   );
 
   const finalizeAuthenticatedAccount = useCallback(
@@ -160,6 +436,19 @@ export function useAccountAuth({
         showNotice?: boolean;
       }
     ) => {
+      const existingSlot = savedAccountsRef.current.find(
+        (s) =>
+          s.accountId === loadedAccount.accountId ||
+          s.userCode === loadedAccount.userCode
+      );
+      if (!existingSlot && savedAccountsRef.current.length >= MAX_SAVED_ACCOUNTS) {
+        onNoticeRef.current(
+          `Limite máximo de ${MAX_SAVED_ACCOUNTS} contas salvas atingido. Saia ou apague uma conta antes.`
+        );
+        return null;
+      }
+
+      let finalAccount = loadedAccount;
       if (options.isNewAccount) {
         const snap = localSnapshotRef.current;
         const serverNick = loadedAccount.nick?.trim() || '';
@@ -168,12 +457,24 @@ export function useAccountAuth({
         const synced = await syncAccountNow(
           options.tokenOverride,
           true,
-          shouldAdoptDiscordNick ? serverNick : undefined
+          shouldAdoptDiscordNick ? serverNick : undefined,
+          loadedAccount.userCode
         );
-        const finalAccount = synced ?? loadedAccount;
+        finalAccount = synced ?? {
+          ...loadedAccount,
+          avatar: snap.avatar ?? loadedAccount.avatar,
+          bio: snap.bio ?? loadedAccount.bio,
+        };
         lastSyncedHashRef.current = buildSnapshotHash(finalAccount);
-        setAccount(finalAccount);
-        if (shouldAdoptDiscordNick || !synced) {
+        const slot = toSlotFromServerAccount(finalAccount);
+        updateSavedSlots((prev) => upsertAccountSlot(prev, slot).nextSlots);
+        selectActiveSlotId(slot.slotId);
+        if (
+          shouldAdoptDiscordNick ||
+          !synced ||
+          finalAccount.userCode !== snap.userCode ||
+          finalAccount.avatar !== snap.avatar
+        ) {
           onRestoreRef.current({
             ...finalAccount,
             friendCodes: snap.friendCodes,
@@ -189,17 +490,24 @@ export function useAccountAuth({
         return finalAccount;
       }
 
-      lastSyncedHashRef.current = buildSnapshotHash(loadedAccount);
-      setAccount(loadedAccount);
+      const { merged, needsReupload } = mergeServerAccountWithCache(loadedAccount);
+      finalAccount = merged;
+      lastSyncedHashRef.current = buildSnapshotHash(finalAccount);
+      const slot = toSlotFromServerAccount(finalAccount);
+      updateSavedSlots((prev) => upsertAccountSlot(prev, slot).nextSlots);
+      selectActiveSlotId(slot.slotId);
       if (options.restoreOnLoad) {
-        onRestoreRef.current(loadedAccount);
+        onRestoreRef.current(finalAccount);
         if (options.showNotice) {
-          onNoticeRef.current(`Conta ${loadedAccount.userCode} restaurada via Discord!`);
+          onNoticeRef.current(`Conta ${finalAccount.userCode} restaurada via Discord!`);
         }
       }
-      return loadedAccount;
+      if (needsReupload) {
+        void syncAccountNow(options.tokenOverride, true, undefined, finalAccount.userCode);
+      }
+      return finalAccount;
     },
-    [syncAccountNow]
+    [mergeServerAccountWithCache, selectActiveSlotId, syncAccountNow, updateSavedSlots]
   );
 
   const fetchCurrentAccount = useCallback(
@@ -213,12 +521,12 @@ export function useAccountAuth({
         const res = await fetch('/api/account/me', {
           credentials: 'include',
           cache: 'no-store',
+          signal: AbortSignal.timeout(4500),
           headers: buildHeaders(options?.tokenOverride),
         });
         if (!res.ok) return null;
         const data = (await res.json()) as { account?: SavedAccountProfile | null };
         if (!data.account) {
-          setAccount(null);
           return null;
         }
         return await finalizeAuthenticatedAccount(data.account, {
@@ -275,13 +583,16 @@ export function useAccountAuth({
         }
 
         const originParam = encodeURIComponent(window.location.origin);
-        const provPromise = fetch(`/api/auth/providers?origin=${originParam}`);
+        const provPromise = fetch(`/api/auth/providers?origin=${originParam}`, {
+          signal: AbortSignal.timeout(4500),
+        });
 
         if (oauthCode && oauthState) {
           const completeRes = await fetch('/api/auth/complete', {
             method: 'POST',
             credentials: 'include',
             cache: 'no-store',
+            signal: AbortSignal.timeout(8000),
             headers: {
               'Content-Type': 'application/json',
               'X-Requested-With': 'XMLHttpRequest',
@@ -310,8 +621,8 @@ export function useAccountAuth({
             const errJson = (await completeRes.json().catch(() => null)) as { error?: string } | null;
             onNoticeRef.current(errJson?.error || 'Não foi possível finalizar o login com Discord.');
           }
-          const provRes = await provPromise;
-          if (!cancelled && provRes.ok) {
+          const provRes = await provPromise.catch(() => null);
+          if (!cancelled && provRes && provRes.ok) {
             setProviders((await provRes.json()) as AuthProvidersAvailability);
           }
           return;
@@ -322,6 +633,7 @@ export function useAccountAuth({
             method: 'POST',
             credentials: 'include',
             cache: 'no-store',
+            signal: AbortSignal.timeout(8000),
             headers: {
               'Content-Type': 'application/json',
               'X-Requested-With': 'XMLHttpRequest',
@@ -350,30 +662,53 @@ export function useAccountAuth({
             const errJson = (await exchangeRes.json().catch(() => null)) as { error?: string } | null;
             onNoticeRef.current(errJson?.error || 'Não foi possível finalizar o login com Discord.');
           }
-          const provRes = await provPromise;
-          if (!cancelled && provRes.ok) {
+          const provRes = await provPromise.catch(() => null);
+          if (!cancelled && provRes && provRes.ok) {
             setProviders((await provRes.json()) as AuthProvidersAvailability);
           }
           return;
         }
 
+        // Background verification (UI is already unblocked for 0ms startup)
         const [provRes, meRes] = await Promise.all([
-          provPromise,
+          provPromise.catch(() => null),
           fetch('/api/account/me', {
             credentials: 'include',
             cache: 'no-store',
+            signal: AbortSignal.timeout(4500),
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
-          }),
+          }).catch(() => null),
         ]);
-        if (!cancelled && provRes.ok) {
+        if (!cancelled && provRes && provRes.ok) {
           setProviders((await provRes.json()) as AuthProvidersAvailability);
         }
-        if (!cancelled && meRes.ok) {
+        if (!cancelled && meRes && meRes.ok) {
           const meData = (await meRes.json()) as { account?: SavedAccountProfile | null };
           if (meData.account) {
-            lastSyncedHashRef.current = buildSnapshotHash(meData.account);
-            setAccount(meData.account);
-            onRestoreRef.current(meData.account);
+            const currentActive = activeSlotRef.current;
+            // Only auto-activate server Discord account if user isn't currently on an explicit local account
+            const shouldActivate =
+              !currentActive ||
+              (currentActive.kind === 'discord' && currentActive.accountId === meData.account.accountId);
+
+            const { merged, needsReupload } = mergeServerAccountWithCache(meData.account);
+            const serverSlot = toSlotFromServerAccount(merged);
+            updateSavedSlots((prev) => upsertAccountSlot(prev, serverSlot).nextSlots);
+
+            if (
+              shouldActivate &&
+              (savedAccountsRef.current.length < MAX_SAVED_ACCOUNTS ||
+                savedAccountsRef.current.some(
+                  (s) => s.accountId === merged.accountId || s.userCode === merged.userCode
+                ))
+            ) {
+              lastSyncedHashRef.current = buildSnapshotHash(merged);
+              selectActiveSlotId(serverSlot.slotId);
+              onRestoreRef.current(merged);
+              if (needsReupload) {
+                void syncAccountNow(undefined, true, undefined, merged.userCode);
+              }
+            }
           }
         }
       } catch {
@@ -386,7 +721,7 @@ export function useAccountAuth({
     return () => {
       cancelled = true;
     };
-  }, [finalizeAuthenticatedAccount]);
+  }, [finalizeAuthenticatedAccount, mergeServerAccountWithCache, selectActiveSlotId, syncAccountNow, updateSavedSlots]);
 
   const handleOAuthPayload = useCallback(
     (data: OAuthPopupMessage | null) => {
@@ -517,18 +852,40 @@ export function useAccountAuth({
     };
   }, [connectingProvider, fetchCurrentAccount, handleOAuthPayload]);
 
-  // Debounced auto-sync whenever profile or friends change while logged in
+  // Keep active slot in sync locally AND debounce-sync Discord accounts to server
   useEffect(() => {
-    if (!account) return;
+    if (!activeSlot) return;
+    if (localSnapshot.userCode !== activeSlot.userCode) return;
+
     const payloadHash = buildSnapshotHash(localSnapshot);
     if (payloadHash === lastSyncedHashRef.current) return;
 
-    const timer = window.setTimeout(() => {
+    const avatarChanged = localSnapshot.avatar !== activeSlot.avatar;
+    // Immediately keep the active slot's local record up to date
+    const updatedSlot: LocalSavedAccountSlot = {
+      ...activeSlot,
+      nick: localSnapshot.nick.trim() || activeSlot.nick,
+      avatar: localSnapshot.avatar,
+      bio: localSnapshot.bio ? localSnapshot.bio.trim() || null : null,
+      appearOffline: localSnapshot.appearOffline,
+      isAppOwner: localSnapshot.isAppOwner,
+      friendCodes: localSnapshot.friendCodes,
+      updatedAt: Date.now(),
+    };
+    updateSavedSlots((prev) => upsertAccountSlot(prev, updatedSlot).nextSlots);
+
+    if (activeSlot.kind !== 'discord') {
       lastSyncedHashRef.current = payloadHash;
-      void syncAccountNow(undefined, true);
-    }, 1200);
+      return;
+    }
+
+    const expectedCode = activeSlot.userCode;
+    const delay = avatarChanged ? 120 : 850;
+    const timer = window.setTimeout(() => {
+      void syncAccountNow(undefined, true, undefined, expectedCode);
+    }, delay);
     return () => clearTimeout(timer);
-  }, [account, localSnapshot, syncAccountNow]);
+  }, [activeSlot, localSnapshot, syncAccountNow, updateSavedSlots]);
 
   const connectWithProvider = useCallback(
     async (provider: OAuthProvider) => {
@@ -537,13 +894,21 @@ export function useAccountAuth({
         setSetupPrompt(null);
         const inIframe = isRunningInIframe();
         const originParam = encodeURIComponent(window.location.origin);
-        const codeParam = encodeURIComponent(localSnapshotRef.current.userCode);
+        const currentSlot = activeSlotRef.current;
+        const draftCode =
+          currentSlot?.kind === 'local'
+            ? currentSlot.userCode
+            : savedAccountsRef.current.length > 0
+              ? generateFreshUserCode()
+              : localSnapshotRef.current.userCode;
+        const codeParam = encodeURIComponent(draftCode);
         const modeParam = inIframe ? 'popup' : 'redirect';
         const res = await fetch(
           `/api/auth/${provider}/url?origin=${originParam}&userCode=${codeParam}&mode=${modeParam}`,
           {
             credentials: 'include',
             cache: 'no-store',
+            signal: AbortSignal.timeout(5000),
             headers: buildHeaders(),
           }
         );
@@ -595,48 +960,261 @@ export function useAccountAuth({
     [buildHeaders]
   );
 
-  const logoutAccount = useCallback(async () => {
-    try {
-      await fetch('/api/account/logout', {
+  const createLocalAccount = useCallback(
+    async (
+      nickInput: string,
+      avatarInput: string | null = null
+    ): Promise<{ ok: boolean; error?: string; slot?: LocalSavedAccountSlot }> => {
+      if (savedAccountsRef.current.length >= MAX_SAVED_ACCOUNTS) {
+        return {
+          ok: false,
+          error: `Limite máximo de ${MAX_SAVED_ACCOUNTS} contas atingido. Saia ou apague uma conta antes.`,
+        };
+      }
+
+      const trimmed = nickInput.trim().replace(/\s+/g, ' ').slice(0, 24);
+      if (!trimmed) {
+        return { ok: false, error: 'Digite um nick para criar sua conta.' };
+      }
+
+      let freshCode = generateFreshUserCode();
+      const existingCodes = new Set(savedAccountsRef.current.map((s) => s.userCode));
+      while (existingCodes.has(freshCode)) {
+        freshCode = generateFreshUserCode();
+      }
+
+      const check = await checkNickAvailability(trimmed, freshCode);
+      if (!check.available) {
+        return {
+          ok: false,
+          error: check.error || 'Esse nome de usuário já está em uso. Escolha outro.',
+        };
+      }
+
+      const newSlot: LocalSavedAccountSlot = {
+        slotId: `local:${freshCode}`,
+        kind: 'local',
+        userCode: freshCode,
+        nick: trimmed,
+        avatar: avatarInput,
+        bio: null,
+        appearOffline: false,
+        isAppOwner: false,
+        friendCodes: [],
+        providers: {},
+        updatedAt: Date.now(),
+      };
+
+      const profile = toSavedProfileFromSlot(newSlot);
+      lastSyncedHashRef.current = buildSnapshotHash(profile);
+      updateSavedSlots((prev) => upsertAccountSlot(prev, newSlot).nextSlots);
+      selectActiveSlotId(newSlot.slotId);
+      onRestoreRef.current(profile);
+
+      // Pause Discord active session on cookie (keeping authorized accounts for quick switch back)
+      void fetch('/api/auth/switch', {
         method: 'POST',
         credentials: 'include',
         headers: buildHeaders(),
-      });
-    } catch {
-      // ignore
-    }
-    activePollIdRef.current = null;
-    lastHandledTokenRef.current = null;
-    setAuthToken(null);
-    setAccount(null);
-    onNoticeRef.current('Você saiu da conta salva.');
-  }, [buildHeaders]);
+        body: JSON.stringify({ targetAccountId: null }),
+      }).catch(() => {});
 
-  const deleteSavedAccount = useCallback(async () => {
-    try {
-      const res = await fetch('/api/account', {
-        method: 'DELETE',
-        credentials: 'include',
-        headers: buildHeaders(),
-      });
-      if (!res.ok) {
-        onNoticeRef.current('Não foi possível excluir a conta salva no servidor.');
+      onNoticeRef.current(`Conta local ${freshCode} criada!`);
+      return { ok: true, slot: newSlot };
+    },
+    [buildHeaders, selectActiveSlotId, updateSavedSlots]
+  );
+
+  const switchAccount = useCallback(
+    async (targetSlotId: string): Promise<boolean> => {
+      const target = savedAccountsRef.current.find((s) => s.slotId === targetSlotId);
+      if (!target) return false;
+
+      // Save latest snapshot of current active slot before switching
+      const current = activeSlotRef.current;
+      if (current && localSnapshotRef.current.userCode === current.userCode) {
+        const snap = localSnapshotRef.current;
+        const flushed: LocalSavedAccountSlot = {
+          ...current,
+          nick: snap.nick.trim() || current.nick,
+          avatar: snap.avatar,
+          bio: snap.bio ? snap.bio.trim() || null : null,
+          appearOffline: snap.appearOffline,
+          isAppOwner: snap.isAppOwner,
+          friendCodes: snap.friendCodes,
+          updatedAt: Date.now(),
+        };
+        updateSavedSlots((prev) => upsertAccountSlot(prev, flushed).nextSlots);
+      }
+
+      const profile = toSavedProfileFromSlot(target);
+      lastSyncedHashRef.current = buildSnapshotHash(profile);
+      selectActiveSlotId(target.slotId);
+      onRestoreRef.current(profile);
+
+      try {
+        const res = await fetch('/api/auth/switch', {
+          method: 'POST',
+          credentials: 'include',
+          signal: AbortSignal.timeout(4500),
+          headers: buildHeaders(),
+          body: JSON.stringify({
+            targetAccountId:
+              target.kind === 'discord' ? target.accountId || target.slotId : null,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            account?: SavedAccountProfile | null;
+            token?: string | null;
+          };
+          if (typeof data.token === 'string' && data.token) {
+            lastHandledTokenRef.current = data.token;
+            setAuthToken(data.token);
+          }
+          if (data.account) {
+            const { merged, needsReupload } = mergeServerAccountWithCache(data.account);
+            const refreshedSlot = toSlotFromServerAccount(merged);
+            lastSyncedHashRef.current = buildSnapshotHash(merged);
+            updateSavedSlots((prev) => upsertAccountSlot(prev, refreshedSlot).nextSlots);
+            onRestoreRef.current(merged);
+            if (needsReupload) {
+              void syncAccountNow(
+                typeof data.token === 'string' ? data.token : undefined,
+                true,
+                undefined,
+                merged.userCode
+              );
+            }
+          }
+        }
+      } catch {
+        // Offline or network hiccup: local cached account still switched cleanly!
+      }
+
+      onNoticeRef.current(`Trocado para a conta ${target.nick} (${target.userCode}).`);
+      return true;
+    },
+    [buildHeaders, mergeServerAccountWithCache, selectActiveSlotId, syncAccountNow, updateSavedSlots]
+  );
+
+  const logoutAccount = useCallback(
+    async (targetSlotId?: string) => {
+      const slotIdToRemove = targetSlotId ?? activeSlotIdRef.current;
+      const targetSlot = slotIdToRemove
+        ? savedAccountsRef.current.find((s) => s.slotId === slotIdToRemove)
+        : activeSlotRef.current;
+
+      if (targetSlot?.kind === 'discord') {
+        try {
+          await fetch('/api/account/logout', {
+            method: 'POST',
+            credentials: 'include',
+            signal: AbortSignal.timeout(4500),
+            headers: buildHeaders(),
+            body: JSON.stringify({ accountId: targetSlot.accountId || targetSlot.slotId }),
+          });
+        } catch {
+          // ignore
+        }
+      } else if (!targetSlot) {
+        try {
+          await fetch('/api/account/logout', {
+            method: 'POST',
+            credentials: 'include',
+            signal: AbortSignal.timeout(4500),
+            headers: buildHeaders(),
+          });
+        } catch {
+          // ignore
+        }
+      }
+
+      if (slotIdToRemove) {
+        updateSavedSlots((prev) => prev.filter((s) => s.slotId !== slotIdToRemove));
+      }
+
+      const removingActive = !targetSlotId || targetSlotId === activeSlotIdRef.current;
+      if (removingActive) {
+        activePollIdRef.current = null;
+        lastHandledTokenRef.current = null;
+        setAuthToken(null);
+        selectActiveSlotId(null);
+        onNoticeRef.current('Você saiu da conta salva.');
+      } else if (targetSlot) {
+        onNoticeRef.current(`Conta ${targetSlot.nick} removida deste navegador.`);
+      }
+    },
+    [buildHeaders, selectActiveSlotId, updateSavedSlots]
+  );
+
+  const deleteSavedAccount = useCallback(
+    async (targetSlotId?: string) => {
+      const slotIdToDelete = targetSlotId ?? activeSlotIdRef.current;
+      const targetSlot = slotIdToDelete
+        ? savedAccountsRef.current.find((s) => s.slotId === slotIdToDelete)
+        : activeSlotRef.current;
+
+      if (targetSlot?.kind === 'local') {
+        onDeleteLocalUserRef.current?.(targetSlot.userCode);
+        updateSavedSlots((prev) => prev.filter((s) => s.slotId !== targetSlot.slotId));
+        if (!targetSlotId || targetSlotId === activeSlotIdRef.current) {
+          selectActiveSlotId(null);
+        }
+        onNoticeRef.current('Conta local apagada deste dispositivo.');
+        return true;
+      }
+
+      try {
+        const res = await fetch('/api/account', {
+          method: 'DELETE',
+          credentials: 'include',
+          signal: AbortSignal.timeout(5000),
+          headers: buildHeaders(),
+          body: JSON.stringify({
+            accountId: targetSlot?.accountId || targetSlot?.slotId || undefined,
+          }),
+        });
+        if (!res.ok && res.status !== 401 && res.status !== 404) {
+          onNoticeRef.current('Não foi possível excluir a conta salva no servidor.');
+          return false;
+        }
+        if (slotIdToDelete) {
+          updateSavedSlots((prev) => prev.filter((s) => s.slotId !== slotIdToDelete));
+        }
+        if (!targetSlotId || targetSlotId === activeSlotIdRef.current) {
+          activePollIdRef.current = null;
+          lastHandledTokenRef.current = null;
+          setAuthToken(null);
+          selectActiveSlotId(null);
+        }
+        onNoticeRef.current('Conta salva removida conforme a LGPD.');
+        return true;
+      } catch {
+        onNoticeRef.current('Erro de conexão ao excluir conta salva.');
         return false;
       }
-      activePollIdRef.current = null;
-      lastHandledTokenRef.current = null;
-      setAuthToken(null);
-      setAccount(null);
-      onNoticeRef.current('Conta salva removida do servidor conforme a LGPD.');
-      return true;
-    } catch {
-      onNoticeRef.current('Erro de conexão ao excluir conta salva.');
-      return false;
-    }
-  }, [buildHeaders]);
+    },
+    [buildHeaders, selectActiveSlotId, updateSavedSlots]
+  );
+
+  const enterGuestMode = useCallback(() => {
+    selectActiveSlotId(null);
+    lastSyncedHashRef.current = '';
+    void fetch('/api/auth/switch', {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildHeaders(),
+      body: JSON.stringify({ targetAccountId: null }),
+    }).catch(() => {});
+  }, [buildHeaders, selectActiveSlotId]);
 
   return {
     account,
+    activeSlot,
+    savedAccounts,
+    maxSavedAccounts: MAX_SAVED_ACCOUNTS,
+    authToken,
     providers,
     loading,
     syncing,
@@ -644,6 +1222,9 @@ export function useAccountAuth({
     setupPrompt,
     dismissSetupPrompt: () => setSetupPrompt(null),
     connectWithProvider,
+    createLocalAccount,
+    switchAccount,
+    enterGuestMode,
     syncAccountNow: () => syncAccountNow(undefined, false),
     logoutAccount,
     deleteSavedAccount,

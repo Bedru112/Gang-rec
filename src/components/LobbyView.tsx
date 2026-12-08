@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Ghost,
   Globe,
   Link2,
   Loader2,
@@ -19,7 +20,14 @@ import {
   Users,
 } from 'lucide-react';
 import type { JoinStatus } from '../hooks/useGangRoom';
-import type { OAuthProvider, PublicRoomItem, SavedAccountProfile } from '../types/room';
+import {
+  QUICK_ACCOUNT_AVATAR,
+  QUICK_ACCOUNT_NICK,
+  type LocalSavedAccountSlot,
+  type OAuthProvider,
+  type PublicRoomItem,
+  type SavedAccountProfile,
+} from '../types/room';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import type { FriendProfile, JoinSource, RoomSummary } from '../types/room';
 import {
@@ -37,13 +45,20 @@ import { TopLeftFriendBar } from './TopLeftFriendBar';
 
 interface LobbyAccountAuthProps {
   account: SavedAccountProfile | null;
+  activeSlot: LocalSavedAccountSlot | null;
+  savedAccounts: LocalSavedAccountSlot[];
+  maxSavedAccounts: number;
   syncing: boolean;
   connectingProvider: OAuthProvider | null;
   setupPrompt: OAuthSetupPrompt | null;
   connectWithProvider: (provider: OAuthProvider) => void;
+  createLocalAccount: (
+    nick: string
+  ) => Promise<{ ok: boolean; error?: string; slot?: LocalSavedAccountSlot }>;
+  switchAccount: (slotId: string) => Promise<boolean>;
   syncAccountNow: () => void;
-  logoutAccount: () => void;
-  deleteSavedAccount: () => Promise<boolean>;
+  logoutAccount: (slotId?: string) => void;
+  deleteSavedAccount: (slotId?: string) => Promise<boolean>;
   dismissSetupPrompt: () => void;
 }
 
@@ -78,6 +93,8 @@ interface LobbyViewProps {
   onRequestFriendScreen: (friendCode: string) => void;
   onClearFriendFeedback: () => void;
   accountAuth: LobbyAccountAuthProps;
+  isQuickAccount?: boolean;
+  onExitQuickAccount?: () => void;
   onOpenWelcome?: () => void;
   onOpenLegal: (tab: LegalTab) => void;
   onReopenCookieBanner: () => void;
@@ -110,6 +127,8 @@ export function LobbyView({
   onRequestFriendScreen,
   onClearFriendFeedback,
   accountAuth,
+  isQuickAccount = false,
+  onExitQuickAccount,
   onOpenWelcome,
   onOpenLegal,
   onReopenCookieBanner,
@@ -128,6 +147,10 @@ export function LobbyView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    if (isQuickAccount) {
+      setLiveNickError(null);
+      return;
+    }
     const trimmed = nick.trim();
     if (!trimmed || trimmed.toLowerCase() === 'convidado') {
       setLiveNickError(null);
@@ -146,11 +169,12 @@ export function LobbyView({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [nick, userCode]);
+  }, [isQuickAccount, nick, userCode]);
 
   useEffect(() => {
+    if (isQuickAccount) return;
     onRefreshPublicRooms();
-  }, [onRefreshPublicRooms]);
+  }, [isQuickAccount, onRefreshPublicRooms]);
 
   useEffect(() => {
     if (!invitedRoomCode) {
@@ -205,6 +229,11 @@ export function LobbyView({
   };
 
   const ensureValidNick = async (): Promise<boolean> => {
+    if (isQuickAccount) {
+      setLiveNickError(null);
+      setFormError(null);
+      return true;
+    }
     if (!nick.trim()) {
       setFormError('Digite seu nick antes de entrar na sala.');
       return false;
@@ -224,13 +253,18 @@ export function LobbyView({
   const handleCreateRoom = async () => {
     if (!(await ensureValidNick())) return;
     const code = generateRoomCode();
+    const allowPublic = !isQuickAccount && createAsPublic;
     onEnterRoom(code, 'link', {
-      isPublic: createAsPublic,
-      roomTitle: createAsPublic ? publicRoomTitle.trim() || null : null,
+      isPublic: allowPublic,
+      roomTitle: allowPublic ? publicRoomTitle.trim() || null : null,
     });
   };
 
   const handleJoinPublicRoom = async (roomId: string) => {
+    if (isQuickAccount) {
+      setFormError('Conta rápida não tem acesso a servidores públicos.');
+      return;
+    }
     if (!(await ensureValidNick())) return;
     onEnterRoom(roomId, 'public');
   };
@@ -329,12 +363,22 @@ export function LobbyView({
               onClick={(e) => {
                 e.preventDefault();
                 onClearInvite();
+                if (isQuickAccount && onExitQuickAccount) {
+                  onExitQuickAccount();
+                } else {
+                  onOpenWelcome?.();
+                }
               }}
-              className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
+              title="Voltar para a tela inicial"
+              aria-label="Voltar para a tela inicial do gang rec"
+              className="flex items-center gap-2.5 whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity"
             >
               <img
                 src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
-                alt="gang rec"
+                alt="Logotipo do gang rec"
+                width={36}
+                height={36}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="h-9 w-9 rounded-full object-cover shrink-0"
               />
@@ -348,10 +392,15 @@ export function LobbyView({
               friends={friends}
               friendFeedback={friendFeedback}
               activeRoomId={null}
+              isQuickAccount={isQuickAccount}
               onAddFriend={onAddFriend}
               onRemoveFriend={onRemoveFriend}
               onInviteFriend={() => {}}
               onJoinFriendRoom={async (targetRoomId) => {
+                if (isQuickAccount) {
+                  setFormError('Conta rápida só entra em calls por link.');
+                  return;
+                }
                 if (!(await ensureValidNick())) return;
                 onEnterRoom(targetRoomId, 'friends');
               }}
@@ -361,17 +410,33 @@ export function LobbyView({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {onOpenWelcome && (
+            {isQuickAccount && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-medium text-zinc-200 whitespace-nowrap shrink-0">
+                <Ghost className="w-3.5 h-3.5 text-zinc-300" />
+                <span>Conta rápida</span>
+              </span>
+            )}
+            {(isQuickAccount ? onExitQuickAccount || onOpenWelcome : onOpenWelcome) && (
               <button
                 type="button"
-                onClick={onOpenWelcome}
+                onClick={isQuickAccount ? onExitQuickAccount || onOpenWelcome : onOpenWelcome}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
-                title="Voltar para a tela inicial da conta"
+                title={
+                  isQuickAccount
+                    ? 'Sair do modo conta rápida e voltar para a tela inicial'
+                    : 'Voltar para a tela inicial da conta'
+                }
               >
-                {accountAuth.account && (
+                {!isQuickAccount && accountAuth.account && (
                   <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                 )}
-                <span>{accountAuth.account ? 'Minha conta' : 'Tela inicial'}</span>
+                <span>
+                  {isQuickAccount
+                    ? 'Sair do gang ghost'
+                    : accountAuth.account
+                      ? 'Minha conta'
+                      : 'Tela inicial'}
+                </span>
               </button>
             )}
             <PWAInstallButton />
@@ -381,7 +446,7 @@ export function LobbyView({
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
-              Criar sala
+              {isQuickAccount ? 'Criar call' : 'Criar sala'}
             </button>
           </div>
         </div>
@@ -407,13 +472,15 @@ export function LobbyView({
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-lg font-display font-semibold text-white">
-                    Seu perfil
+                    {isQuickAccount ? 'Conta rápida (gang ghost)' : 'Seu perfil'}
                   </h2>
                   <p className="text-sm text-zinc-400">
-                    Foto, nick, código fixo e visibilidade online.
+                    {isQuickAccount
+                      ? 'Perfil travado: foto padrão da gang, sem bio e sem adicionar amigos.'
+                      : 'Foto, nick, código fixo e visibilidade online.'}
                   </p>
                 </div>
-                {nick.trim() && (
+                {!isQuickAccount && nick.trim() && (
                   <OwnerName
                     nick={nick.trim()}
                     isAppOwner={isAppOwner}
@@ -422,191 +489,253 @@ export function LobbyView({
                 )}
               </div>
 
-              <div className="flex items-center gap-5">
-                <div className="relative shrink-0">
-                  <Avatar src={avatar} nick={nick || 'GR'} size="xl" />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="absolute -bottom-1 -right-1 p-2 rounded-full bg-white text-black hover:bg-zinc-200 transition-colors shadow-md"
-                    title="Enviar foto de perfil"
-                    aria-label="Enviar foto de perfil"
-                  >
-                    <Camera className="w-4 h-4" />
-                  </button>
-                </div>
+              {isQuickAccount ? (
+                <>
+                  <div className="flex items-center gap-4">
+                    <Avatar
+                      src={QUICK_ACCOUNT_AVATAR}
+                      nick={QUICK_ACCOUNT_NICK}
+                      size="xl"
+                    />
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] font-medium text-zinc-300">
+                        <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
+                        <span>Foto padrão da gang</span>
+                      </div>
+                      <p className="text-xs text-zinc-500">
+                        Não é possível alterar foto, nome ou bio na conta rápida.
+                      </p>
+                    </div>
+                  </div>
 
-                <div className="space-y-2 min-w-0">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    className="hidden"
-                  />
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="px-3.5 py-2 rounded-xl bg-zinc-800 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors whitespace-nowrap"
-                    >
-                      {avatar ? 'Trocar foto' : 'Escolher foto'}
-                    </button>
-                    {avatar && (
+                  <div className="space-y-2.5">
+                    <div>
+                      <div className="block text-xs font-medium text-zinc-400 mb-1.5">
+                        Seu nick
+                      </div>
+                      <div className="flex items-center justify-between gap-2 px-4 py-3 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white">
+                        <span className="font-medium">{QUICK_ACCOUNT_NICK}</span>
+                        <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                      </div>
+                    </div>
+
+                    <div className="px-4 py-2.5 rounded-xl bg-[#070709] border border-zinc-800/80 text-xs text-zinc-500">
+                      Sem bio disponível na conta rápida.
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#070709] border border-zinc-800/90 p-4 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <Ghost className="w-4 h-4 text-zinc-300 mt-0.5 shrink-0" />
+                      <div className="text-xs text-zinc-400 leading-relaxed">
+                        Modo conta rápida ativo: você pode criar calls privadas e entrar por link, sem adicionar amigos e sem acesso a servidores públicos.
+                      </div>
+                    </div>
+                    {(onExitQuickAccount || onOpenWelcome) && (
                       <button
                         type="button"
-                        onClick={() => onUpdateProfile(nick, null, bio)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-red-400 hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
+                        onClick={onExitQuickAccount || onOpenWelcome}
+                        className="w-full py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition-colors"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Remover
+                        Sair da conta rápida
                       </button>
                     )}
                   </div>
-                  <p className="text-xs text-zinc-500">
-                    JPG, PNG ou WebP · ajustada automaticamente
-                  </p>
-                  {uploadError && <p className="text-xs text-red-400">{uploadError}</p>}
-                </div>
-              </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-5">
+                    <div className="relative shrink-0">
+                      <Avatar src={avatar} nick={nick || 'GR'} size="xl" />
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="absolute -bottom-1 -right-1 p-2 rounded-full bg-white text-black hover:bg-zinc-200 transition-colors shadow-md"
+                        title="Enviar foto de perfil"
+                        aria-label="Enviar foto de perfil"
+                      >
+                        <Camera className="w-4 h-4" />
+                      </button>
+                    </div>
 
-              <div className="space-y-2.5">
-                <div>
-                  <label
-                    htmlFor="lobby-nick"
-                    className="block text-xs font-medium text-zinc-400 mb-1.5"
-                  >
-                    Seu nick
-                  </label>
-                  <input
-                    id="lobby-nick"
-                    type="text"
-                    value={nick}
-                    onChange={(e) => {
-                      setFormError(null);
-                      setLiveNickError(null);
-                      onClearNickError?.();
-                      onUpdateProfile(e.target.value, avatar, bio);
-                    }}
-                    maxLength={24}
-                    placeholder="Digite seu nick"
-                    className={`w-full px-4 py-3 rounded-xl bg-[#070709] border text-sm placeholder:text-zinc-600 focus:outline-none transition-colors ${
-                      liveNickError || nickError
-                        ? 'border-red-500/80 focus:border-red-400'
-                        : 'border-zinc-800 focus:border-zinc-500'
-                    } ${isAppOwner ? 'text-purple-400 font-semibold' : 'text-white'}`}
-                  />
-                  {(liveNickError || nickError) && (
-                    <p className="mt-1.5 text-xs text-red-400 font-medium">
-                      {liveNickError || nickError}
-                    </p>
-                  )}
-                </div>
+                    <div className="space-y-2 min-w-0">
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleFileChange}
+                        className="hidden"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="px-3.5 py-2 rounded-xl bg-zinc-800 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors whitespace-nowrap"
+                        >
+                          {avatar ? 'Trocar foto' : 'Escolher foto'}
+                        </button>
+                        {avatar && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdateProfile(nick, null, bio)}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-red-400 hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Remover
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-xs text-zinc-500">
+                        JPG, PNG ou WebP · ajustada automaticamente
+                      </p>
+                      {uploadError && <p className="text-xs text-red-400">{uploadError}</p>}
+                    </div>
+                  </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label
-                      htmlFor="lobby-bio"
-                      className="block text-xs font-medium text-zinc-400"
+                  <div className="space-y-2.5">
+                    <div>
+                      <label
+                        htmlFor="lobby-nick"
+                        className="block text-xs font-medium text-zinc-400 mb-1.5"
+                      >
+                        Seu nick
+                      </label>
+                      <input
+                        id="lobby-nick"
+                        type="text"
+                        value={nick}
+                        onChange={(e) => {
+                          setFormError(null);
+                          setLiveNickError(null);
+                          onClearNickError?.();
+                          onUpdateProfile(e.target.value, avatar, bio);
+                        }}
+                        maxLength={24}
+                        placeholder="Digite seu nick"
+                        className={`w-full px-4 py-3 rounded-xl bg-[#070709] border text-sm placeholder:text-zinc-600 focus:outline-none transition-colors ${
+                          liveNickError || nickError
+                            ? 'border-red-500/80 focus:border-red-400'
+                            : 'border-zinc-800 focus:border-zinc-500'
+                        } ${isAppOwner ? 'text-purple-400 font-semibold' : 'text-white'}`}
+                      />
+                      {(liveNickError || nickError) && (
+                        <p className="mt-1.5 text-xs text-red-400 font-medium">
+                          {liveNickError || nickError}
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label
+                          htmlFor="lobby-bio"
+                          className="block text-xs font-medium text-zinc-400"
+                        >
+                          Sua bio (opcional)
+                        </label>
+                        <span className="text-[11px] font-mono text-zinc-600">
+                          {(bio ?? '').length}/120
+                        </span>
+                      </div>
+                      <textarea
+                        id="lobby-bio"
+                        value={bio ?? ''}
+                        onChange={(e) => {
+                          const next = e.target.value.slice(0, 120);
+                          onUpdateProfile(nick, avatar, next || null);
+                        }}
+                        maxLength={120}
+                        rows={2}
+                        placeholder="Conte algo sobre você ou o que joga..."
+                        className="w-full px-4 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800/80">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-[11px] text-zinc-500">
+                            Seu código de amigo (fixo)
+                          </div>
+                          <div className="text-sm font-mono font-semibold text-white tracking-wide select-all">
+                            {userCode}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCopyUserCode}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        {copiedCode ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>Copiado</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Copiar</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onToggleAppearOffline(!appearOffline)}
+                      className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800/80 hover:border-zinc-700 transition-colors text-left"
                     >
-                      Sua bio (opcional)
-                    </label>
-                    <span className="text-[11px] font-mono text-zinc-600">
-                      {(bio ?? '').length}/120
-                    </span>
-                  </div>
-                  <textarea
-                    id="lobby-bio"
-                    value={bio ?? ''}
-                    onChange={(e) => {
-                      const next = e.target.value.slice(0, 120);
-                      onUpdateProfile(nick, avatar, next || null);
-                    }}
-                    maxLength={120}
-                    rows={2}
-                    placeholder="Conte algo sobre você ou o que joga..."
-                    className="w-full px-4 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
-                  />
-                </div>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {appearOffline ? (
+                          <EyeOff className="w-4 h-4 text-amber-400 shrink-0" />
+                        ) : (
+                          <Eye className="w-4 h-4 text-emerald-400 shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-white">
+                            {appearOffline
+                              ? 'Invisível (esconder que estou online)'
+                              : 'Online visível para amigos'}
+                          </div>
+                          <div className="text-[11px] text-zinc-500">
+                            {appearOffline
+                              ? 'Seus amigos veem você como Offline'
+                              : 'Seus amigos veem quando você está online'}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[11px] font-medium px-2.5 py-1 rounded-lg shrink-0 ${
+                          appearOffline
+                            ? 'bg-zinc-800 text-zinc-200'
+                            : 'bg-emerald-950/60 text-emerald-300'
+                        }`}
+                      >
+                        {appearOffline ? 'Invisível' : 'Online'}
+                      </span>
+                    </button>
 
-                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800/80">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-[11px] text-zinc-500">
-                        Seu código de amigo (fixo)
-                      </div>
-                      <div className="text-sm font-mono font-semibold text-white tracking-wide select-all">
-                        {userCode}
-                      </div>
-                    </div>
+                    <AccountSyncSection
+                      account={accountAuth.account}
+                      activeSlot={accountAuth.activeSlot}
+                      savedAccounts={accountAuth.savedAccounts}
+                      maxSavedAccounts={accountAuth.maxSavedAccounts}
+                      syncing={accountAuth.syncing}
+                      connectingProvider={accountAuth.connectingProvider}
+                      setupPrompt={accountAuth.setupPrompt}
+                      onConnect={accountAuth.connectWithProvider}
+                      onCreateLocalAccount={accountAuth.createLocalAccount}
+                      onSwitchAccount={accountAuth.switchAccount}
+                      onSyncNow={accountAuth.syncAccountNow}
+                      onLogout={accountAuth.logoutAccount}
+                      onDeleteAccount={accountAuth.deleteSavedAccount}
+                      onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
+                    />
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleCopyUserCode}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    {copiedCode ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Copiado</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copiar</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => onToggleAppearOffline(!appearOffline)}
-                  className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800/80 hover:border-zinc-700 transition-colors text-left"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {appearOffline ? (
-                      <EyeOff className="w-4 h-4 text-amber-400 shrink-0" />
-                    ) : (
-                      <Eye className="w-4 h-4 text-emerald-400 shrink-0" />
-                    )}
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-white">
-                        {appearOffline
-                          ? 'Invisível (esconder que estou online)'
-                          : 'Online visível para amigos'}
-                      </div>
-                      <div className="text-[11px] text-zinc-500">
-                        {appearOffline
-                          ? 'Seus amigos veem você como Offline'
-                          : 'Seus amigos veem quando você está online'}
-                      </div>
-                    </div>
-                  </div>
-                  <span
-                    className={`text-[11px] font-medium px-2.5 py-1 rounded-lg shrink-0 ${
-                      appearOffline
-                        ? 'bg-zinc-800 text-zinc-200'
-                        : 'bg-emerald-950/60 text-emerald-300'
-                    }`}
-                  >
-                    {appearOffline ? 'Invisível' : 'Online'}
-                  </span>
-                </button>
-
-                <AccountSyncSection
-                  account={accountAuth.account}
-                  syncing={accountAuth.syncing}
-                  connectingProvider={accountAuth.connectingProvider}
-                  setupPrompt={accountAuth.setupPrompt}
-                  onConnect={accountAuth.connectWithProvider}
-                  onSyncNow={accountAuth.syncAccountNow}
-                  onLogout={accountAuth.logoutAccount}
-                  onDeleteAccount={accountAuth.deleteSavedAccount}
-                  onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
-                />
-              </div>
+                </>
+              )}
             </div>
 
             {formError && (
@@ -632,7 +761,10 @@ export function LobbyView({
                     <div className="w-12 h-12 rounded-full flex items-center justify-center shrink-0 overflow-hidden">
                       <img
                         src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
-                        alt="gang rec"
+                        alt="Logotipo do gang rec"
+                        width={48}
+                        height={48}
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-12 h-12 rounded-full object-cover"
                       />
@@ -693,94 +825,138 @@ export function LobbyView({
               </div>
             ) : (
               <div className="flex-1 flex flex-col justify-between gap-6">
-                <div className="space-y-4">
-                  <div className="space-y-1">
-                    <h2 className="text-lg font-display font-semibold text-white">
-                      Abrir ou entrar em uma sala
-                    </h2>
-                    <p className="text-sm text-zinc-400">
-                      Escolha criar uma sala privada (só com link/código) ou pública (aberta para todos na lista abaixo).
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070709] border border-zinc-800">
-                    <button
-                      type="button"
-                      onClick={() => setCreateAsPublic(false)}
-                      className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
-                        !createAsPublic
-                          ? 'bg-white text-black'
-                          : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span>Sala privada</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCreateAsPublic(true)}
-                      className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
-                        createAsPublic
-                          ? 'bg-white text-black'
-                          : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      <Globe className="w-3.5 h-3.5 shrink-0" />
-                      <span>Sala pública</span>
-                    </button>
-                  </div>
-
-                  {createAsPublic && (
-                    <div>
-                      <label
-                        htmlFor="public-room-title"
-                        className="block text-xs font-medium text-zinc-400 mb-1.5"
-                      >
-                        Nome da sala pública (opcional)
-                      </label>
-                      <input
-                        id="public-room-title"
-                        type="text"
-                        value={publicRoomTitle}
-                        onChange={(e) => setPublicRoomTitle(e.target.value.slice(0, 40))}
-                        maxLength={40}
-                        placeholder="Ex: Resenha, Valorant, Assistindo filme..."
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
-                      />
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={handleCreateRoom}
-                    className="w-full flex items-center justify-between px-5 py-4 rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors group"
-                  >
-                    <div className="flex items-center gap-3 text-left">
-                      {createAsPublic ? (
-                        <Globe className="w-5 h-5 shrink-0" />
-                      ) : (
-                        <MonitorUp className="w-5 h-5 shrink-0" />
-                      )}
-                      <div>
-                        <div className="text-sm font-semibold">
-                          {createAsPublic ? 'Criar sala pública' : 'Criar sala privada'}
+                {isQuickAccount ? (
+                  <>
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] font-medium text-zinc-300">
+                          <Ghost className="w-3.5 h-3.5 text-zinc-300" />
+                          <span>Conta rápida · gang ghost</span>
                         </div>
-                        <div className="text-xs text-zinc-700">
-                          {createAsPublic
-                            ? 'Aparece na lista de salas públicas para qualquer pessoa entrar'
-                            : 'Gera código e link de convite na hora'}
-                        </div>
+                        <h2 className="text-lg font-display font-semibold text-white">
+                          Criar call privada ou entrar com link
+                        </h2>
+                        <p className="text-sm text-zinc-400 leading-relaxed">
+                          Na conta rápida você pode abrir uma call privada e mandar o link, ou colar um link existente abaixo. Sem acesso a servidores públicos e sem adicionar amigos.
+                        </p>
                       </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
-                  </button>
-                </div>
 
-                <div className="flex items-center gap-3 text-xs text-zinc-500">
-                  <div className="h-px flex-1 bg-zinc-800/80" />
-                  <span>ou entre direto com link ou código</span>
-                  <div className="h-px flex-1 bg-zinc-800/80" />
-                </div>
+                      <button
+                        type="button"
+                        onClick={handleCreateRoom}
+                        className="w-full flex items-center justify-between px-5 py-4 rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors group"
+                      >
+                        <div className="flex items-center gap-3 text-left">
+                          <MonitorUp className="w-5 h-5 shrink-0" />
+                          <div>
+                            <div className="text-sm font-semibold">Criar sala privada</div>
+                            <div className="text-xs text-zinc-700">
+                              Gera código e link de convite na hora
+                            </div>
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-3 text-xs text-zinc-500">
+                      <div className="h-px flex-1 bg-zinc-800/80" />
+                      <span>ou entre direto com link ou código</span>
+                      <div className="h-px flex-1 bg-zinc-800/80" />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="space-y-4">
+                      <div className="space-y-1">
+                        <h2 className="text-lg font-display font-semibold text-white">
+                          Abrir ou entrar em uma sala
+                        </h2>
+                        <p className="text-sm text-zinc-400">
+                          Escolha criar uma sala privada (só com link/código) ou pública (aberta para todos na lista abaixo).
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070709] border border-zinc-800">
+                        <button
+                          type="button"
+                          onClick={() => setCreateAsPublic(false)}
+                          className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                            !createAsPublic
+                              ? 'bg-white text-black'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Lock className="w-3.5 h-3.5 shrink-0" />
+                          <span>Sala privada</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCreateAsPublic(true)}
+                          className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                            createAsPublic
+                              ? 'bg-white text-black'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <Globe className="w-3.5 h-3.5 shrink-0" />
+                          <span>Sala pública</span>
+                        </button>
+                      </div>
+
+                      {createAsPublic && (
+                        <div>
+                          <label
+                            htmlFor="public-room-title"
+                            className="block text-xs font-medium text-zinc-400 mb-1.5"
+                          >
+                            Nome da sala pública (opcional)
+                          </label>
+                          <input
+                            id="public-room-title"
+                            type="text"
+                            value={publicRoomTitle}
+                            onChange={(e) => setPublicRoomTitle(e.target.value.slice(0, 40))}
+                            maxLength={40}
+                            placeholder="Ex: Resenha, Valorant, Assistindo filme..."
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
+                          />
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={handleCreateRoom}
+                        className="w-full flex items-center justify-between px-5 py-4 rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors group"
+                      >
+                        <div className="flex items-center gap-3 text-left">
+                          {createAsPublic ? (
+                            <Globe className="w-5 h-5 shrink-0" />
+                          ) : (
+                            <MonitorUp className="w-5 h-5 shrink-0" />
+                          )}
+                          <div>
+                            <div className="text-sm font-semibold">
+                              {createAsPublic ? 'Criar sala pública' : 'Criar sala privada'}
+                            </div>
+                            <div className="text-xs text-zinc-700">
+                              {createAsPublic
+                                ? 'Aparece na lista de salas públicas para qualquer pessoa entrar'
+                                : 'Gera código e link de convite na hora'}
+                            </div>
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-3 text-xs text-zinc-500">
+                      <div className="h-px flex-1 bg-zinc-800/80" />
+                      <span>ou entre direto com link ou código</span>
+                      <div className="h-px flex-1 bg-zinc-800/80" />
+                    </div>
+                  </>
+                )}
 
                 <form onSubmit={handleJoinByInput} className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -858,30 +1034,49 @@ export function LobbyView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
+                {isQuickAccount ? (
+                  <Lock className="w-4 h-4 text-zinc-400 shrink-0" />
+                ) : (
+                  <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
+                )}
                 <h2 className="text-lg font-display font-semibold text-white">
                   Salas públicas abertas
                 </h2>
-                <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-300">
-                  {publicRooms.length}
-                </span>
+                {!isQuickAccount && (
+                  <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-300">
+                    {publicRooms.length}
+                  </span>
+                )}
               </div>
               <p className="text-xs sm:text-sm text-zinc-400">
-                Entre com um clique em qualquer sala pública ativa agora.
+                {isQuickAccount
+                  ? 'Bloqueado na conta rápida (gang ghost). Use um link ou código de call.'
+                  : 'Entre com um clique em qualquer sala pública ativa agora.'}
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={onRefreshPublicRooms}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Atualizar</span>
-            </button>
+            {!isQuickAccount && (
+              <button
+                type="button"
+                onClick={onRefreshPublicRooms}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Atualizar</span>
+              </button>
+            )}
           </div>
 
-          {publicRooms.length === 0 ? (
+          {isQuickAccount ? (
+            <div className="rounded-xl bg-[#070709] border border-zinc-800/80 p-6 text-center space-y-1.5">
+              <p className="text-sm text-zinc-300 font-medium">
+                Sem acesso a servidores públicos no modo gang ghost.
+              </p>
+              <p className="text-xs text-zinc-500">
+                Cole o link de convite de uma call acima para entrar, ou saia da conta rápida para usar uma conta completa.
+              </p>
+            </div>
+          ) : publicRooms.length === 0 ? (
             <div className="rounded-xl bg-[#070709] border border-zinc-800/80 p-6 text-center space-y-1.5">
               <p className="text-sm text-zinc-300 font-medium">
                 Nenhuma sala pública aberta no momento.
@@ -966,7 +1161,9 @@ export function LobbyView({
               <div className="md:col-span-7 bg-black flex items-center justify-center p-4 sm:p-6">
                 <img
                   src="/assets/gang_server_banner.png"
-                  alt="GANG SERVER no Discord"
+                  alt="Banner oficial do servidor GANG no Discord"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full max-h-52 object-contain transition-transform duration-300 group-hover:scale-[1.02]"
                 />
               </div>

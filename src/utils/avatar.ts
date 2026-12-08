@@ -13,6 +13,15 @@ export function setPermanentUserCode(code: string): string {
   return getOrCreatePermanentUserCode();
 }
 
+export function generateFreshUserCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i++) {
+    suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return `GR-${suffix}`;
+}
+
 export function getOrCreatePermanentUserCode(): string {
   try {
     const existing = localStorage.getItem(PERMANENT_CODE_STORAGE_KEY);
@@ -23,12 +32,7 @@ export function getOrCreatePermanentUserCode(): string {
     // Ignore storage error
   }
 
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let suffix = '';
-  for (let i = 0; i < 6; i++) {
-    suffix += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  const code = `GR-${suffix}`;
+  const code = generateFreshUserCode();
 
   try {
     localStorage.setItem(PERMANENT_CODE_STORAGE_KEY, code);
@@ -234,7 +238,8 @@ export function getInitials(nick: string): string {
 
 export async function checkNickAvailability(
   nick: string,
-  userCode: string
+  userCode: string,
+  isQuickAccount = false
 ): Promise<{ available: boolean; error?: string }> {
   const trimmed = nick.trim();
   if (!trimmed) {
@@ -242,6 +247,11 @@ export async function checkNickAvailability(
   }
   if (trimmed.toLowerCase() === 'convidado') {
     return { available: true };
+  }
+  if (trimmed.toLowerCase() === 'gang ghost') {
+    return isQuickAccount
+      ? { available: true }
+      : { available: false, error: 'O nome "gang ghost" é exclusivo da conta rápida.' };
   }
   try {
     const params = new URLSearchParams({
