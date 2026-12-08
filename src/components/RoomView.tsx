@@ -117,7 +117,6 @@ interface RoomViewProps {
   onSaveProfile: (nick: string, avatar: string | null, bio?: string | null) => void;
   onSwitchRoom: (newRoomId: string, source?: JoinSource) => void;
   onLeaveRoom: () => void;
-  onGoToWelcome?: () => void;
   accountAuth?: {
     account: SavedAccountProfile | null;
     activeSlot?: LocalSavedAccountSlot | null;
@@ -193,7 +192,6 @@ export function RoomView({
   onSaveProfile,
   onSwitchRoom,
   onLeaveRoom,
-  onGoToWelcome,
   accountAuth,
 }: RoomViewProps) {
   const [sidebarOpen, setSidebarOpen] = useState(() =>
@@ -1448,9 +1446,7 @@ export function RoomView({
                   Sair da call e ir ao início?
                 </h2>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  {isQuickAccount
-                    ? 'Você está em uma call. Ao voltar para a tela inicial, sua conta gang ghost de uso único será apagada.'
-                    : 'Você está em uma chamada ativa. Deseja encerrar a conexão com a sala e voltar para a tela inicial?'}
+                  Você está em uma chamada ativa. Deseja encerrar a conexão com a sala e voltar para a tela inicial?
                 </p>
               </div>
               <button
@@ -1474,11 +1470,7 @@ export function RoomView({
                 type="button"
                 onClick={() => {
                   setConfirmGoHomeOpen(false);
-                  if (onGoToWelcome) {
-                    onGoToWelcome();
-                  } else {
-                    onLeaveRoom();
-                  }
+                  onLeaveRoom();
                 }}
                 className="px-3.5 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold transition-colors"
               >

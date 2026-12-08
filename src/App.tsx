@@ -482,20 +482,6 @@ export default function App() {
     handleOpenWelcome();
   }, [handleOpenWelcome, quickUserCode]);
 
-  const handleGoToWelcomeFromRoom = useCallback(() => {
-    if (isQuickAccount) {
-      handleExitQuickAccount();
-      return;
-    }
-    setActiveRoomId(null);
-    setInvitedRoomCode(null);
-    const url = new URL(window.location.href);
-    url.pathname = '/';
-    url.search = '';
-    window.history.replaceState({}, '', url.toString());
-    handleOpenWelcome();
-  }, [handleExitQuickAccount, handleOpenWelcome, isQuickAccount]);
-
   const appAccountAuth = useMemo(
     () => ({
       ...accountAuth,
@@ -762,7 +748,6 @@ export default function App() {
             onSaveProfile={handleUpdateProfile}
             onSwitchRoom={handleEnterRoom}
             onLeaveRoom={handleLeaveRoom}
-            onGoToWelcome={handleGoToWelcomeFromRoom}
             accountAuth={appAccountAuth}
           />
         </Suspense>
@@ -884,17 +869,10 @@ export default function App() {
           }
           actionLabel="Abrir em nova aba"
           onDismiss={roomState.clearError}
-          onGoHome={
-            isJoinedInRoom
-              ? () => {
-                  roomState.clearError();
-                  handleLeaveRoom();
-                }
-              : () => {
-                  roomState.clearError();
-                  handleGoToWelcomeFromRoom();
-                }
-          }
+          onGoHome={() => {
+            roomState.clearError();
+            handleLeaveRoom();
+          }}
           onReload={() => window.location.reload()}
         />
       )}

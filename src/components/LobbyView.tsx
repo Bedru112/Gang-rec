@@ -363,14 +363,10 @@ export function LobbyView({
               onClick={(e) => {
                 e.preventDefault();
                 onClearInvite();
-                if (isQuickAccount && onExitQuickAccount) {
-                  onExitQuickAccount();
-                } else {
-                  onOpenWelcome?.();
-                }
+                window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              title="Voltar para a tela inicial"
-              aria-label="Voltar para a tela inicial do gang rec"
+              title="Tela inicial do gang rec"
+              aria-label="Ir para o topo da tela inicial do gang rec"
               className="flex items-center gap-2.5 whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity"
             >
               <img
