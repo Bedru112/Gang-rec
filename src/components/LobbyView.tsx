@@ -20,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Settings,
   ShieldAlert,
   Trash2,
   Users,
@@ -130,6 +131,7 @@ interface LobbyViewProps {
   onReopenCookieBanner: () => void;
   onOpenThemesStore?: () => void;
   onOpenFeedback?: () => void;
+  onOpenSettings?: () => void;
   activeCallRoomId?: string | null;
   onReturnToCall?: () => void;
   onLeaveActiveCall?: () => void;
@@ -181,6 +183,7 @@ export function LobbyView({
   onReopenCookieBanner,
   onOpenThemesStore,
   onOpenFeedback,
+  onOpenSettings,
 }: LobbyViewProps) {
   const [roomInput, setRoomInput] = useState('');
   const [useGangPrefix, setUseGangPrefix] = useState(false);
@@ -480,6 +483,18 @@ export function LobbyView({
               onOpenThemesStore={onOpenThemesStore}
               compact
             />
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                title="Configurações de desempenho, áudio, temas e App PC"
+                aria-label="Configurações"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Settings className="w-3.5 h-3.5 shrink-0" />
+                <span>Configurações</span>
+              </button>
+            )}
             {onOpenFeedback && (
               <button
                 type="button"
@@ -1075,415 +1090,417 @@ export function LobbyView({
             )}
           </div>
 
-          {/* Right Column: Rooms (Amigos stays in top bar for lighter UI) */}
-          <div className="lg:col-span-7 rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-7 flex flex-col gap-6">
-            {invitedRoomCode ? (
-              <div className="flex-1 flex flex-col justify-between gap-6">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <span className="text-xs font-medium text-zinc-400">
-                        Convite de sala
-                      </span>
-                      <h2 className="text-2xl font-display font-bold text-white tracking-tight">
-                        Sala <span className="font-mono">{invitedRoomCode}</span>
-                      </h2>
-                    </div>
-
-                    <div className="w-12 h-12 rounded-full flex items-center justify-center shrink-0 overflow-hidden">
-                      <img
-                        src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
-                        alt="Logotipo do gang rec"
-                        width={48}
-                        height={48}
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-12 h-12 rounded-full object-cover"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 text-sm text-zinc-400 py-3 border-y border-zinc-800/80">
-                    <Users className="w-4 h-4 text-zinc-400 shrink-0" />
-                    {loadingSummary ? (
-                      <span>Verificando participantes na sala...</span>
-                    ) : inviteSummary && inviteSummary.participantCount > 0 ? (
-                      <span>
-                        <strong className="text-white font-medium font-mono">
-                          {inviteSummary.participantCount}
-                          {inviteSummary.maxParticipants !== null
-                            ? `/${inviteSummary.maxParticipants}`
-                            : ''}
-                        </strong>{' '}
-                        {inviteSummary.participantCount === 1
-                          ? 'pessoa conectada agora'
-                          : 'pessoas conectadas agora'}
-                        {inviteSummary.activeSharers > 0 &&
-                          ` · ${inviteSummary.activeSharers} compartilhando tela`}
-                      </span>
-                    ) : (
-                      <span>Sala aberta · seja o primeiro a entrar</span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <button
-                    type="button"
-                    onClick={handleJoinInvited}
-                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors"
-                  >
-                    <span>Entrar na sala {invitedRoomCode}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-
-                  <div className="flex items-center justify-between pt-1">
-                    <button
-                      type="button"
-                      onClick={onClearInvite}
-                      className="text-xs text-zinc-400 hover:text-white transition-colors"
-                    >
-                      Entrar em outra sala ou criar nova
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCreateRoom}
-                      className="text-xs font-medium text-zinc-300 hover:text-white transition-colors"
-                    >
-                      Criar nova sala
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="flex-1 flex flex-col justify-between gap-6">
-                {isQuickAccount ? (
-                  <>
-                    <div className="space-y-4">
-                      <div className="space-y-2">
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] font-medium text-zinc-300">
-                          <Ghost className="w-3.5 h-3.5 text-zinc-300" />
-                          <span>Conta rápida · gang ghost</span>
-                        </div>
-                        <h2 className="text-lg font-display font-semibold text-white">
-                          Criar call privada ou entrar com link
-                        </h2>
-                        <p className="text-sm text-zinc-400 leading-relaxed">
-                          Na conta rápida você pode abrir uma call privada e mandar o link, ou colar um link existente abaixo. Sem acesso a servidores públicos e sem adicionar amigos.
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={handleCreateRoom}
-                        className="w-full flex items-center justify-between px-5 py-4 rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors group"
-                      >
-                        <div className="flex items-center gap-3 text-left">
-                          <MonitorUp className="w-5 h-5 shrink-0" />
-                          <div>
-                            <div className="text-sm font-semibold">Criar sala privada</div>
-                            <div className="text-xs text-zinc-700">
-                              Gera código e link de convite na hora
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-3 text-xs text-zinc-500">
-                      <div className="h-px flex-1 bg-zinc-800/80" />
-                      <span>ou entre direto com link ou código</span>
-                      <div className="h-px flex-1 bg-zinc-800/80" />
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="space-y-4">
+          {/* Right Column: Room Actions + Public Rooms side-by-side with Profile */}
+          <div className="lg:col-span-7 flex flex-col gap-6">
+            <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-7 flex flex-col gap-5">
+              {invitedRoomCode ? (
+                <div className="flex flex-col justify-between gap-6">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-4">
                       <div className="space-y-1">
-                        <h2 className="text-lg font-display font-semibold text-white">
-                          Abrir ou entrar em uma sala
+                        <span className="text-xs font-medium text-zinc-400">
+                          Convite de sala
+                        </span>
+                        <h2 className="text-2xl font-display font-bold text-white tracking-tight">
+                          Sala <span className="font-mono">{invitedRoomCode}</span>
                         </h2>
-                        <p className="text-sm text-zinc-400">
-                          Escolha criar uma sala privada (só com link/código) ou pública (aberta para todos na lista abaixo).
-                        </p>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070709] border border-zinc-800">
-                        <button
-                          type="button"
-                          onClick={() => setCreateAsPublic(false)}
-                          className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
-                            !createAsPublic
-                              ? 'bg-white text-black'
-                              : 'text-zinc-400 hover:text-white'
-                          }`}
-                        >
-                          <Lock className="w-3.5 h-3.5 shrink-0" />
-                          <span>Sala privada</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCreateAsPublic(true)}
-                          className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
-                            createAsPublic
-                              ? 'bg-white text-black'
-                              : 'text-zinc-400 hover:text-white'
-                          }`}
-                        >
-                          <Globe className="w-3.5 h-3.5 shrink-0" />
-                          <span>Sala pública</span>
-                        </button>
+                      <div className="w-12 h-12 rounded-full flex items-center justify-center shrink-0 overflow-hidden">
+                        <img
+                          src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
+                          alt="Logotipo do gang rec"
+                          width={48}
+                          height={48}
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-12 h-12 rounded-full object-cover"
+                        />
                       </div>
-
-                      {createAsPublic && (
-                        <div>
-                          <label
-                            htmlFor="public-room-title"
-                            className="block text-xs font-medium text-zinc-400 mb-1.5"
-                          >
-                            Nome da sala pública (opcional)
-                          </label>
-                          <input
-                            id="public-room-title"
-                            type="text"
-                            value={publicRoomTitle}
-                            onChange={(e) => setPublicRoomTitle(e.target.value.slice(0, 40))}
-                            maxLength={40}
-                            placeholder="Ex: Resenha, Valorant, Assistindo filme..."
-                            className="w-full px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
-                          />
-                        </div>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={handleCreateRoom}
-                        className="w-full flex items-center justify-between px-5 py-4 rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors group"
-                      >
-                        <div className="flex items-center gap-3 text-left">
-                          {createAsPublic ? (
-                            <Globe className="w-5 h-5 shrink-0" />
-                          ) : (
-                            <MonitorUp className="w-5 h-5 shrink-0" />
-                          )}
-                          <div>
-                            <div className="text-sm font-semibold">
-                              {createAsPublic ? 'Criar sala pública' : 'Criar sala privada'}
-                            </div>
-                            <div className="text-xs text-zinc-700">
-                              {createAsPublic
-                                ? 'Aparece na lista de salas públicas para qualquer pessoa entrar'
-                                : 'Gera código e link de convite na hora'}
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
-                      </button>
                     </div>
 
-                    <div className="flex items-center gap-3 text-xs text-zinc-500">
-                      <div className="h-px flex-1 bg-zinc-800/80" />
-                      <span>ou entre direto com link ou código</span>
-                      <div className="h-px flex-1 bg-zinc-800/80" />
-                    </div>
-                  </>
-                )}
-
-                <form onSubmit={handleJoinByInput} className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label
-                      htmlFor="room-link-input"
-                      className="block text-xs font-medium text-zinc-400"
-                    >
-                      Link ou código da sala
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormError(null);
-                        setUseGangPrefix((prev) => {
-                          const next = !prev;
-                          if (next) {
-                            setRoomInput((curr) => curr.replace(/^\s*GANG-?/i, ''));
-                          }
-                          return next;
-                        });
-                      }}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
-                        useGangPrefix
-                          ? 'bg-white text-black border-white'
-                          : 'bg-[#070709] text-zinc-300 border-zinc-800 hover:border-zinc-600'
-                      }`}
-                      title="Deixar GANG- já preenchido antes do traço"
-                    >
-                      <span className="font-mono font-semibold">GANG-</span>
-                      <span>{useGangPrefix ? 'ativado' : 'colocar antes'}</span>
-                    </button>
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-2.5">
-                    <div className="relative flex-1 flex items-center rounded-xl bg-[#070709] border border-zinc-800 focus-within:border-zinc-500 transition-colors overflow-hidden">
-                      {useGangPrefix ? (
-                        <span className="pl-3.5 pr-2 py-3 text-sm font-mono font-semibold text-zinc-200 bg-zinc-900/80 border-r border-zinc-800 select-none shrink-0">
-                          GANG-
+                    <div className="flex items-center gap-3 text-sm text-zinc-400 py-3 border-y border-zinc-800/80">
+                      <Users className="w-4 h-4 text-zinc-400 shrink-0" />
+                      {loadingSummary ? (
+                        <span>Verificando participantes na sala...</span>
+                      ) : inviteSummary && inviteSummary.participantCount > 0 ? (
+                        <span>
+                          <strong className="text-white font-medium font-mono tabular-nums">
+                            {inviteSummary.participantCount}
+                            {inviteSummary.maxParticipants !== null
+                              ? `/${inviteSummary.maxParticipants}`
+                              : ''}
+                          </strong>{' '}
+                          {inviteSummary.participantCount === 1
+                            ? 'pessoa conectada agora'
+                            : 'pessoas conectadas agora'}
+                          {inviteSummary.activeSharers > 0 &&
+                            ` · ${inviteSummary.activeSharers} compartilhando tela`}
                         </span>
                       ) : (
-                        <Link2 className="w-4 h-4 text-zinc-500 ml-3.5 shrink-0 pointer-events-none" />
+                        <span>Sala aberta · seja o primeiro a entrar</span>
                       )}
-                      <input
-                        id="room-link-input"
-                        type="text"
-                        value={roomInput}
-                        onChange={(e) => {
-                          setFormError(null);
-                          setRoomInput(e.target.value);
-                        }}
-                        placeholder={
-                          useGangPrefix
-                            ? 'Digite o código após o traço (ex: 4X9K)'
-                            : 'Cole o link da sala ou código (ex: GANG-4X9K)'
-                        }
-                        className={`w-full px-3 py-3 bg-transparent text-sm text-white placeholder:text-zinc-600 focus:outline-none ${
-                          useGangPrefix ? 'font-mono uppercase' : ''
-                        }`}
-                      />
                     </div>
-                    <button
-                      type="submit"
-                      className="px-5 py-3 rounded-xl bg-zinc-800 text-white text-sm font-semibold hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
-                    >
-                      Entrar na sala
-                    </button>
                   </div>
-                </form>
-              </div>
-            )}
-          </div>
-        </section>
 
-        {/* Public Rooms Directory */}
-        <section className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-7 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                {isQuickAccount ? (
-                  <Lock className="w-4 h-4 text-zinc-400 shrink-0" />
-                ) : (
-                  <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
-                )}
-                <h2 className="text-lg font-display font-semibold text-white">
-                  Salas públicas abertas
-                </h2>
-                {!isQuickAccount && (
-                  <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-300">
-                    {publicRooms.length}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs sm:text-sm text-zinc-400">
-                {isQuickAccount
-                  ? 'Bloqueado na conta rápida (gang ghost). Use um link ou código de call.'
-                  : 'Entre com um clique em qualquer sala pública ativa agora.'}
-              </p>
-            </div>
-
-            {!isQuickAccount && (
-              <button
-                type="button"
-                onClick={onRefreshPublicRooms}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Atualizar</span>
-              </button>
-            )}
-          </div>
-
-          {isQuickAccount ? (
-            <div className="rounded-xl bg-[#070709] border border-zinc-800/80 p-6 text-center space-y-1.5">
-              <p className="text-sm text-zinc-300 font-medium">
-                Sem acesso a servidores públicos no modo gang ghost.
-              </p>
-              <p className="text-xs text-zinc-500">
-                Cole o link de convite de uma call acima para entrar, ou saia da conta rápida para usar uma conta completa.
-              </p>
-            </div>
-          ) : publicRooms.length === 0 ? (
-            <div className="rounded-xl bg-[#070709] border border-zinc-800/80 p-6 text-center space-y-1.5">
-              <p className="text-sm text-zinc-300 font-medium">
-                Nenhuma sala pública aberta no momento.
-              </p>
-              <p className="text-xs text-zinc-500">
-                Selecione <strong className="text-zinc-300">Sala pública</strong> acima para abrir a primeira e aparecer aqui.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {publicRooms.map((room) => {
-                const isFull =
-                  room.maxParticipants !== null &&
-                  room.participantCount >= room.maxParticipants;
-                return (
-                  <div
-                    key={room.roomId}
-                    className="rounded-xl bg-[#070709] border border-zinc-800/90 p-4 flex flex-col justify-between gap-4 hover:border-zinc-700 transition-colors"
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="text-sm font-semibold text-white truncate">
-                            {room.title}
-                          </h3>
-                          <div className="text-[11px] font-mono text-zinc-500 mt-0.5">
-                            {room.roomId}
-                          </div>
-                        </div>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-zinc-200 shrink-0">
-                          <Users className="w-3 h-3 text-zinc-400" />
-                          <span>
-                            {room.participantCount}
-                            {room.maxParticipants !== null ? `/${room.maxParticipants}` : ''}
-                          </span>
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Avatar src={room.hostAvatar} nick={room.hostNick} size="xs" />
-                          <OwnerName
-                            nick={room.hostNick}
-                            isAppOwner={room.hostIsAppOwner}
-                            hasRedName={room.hostHasRedName}
-                            nameColor={room.hostNameColor}
-                            nameEffect={room.hostNameEffect}
-                            nameTag={room.hostNameTag}
-                            hasDiscord={room.hostHasDiscord}
-                            className="text-xs text-zinc-300"
-                          />
-                        </div>
-                        {room.activeSharers > 0 && (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium shrink-0">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                            <span>Ao vivo</span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
+                  <div className="space-y-3">
                     <button
                       type="button"
-                      disabled={isFull}
-                      onClick={() => handleJoinPublicRoom(room.roomId)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                      onClick={handleJoinInvited}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors"
                     >
-                      <span>{isFull ? 'Sala lotada' : 'Entrar na sala'}</span>
-                      {!isFull && <ArrowRight className="w-3.5 h-3.5" />}
+                      <span>Entrar na sala {invitedRoomCode}</span>
+                      <ArrowRight className="w-4 h-4" />
                     </button>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <button
+                        type="button"
+                        onClick={onClearInvite}
+                        className="text-xs text-zinc-400 hover:text-white transition-colors"
+                      >
+                        Entrar em outra sala ou criar nova
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCreateRoom}
+                        className="text-xs font-medium text-zinc-300 hover:text-white transition-colors"
+                      >
+                        Criar nova sala
+                      </button>
+                    </div>
                   </div>
-                );
-              })}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-5">
+                  {isQuickAccount ? (
+                    <>
+                      <div className="space-y-4">
+                        <div className="space-y-2">
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] font-medium text-zinc-300">
+                            <Ghost className="w-3.5 h-3.5 text-zinc-300" />
+                            <span>Conta rápida · gang ghost</span>
+                          </div>
+                          <h2 className="text-lg font-display font-semibold text-white">
+                            Criar call privada ou entrar com link
+                          </h2>
+                          <p className="text-sm text-zinc-400 leading-relaxed">
+                            Na conta rápida você pode abrir uma call privada e mandar o link, ou colar um link existente abaixo. Sem acesso a servidores públicos e sem adicionar amigos.
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={handleCreateRoom}
+                          className="w-full flex items-center justify-between px-5 py-4 rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors group"
+                        >
+                          <div className="flex items-center gap-3 text-left">
+                            <MonitorUp className="w-5 h-5 shrink-0" />
+                            <div>
+                              <div className="text-sm font-semibold">Criar sala privada</div>
+                              <div className="text-xs text-zinc-700">
+                                Gera código e link de convite na hora
+                              </div>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-3 text-xs text-zinc-500">
+                        <div className="h-px flex-1 bg-zinc-800/80" />
+                        <span>ou entre direto com link ou código</span>
+                        <div className="h-px flex-1 bg-zinc-800/80" />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="space-y-4">
+                        <div className="space-y-1">
+                          <h2 className="text-lg font-display font-semibold text-white">
+                            Abrir ou entrar em uma sala
+                          </h2>
+                          <p className="text-sm text-zinc-400">
+                            Escolha criar uma sala privada (só com link/código) ou pública (aberta para todos na lista ao lado/abaixo).
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070709] border border-zinc-800">
+                          <button
+                            type="button"
+                            onClick={() => setCreateAsPublic(false)}
+                            className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                              !createAsPublic
+                                ? 'bg-white text-black'
+                                : 'text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            <span>Sala privada</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCreateAsPublic(true)}
+                            className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                              createAsPublic
+                                ? 'bg-white text-black'
+                                : 'text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            <Globe className="w-3.5 h-3.5 shrink-0" />
+                            <span>Sala pública</span>
+                          </button>
+                        </div>
+
+                        {createAsPublic && (
+                          <div>
+                            <label
+                              htmlFor="public-room-title"
+                              className="block text-xs font-medium text-zinc-400 mb-1.5"
+                            >
+                              Nome da sala pública (opcional)
+                            </label>
+                            <input
+                              id="public-room-title"
+                              type="text"
+                              value={publicRoomTitle}
+                              onChange={(e) => setPublicRoomTitle(e.target.value.slice(0, 40))}
+                              maxLength={40}
+                              placeholder="Ex: Resenha, Valorant, Assistindo filme..."
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
+                            />
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={handleCreateRoom}
+                          className="w-full flex items-center justify-between px-5 py-4 rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors group"
+                        >
+                          <div className="flex items-center gap-3 text-left">
+                            {createAsPublic ? (
+                              <Globe className="w-5 h-5 shrink-0" />
+                            ) : (
+                              <MonitorUp className="w-5 h-5 shrink-0" />
+                            )}
+                            <div>
+                              <div className="text-sm font-semibold">
+                                {createAsPublic ? 'Criar sala pública' : 'Criar sala privada'}
+                              </div>
+                              <div className="text-xs text-zinc-700">
+                                {createAsPublic
+                                  ? 'Aparece na lista de salas públicas para qualquer pessoa entrar'
+                                  : 'Gera código e link de convite na hora'}
+                              </div>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-3 text-xs text-zinc-500">
+                        <div className="h-px flex-1 bg-zinc-800/80" />
+                        <span>ou entre direto com link ou código</span>
+                        <div className="h-px flex-1 bg-zinc-800/80" />
+                      </div>
+                    </>
+                  )}
+
+                  <form onSubmit={handleJoinByInput} className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="room-link-input"
+                        className="block text-xs font-medium text-zinc-400"
+                      >
+                        Link ou código da sala
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormError(null);
+                          setUseGangPrefix((prev) => {
+                            const next = !prev;
+                            if (next) {
+                              setRoomInput((curr) => curr.replace(/^\s*GANG-?/i, ''));
+                            }
+                            return next;
+                          });
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+                          useGangPrefix
+                            ? 'bg-white text-black border-white'
+                            : 'bg-[#070709] text-zinc-300 border-zinc-800 hover:border-zinc-600'
+                        }`}
+                        title="Deixar GANG- já preenchido antes do traço"
+                      >
+                        <span className="font-mono font-semibold">GANG-</span>
+                        <span>{useGangPrefix ? 'ativado' : 'colocar antes'}</span>
+                      </button>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                      <div className="relative flex-1 flex items-center rounded-xl bg-[#070709] border border-zinc-800 focus-within:border-zinc-500 transition-colors overflow-hidden">
+                        {useGangPrefix ? (
+                          <span className="pl-3.5 pr-2 py-3 text-sm font-mono font-semibold text-zinc-200 bg-zinc-900/80 border-r border-zinc-800 select-none shrink-0">
+                            GANG-
+                          </span>
+                        ) : (
+                          <Link2 className="w-4 h-4 text-zinc-500 ml-3.5 shrink-0 pointer-events-none" />
+                        )}
+                        <input
+                          id="room-link-input"
+                          type="text"
+                          value={roomInput}
+                          onChange={(e) => {
+                            setFormError(null);
+                            setRoomInput(e.target.value);
+                          }}
+                          placeholder={
+                            useGangPrefix
+                              ? 'Digite o código após o traço (ex: 4X9K)'
+                              : 'Cole o link da sala ou código (ex: GANG-4X9K)'
+                          }
+                          className={`w-full px-3 py-3 bg-transparent text-sm text-white placeholder:text-zinc-600 focus:outline-none ${
+                            useGangPrefix ? 'font-mono uppercase' : ''
+                          }`}
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="px-5 py-3 rounded-xl bg-zinc-800 text-white text-sm font-semibold hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        Entrar na sala
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
             </div>
-          )}
+
+            {/* Public Rooms Directory right beside the profile */}
+            <div className="flex-1 rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-7 flex flex-col gap-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    {isQuickAccount ? (
+                      <Lock className="w-4 h-4 text-zinc-400 shrink-0" />
+                    ) : (
+                      <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
+                    )}
+                    <h2 className="text-lg font-display font-semibold text-white">
+                      Salas públicas abertas
+                    </h2>
+                    {!isQuickAccount && (
+                      <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-mono tabular-nums text-zinc-300">
+                        {publicRooms.length}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs sm:text-sm text-zinc-400">
+                    {isQuickAccount
+                      ? 'Bloqueado na conta rápida (gang ghost). Use um link ou código de call.'
+                      : 'Entre com um clique em qualquer sala pública ativa agora.'}
+                  </p>
+                </div>
+
+                {!isQuickAccount && (
+                  <button
+                    type="button"
+                    onClick={onRefreshPublicRooms}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Atualizar</span>
+                  </button>
+                )}
+              </div>
+
+              {isQuickAccount ? (
+                <div className="flex-1 rounded-xl bg-[#070709] border border-zinc-800/80 p-6 flex flex-col items-center justify-center text-center space-y-1.5">
+                  <p className="text-sm text-zinc-300 font-medium">
+                    Sem acesso a servidores públicos no modo gang ghost.
+                  </p>
+                  <p className="text-xs text-zinc-500">
+                    Cole o link de convite de uma call acima para entrar, ou saia da conta rápida para usar uma conta completa.
+                  </p>
+                </div>
+              ) : publicRooms.length === 0 ? (
+                <div className="flex-1 rounded-xl bg-[#070709] border border-zinc-800/80 p-6 flex flex-col items-center justify-center text-center space-y-1.5">
+                  <p className="text-sm text-zinc-300 font-medium">
+                    Nenhuma sala pública aberta no momento.
+                  </p>
+                  <p className="text-xs text-zinc-500">
+                    Selecione <strong className="text-zinc-300">Sala pública</strong> acima para abrir a primeira e aparecer aqui.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {publicRooms.map((room) => {
+                    const isFull =
+                      room.maxParticipants !== null &&
+                      room.participantCount >= room.maxParticipants;
+                    return (
+                      <div
+                        key={room.roomId}
+                        className="rounded-xl bg-[#070709] border border-zinc-800/90 p-4 flex flex-col justify-between gap-4 hover:border-zinc-700 transition-colors"
+                      >
+                        <div className="space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h3 className="text-sm font-semibold text-white truncate">
+                                {room.title}
+                              </h3>
+                              <div className="text-[11px] font-mono text-zinc-500 mt-0.5">
+                                {room.roomId}
+                              </div>
+                            </div>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] font-mono tabular-nums text-zinc-200 shrink-0">
+                              <Users className="w-3 h-3 text-zinc-400" />
+                              <span>
+                                {room.participantCount}
+                                {room.maxParticipants !== null ? `/${room.maxParticipants}` : ''}
+                              </span>
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Avatar src={room.hostAvatar} nick={room.hostNick} size="xs" />
+                              <OwnerName
+                                nick={room.hostNick}
+                                isAppOwner={room.hostIsAppOwner}
+                                hasRedName={room.hostHasRedName}
+                                nameColor={room.hostNameColor}
+                                nameEffect={room.hostNameEffect}
+                                nameTag={room.hostNameTag}
+                                hasDiscord={room.hostHasDiscord}
+                                className="text-xs text-zinc-300"
+                              />
+                            </div>
+                            {room.activeSharers > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium shrink-0">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                                <span>Ao vivo</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isFull}
+                          onClick={() => handleJoinPublicRoom(room.roomId)}
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                        >
+                          <span>{isFull ? 'Sala lotada' : 'Entrar na sala'}</span>
+                          {!isFull && <ArrowRight className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </section>
 
         {/* GANG Discord Server Promo Banner */}

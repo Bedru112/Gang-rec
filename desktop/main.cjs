@@ -12,6 +12,14 @@ const path = require('path');
 
 const TARGET_URL = (process.env.GANGREC_URL || 'https://gang-rec.onrender.com').replace(/\/+$/, '');
 
+// Optimize GPU rasterization & prevent Chromium from throttling screen-sharing when minimized or behind fullscreen games
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('enable-webrtc-hide-local-ips-with-mdns');
+
 let mainWindow = null;
 
 const KNOWN_GAMES = new Map([
@@ -21,6 +29,12 @@ const KNOWN_GAMES = new Map([
   ['league of legends.exe', 'League of Legends'],
   ['gta5.exe', 'GTA V'],
   ['gta5_enhanced.exe', 'GTA V'],
+  ['gta_sa.exe', 'GTA San Andreas'],
+  ['gta-sa.exe', 'GTA San Andreas'],
+  ['samp.exe', 'GTA San Andreas (SA-MP)'],
+  ['multi theft auto.exe', 'GTA San Andreas (MTA)'],
+  ['gtaiv.exe', 'GTA IV'],
+  ['bully.exe', 'Bully'],
   ['fivem.exe', 'FiveM'],
   ['fortniteclient-win64-shipping.exe', 'Fortnite'],
   ['robloxplayerbeta.exe', 'Roblox'],
@@ -171,6 +185,7 @@ function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      backgroundThrottling: false,
     },
   });
 

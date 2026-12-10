@@ -13,6 +13,7 @@ import { OfflineIndicator } from './components/PWAInstallButton';
 import { IncomingNotificationsStack } from './components/TopLeftFriendBar';
 import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
 import { useAccountAuth } from './hooks/useAccountAuth';
+import { useAppSettings } from './hooks/useAppSettings';
 import { useAppTheme } from './hooks/useAppTheme';
 import { useGangRoom } from './hooks/useGangRoom';
 import {
@@ -35,6 +36,9 @@ const ThemesModal = lazy(() =>
 );
 const FeedbackModal = lazy(() =>
   import('./components/FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
 const JumpscareOverlay = lazy(() =>
   import('./components/JumpscareOverlay').then((m) => ({ default: m.JumpscareOverlay }))
@@ -144,6 +148,12 @@ function isKnownAppRoute(pathname: string): boolean {
 
 export default function App() {
   const { theme, installedThemes, setTheme, installTheme, uninstallTheme } = useAppTheme();
+  const {
+    settings: appSettings,
+    updateSettings: updateAppSettings,
+    applyPerformancePreset,
+    resetSettings: resetAppSettings,
+  } = useAppSettings();
   const [userCode, setUserCode] = useState<string>(() => getOrCreatePermanentUserCode());
   const [profile, setProfile] = useState<SavedProfile>(() => loadSavedProfile());
   const [appearOffline, setAppearOffline] = useState<boolean>(() => loadAppearOffline());
@@ -158,6 +168,7 @@ export default function App() {
   const [legalModalTab, setLegalModalTab] = useState<LegalTab>('privacy');
   const [themesModalOpen, setThemesModalOpen] = useState(false);
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
 
   const [invitedRoomCode, setInvitedRoomCode] = useState<string | null>(() =>
     getRoomCodeFromUrl()
@@ -318,6 +329,13 @@ export default function App() {
     currentGame,
     nameColor: effectiveNameColor,
     nameEffect: effectiveNameEffect,
+    defaultScreenQuality: appSettings.defaultScreenQuality,
+    performanceMode: appSettings.performanceMode,
+    screenFocus: appSettings.screenFocus,
+    preferredCodec: appSettings.preferredCodec,
+    micNoiseSuppression: appSettings.micNoiseSuppression,
+    micEchoCancellation: appSettings.micEchoCancellation,
+    micAutoGainControl: appSettings.micAutoGainControl,
     onSyncSelfNameStyle: handleSyncSelfNameStyle,
     onAutoSetGame: handleAutoSetGame,
     onUnlockAppOwner: handleUnlockAppOwner,
@@ -909,6 +927,9 @@ export default function App() {
               muteParticipant={roomState.muteParticipant}
               kickParticipant={roomState.kickParticipant}
               onSaveProfile={handleUpdateProfile}
+              hideSelfPreview={appSettings.hideSelfPreview}
+              liteVisualMode={appSettings.liteVisualMode}
+              onOpenSettings={() => setSettingsModalOpen(true)}
               onMinimizeRoom={() => {
                 setHasEnteredApp(true);
                 setIsCallMinimized(true);
@@ -946,6 +967,7 @@ export default function App() {
             onChangeTheme={setTheme}
             onOpenThemesStore={() => setThemesModalOpen(true)}
             onOpenFeedback={() => setFeedbackModalOpen(true)}
+            onOpenSettings={() => setSettingsModalOpen(true)}
           />
         ) : (
           <LobbyView
@@ -994,6 +1016,7 @@ export default function App() {
             onReopenCookieBanner={() => setCookieConsentMissing(true)}
             onOpenThemesStore={() => setThemesModalOpen(true)}
             onOpenFeedback={() => setFeedbackModalOpen(true)}
+            onOpenSettings={() => setSettingsModalOpen(true)}
           />
         )
       ) : null}
@@ -1108,6 +1131,23 @@ export default function App() {
             isAppOwner={effectiveIsAppOwner}
             authToken={sessionAuthToken}
             onClose={() => setFeedbackModalOpen(false)}
+          />
+        )}
+
+        {settingsModalOpen && (
+          <SettingsModal
+            isOpen={settingsModalOpen}
+            settings={appSettings}
+            activeTheme={theme}
+            isSharingScreen={Boolean(roomState.localScreenStream)}
+            onClose={() => setSettingsModalOpen(false)}
+            onUpdateSettings={updateAppSettings}
+            onApplyPerformancePreset={applyPerformancePreset}
+            onResetSettings={resetAppSettings}
+            onApplyScreenQuality={(preset) => roomState.setScreenQuality(preset)}
+            onChangeTheme={setTheme}
+            onOpenThemesStore={() => setThemesModalOpen(true)}
+            onOpenFeedback={() => setFeedbackModalOpen(true)}
           />
         )}
       </Suspense>

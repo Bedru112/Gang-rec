@@ -251,7 +251,24 @@ export interface PublicRoomItem {
   createdAt: number;
 }
 
-export type ScreenQualityPreset = '1080p60' | '1080p30' | '720p30';
+export type ScreenQualityPreset = '480p24' | '720p30' | '720p60' | '1080p30' | '1080p60';
+export type PerformanceMode = 'lite' | 'balanced' | 'ultra';
+export type ScreenFocusMode = 'balanced' | 'detail' | 'motion';
+export type VideoCodecPreference = 'vp8' | 'h264' | 'vp9';
+
+export interface AppSettings {
+  performanceMode: PerformanceMode;
+  defaultScreenQuality: ScreenQualityPreset;
+  screenFocus: ScreenFocusMode;
+  preferredCodec: VideoCodecPreference;
+  hideSelfPreview: boolean;
+  liteVisualMode: boolean;
+  micNoiseSuppression: boolean;
+  micEchoCancellation: boolean;
+  micAutoGainControl: boolean;
+  soundEffectsEnabled: boolean;
+}
+
 export type JoinSource = 'link' | 'friends' | 'public';
 
 export const QUICK_ACCOUNT_NICK = 'gang ghost';

@@ -1,4 +1,13 @@
 let sharedAudioCtx: AudioContext | null = null;
+let soundsEnabled = true;
+
+export function setSoundsEnabled(enabled: boolean) {
+  soundsEnabled = Boolean(enabled);
+}
+
+export function areSoundsEnabled(): boolean {
+  return soundsEnabled;
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -25,6 +34,7 @@ function playToneSequence(
     type?: OscillatorType;
   }>
 ) {
+  if (!soundsEnabled) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 

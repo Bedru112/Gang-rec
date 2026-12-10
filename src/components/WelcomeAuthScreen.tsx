@@ -8,6 +8,7 @@ import {
   LogOut,
   Plus,
   RefreshCw,
+  Settings,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -55,6 +56,7 @@ interface WelcomeAuthScreenProps {
   onChangeTheme: (theme: AppTheme) => void;
   onOpenThemesStore?: () => void;
   onOpenFeedback?: () => void;
+  onOpenSettings?: () => void;
 }
 
 function DiscordIcon({ className = 'w-4 h-4' }: { className?: string }) {
@@ -89,6 +91,7 @@ export function WelcomeAuthScreen({
   onChangeTheme,
   onOpenThemesStore,
   onOpenFeedback,
+  onOpenSettings,
 }: WelcomeAuthScreenProps) {
   const [mode, setMode] = useState<'create' | 'login'>('create');
   const [showAddAccountForm, setShowAddAccountForm] = useState(false);
@@ -400,6 +403,18 @@ export function WelcomeAuthScreen({
               onOpenThemesStore={onOpenThemesStore}
               compact={false}
             />
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                title="Configurações de desempenho, áudio e App PC"
+                aria-label="Configurações"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Settings className="w-3.5 h-3.5 shrink-0" />
+                <span>Configurações</span>
+              </button>
+            )}
           </div>
         </div>
       </header>

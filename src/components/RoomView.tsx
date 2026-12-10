@@ -23,6 +23,7 @@ import {
   PhoneOff,
   ScanSearch,
   Send,
+  Settings,
   ShieldCheck,
   Users,
   UserX,
@@ -143,6 +144,9 @@ interface RoomViewProps {
     nameColor?: string | null,
     nameEffect?: NameEffect | null
   ) => void;
+  hideSelfPreview?: boolean;
+  liteVisualMode?: boolean;
+  onOpenSettings?: () => void;
   onMinimizeRoom: () => void;
   onLeaveRoom: () => void;
   accountAuth?: {
@@ -227,6 +231,9 @@ export function RoomView({
   muteParticipant,
   kickParticipant,
   onSaveProfile,
+  hideSelfPreview = false,
+  liteVisualMode = false,
+  onOpenSettings,
   onMinimizeRoom,
   onLeaveRoom,
   accountAuth,
@@ -629,6 +636,19 @@ export function RoomView({
             )}
           </button>
 
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
+              title="Configurações de desempenho, tela, áudio e App PC"
+              aria-label="Configurações"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Configurações</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setProfileModalOpen(true)}
@@ -663,6 +683,9 @@ export function RoomView({
             isRoomHost={isSelfHost}
             onSendReaction={onSendScreenReaction}
             onToggleReactionsEnabled={onToggleReactionsEnabled}
+            hideSelfPreview={hideSelfPreview}
+            liteVisualMode={liteVisualMode}
+            onOpenSettings={onOpenSettings}
           />
 
           {/* Compact Corner Game Presence & Autocomplete Suggestions */}
@@ -863,18 +886,16 @@ export function RoomView({
               <div className="flex items-center gap-2 min-w-0">
                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>
-                  <strong>Aviso:</strong> 1080p · 60fps pode acabar travando a transmissão. Recomendamos usar <strong>720p · 30fps</strong>.
+                  <strong>Dica:</strong> 1080p · 60fps exige mais do PC e internet. Se travar, mude para <strong>720p · 30fps</strong> ou use <strong>PC Fraco</strong> em Configurações.
                 </span>
               </div>
-              {!isSharing && (
-                <button
-                  type="button"
-                  onClick={() => setScreenQuality('720p30')}
-                  className="px-2.5 py-1 rounded-lg bg-amber-400 text-black text-[11px] font-semibold hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0"
-                >
-                  Usar 720p · 30fps
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setScreenQuality('720p30')}
+                className="px-2.5 py-1 rounded-lg bg-amber-400 text-black text-[11px] font-semibold hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0"
+              >
+                Usar 720p · 30fps
+              </button>
             </div>
           )}
 
@@ -942,13 +963,15 @@ export function RoomView({
               <select
                 value={screenQuality}
                 onChange={(e) => setScreenQuality(e.target.value as ScreenQualityPreset)}
-                disabled={isSharing}
                 aria-label="Qualidade da transmissão"
-                className="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-600 disabled:opacity-50 cursor-pointer"
+                title="Qualidade da transmissão (altera em tempo real)"
+                className="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-600 cursor-pointer"
               >
                 <option value="1080p60">1080p · 60fps</option>
                 <option value="1080p30">1080p · 30fps</option>
+                <option value="720p60">720p · 60fps</option>
                 <option value="720p30">720p · 30fps</option>
+                <option value="480p24">480p · 24fps (Leve)</option>
               </select>
 
               {isSharing ? (

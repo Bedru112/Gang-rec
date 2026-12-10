@@ -11,10 +11,13 @@ import {
   type JoinSource,
   type NameEffect,
   type Participant,
+  type PerformanceMode,
   type PublicRoomItem,
+  type ScreenFocusMode,
   type ScreenQualityPreset,
   type ScreenReaction,
   type ServerToClientMessage,
+  type VideoCodecPreference,
 } from '../types/room';
 import { matchDetectedWindowToKnownGame } from '../data/gamesCatalog';
 import { normalizeUserCode } from '../utils/avatar';
@@ -71,17 +74,51 @@ interface PeerEntry {
   micSenders: RTCRtpSender[];
 }
 
-function getScreenBitrateBps(preset: ScreenQualityPreset): number {
-  if (preset === '1080p60') return 3_200_000;
-  if (preset === '1080p30') return 2_400_000;
-  return 1_600_000;
+function getScreenBitrateBps(
+  preset: ScreenQualityPreset,
+  performanceMode: PerformanceMode = 'balanced'
+): number {
+  let base = 2_600_000;
+  if (preset === '480p24') base = 1_100_000;
+  else if (preset === '720p30') base = 2_600_000;
+  else if (preset === '720p60') base = 3_800_000;
+  else if (preset === '1080p30') base = 4_200_000;
+  else if (preset === '1080p60') base = 6_500_000;
+
+  if (performanceMode === 'lite') {
+    return Math.max(700_000, Math.round(base * 0.78));
+  }
+  if (performanceMode === 'ultra') {
+    return Math.min(8_000_000, Math.round(base * 1.2));
+  }
+  return base;
 }
 
 function getScreenTargetFps(preset: ScreenQualityPreset): number {
-  return preset === '1080p60' ? 60 : 30;
+  if (preset === '480p24') return 24;
+  if (preset === '720p60' || preset === '1080p60') return 60;
+  return 30;
 }
 
-function applyPreferredVideoCodecs(pc: RTCPeerConnection) {
+function getEffectiveScreenTrackHint(
+  focus: ScreenFocusMode,
+  preset: ScreenQualityPreset
+): 'detail' | 'motion' {
+  if (focus === 'detail') return 'detail';
+  if (focus === 'motion') return 'motion';
+  return getScreenTargetFps(preset) >= 60 ? 'motion' : 'detail';
+}
+
+function getDegradationPreference(focus: ScreenFocusMode): RTCDegradationPreference {
+  if (focus === 'detail') return 'maintain-resolution';
+  if (focus === 'motion') return 'maintain-framerate';
+  return 'balanced';
+}
+
+function applyPreferredVideoCodecs(
+  pc: RTCPeerConnection,
+  preferredCodec: VideoCodecPreference = 'vp8'
+) {
   try {
     if (typeof RTCRtpSender === 'undefined' || typeof RTCRtpSender.getCapabilities !== 'function') {
       return;
@@ -89,9 +126,22 @@ function applyPreferredVideoCodecs(pc: RTCPeerConnection) {
     const caps = RTCRtpSender.getCapabilities('video');
     if (!caps?.codecs || caps.codecs.length === 0) return;
 
-    // Prefer VP8/VP9 over H264 for desktop screen sharing: avoids GPU hardware H264 black-frame stalls
     const getPriority = (mimeType: string) => {
       const m = mimeType.toLowerCase();
+      if (preferredCodec === 'h264') {
+        if (m === 'video/h264') return 0;
+        if (m === 'video/vp8') return 1;
+        if (m === 'video/vp9') return 2;
+        if (m === 'video/av1') return 3;
+        return 4;
+      }
+      if (preferredCodec === 'vp9') {
+        if (m === 'video/vp9') return 0;
+        if (m === 'video/vp8') return 1;
+        if (m === 'video/h264') return 2;
+        if (m === 'video/av1') return 3;
+        return 4;
+      }
       if (m === 'video/vp8') return 0;
       if (m === 'video/vp9') return 1;
       if (m === 'video/h264') return 2;
@@ -181,6 +231,13 @@ interface UseGangRoomOptions {
   currentGame: string | null;
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
+  defaultScreenQuality?: ScreenQualityPreset;
+  performanceMode?: PerformanceMode;
+  screenFocus?: ScreenFocusMode;
+  preferredCodec?: VideoCodecPreference;
+  micNoiseSuppression?: boolean;
+  micEchoCancellation?: boolean;
+  micAutoGainControl?: boolean;
   onSyncSelfNameStyle?: (nameColor: string | null, nameEffect: NameEffect | null) => void;
   onAutoSetGame: (game: string) => void;
   onUnlockAppOwner: () => void;
@@ -244,11 +301,23 @@ function extractGameNameFromTrackLabel(label: string): string | null {
 }
 
 function getDisplayVideoConstraints(preset: ScreenQualityPreset): MediaTrackConstraints {
-  return preset === '1080p60'
-    ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, max: 60 } }
-    : preset === '1080p30'
-      ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } }
-      : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+  if (preset === '480p24') {
+    return {
+      width: { ideal: 854, max: 1280 },
+      height: { ideal: 480, max: 720 },
+      frameRate: { ideal: 24, max: 24 },
+    };
+  }
+  if (preset === '720p60') {
+    return { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60, max: 60 } };
+  }
+  if (preset === '1080p60') {
+    return { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, max: 60 } };
+  }
+  if (preset === '1080p30') {
+    return { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } };
+  }
+  return { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
 }
 
 function getDisplayConstraints(preset: ScreenQualityPreset): DisplayMediaStreamOptions {
@@ -307,6 +376,13 @@ export function useGangRoom({
   currentGame,
   nameColor = null,
   nameEffect = 'none',
+  defaultScreenQuality = '720p30',
+  performanceMode = 'balanced',
+  screenFocus = 'detail',
+  preferredCodec = 'vp8',
+  micNoiseSuppression = true,
+  micEchoCancellation = true,
+  micAutoGainControl = true,
   onSyncSelfNameStyle,
   onAutoSetGame,
   onUnlockAppOwner,
@@ -347,7 +423,7 @@ export function useGangRoom({
   const [localCameraStream, setLocalCameraStream] = useState<MediaStream | null>(null);
   const [localMicStream, setLocalMicStream] = useState<MediaStream | null>(null);
   const [isDeafened, setIsDeafened] = useState(false);
-  const [screenQuality, setScreenQuality] = useState<ScreenQualityPreset>('720p30');
+  const [screenQuality, setScreenQuality] = useState<ScreenQualityPreset>(defaultScreenQuality);
   const [remoteStreamsByPeer, setRemoteStreamsByPeer] = useState<Record<string, MediaStream[]>>({});
   const [screenReactions, setScreenReactions] = useState<ScreenReaction[]>([]);
   const [reactionsEnabled, setReactionsEnabled] = useState<boolean>(true);
@@ -362,7 +438,13 @@ export function useGangRoom({
   const localCameraRef = useRef<MediaStream | null>(null);
   const localMicRef = useRef<MediaStream | null>(null);
   const isDeafenedRef = useRef(false);
-  const screenQualityRef = useRef<ScreenQualityPreset>('720p30');
+  const screenQualityRef = useRef<ScreenQualityPreset>(defaultScreenQuality);
+  const performanceModeRef = useRef<PerformanceMode>(performanceMode);
+  const screenFocusRef = useRef<ScreenFocusMode>(screenFocus);
+  const preferredCodecRef = useRef<VideoCodecPreference>(preferredCodec);
+  const micNoiseSuppressionRef = useRef<boolean>(micNoiseSuppression);
+  const micEchoCancellationRef = useRef<boolean>(micEchoCancellation);
+  const micAutoGainControlRef = useRef<boolean>(micAutoGainControl);
   const roomIdRef = useRef<string | null>(roomId);
   const joinSourceRef = useRef<JoinSource>(joinSource);
   const requestedRoomPublicRef = useRef<boolean>(requestedRoomPublic);
@@ -416,6 +498,12 @@ export function useGangRoom({
   friendCodesRef.current = friendCodes;
   onKickedFromRoomRef.current = onKickedFromRoom;
   screenQualityRef.current = screenQuality;
+  performanceModeRef.current = performanceMode;
+  screenFocusRef.current = screenFocus;
+  preferredCodecRef.current = preferredCodec;
+  micNoiseSuppressionRef.current = micNoiseSuppression;
+  micEchoCancellationRef.current = micEchoCancellation;
+  micAutoGainControlRef.current = micAutoGainControl;
   isDeafenedRef.current = isDeafened;
   rtcConfigRef.current =
     iceServers && iceServers.length > 0
@@ -538,17 +626,19 @@ export function useGangRoom({
 
   const applyScreenEncodingForStep = useCallback((sender: RTCRtpSender, step: number) => {
     const preset = screenQualityRef.current;
-    const baseBitrate = getScreenBitrateBps(preset);
+    const perfMode = performanceModeRef.current;
+    const focus = screenFocusRef.current;
+    const baseBitrate = getScreenBitrateBps(preset, perfMode);
     const baseFps = getScreenTargetFps(preset);
 
     // Scale per-peer upload bitrate by active viewer count so 3+ viewer mesh calls don't starve late peers into black screens
     const peerCount = Math.max(1, peersRef.current.size);
-    const peerFactor = peerCount <= 1 ? 1 : peerCount === 2 ? 0.8 : peerCount === 3 ? 0.65 : 0.5;
-    const stepFactor = step >= 2 ? 0.55 : step === 1 ? 0.75 : 1;
-    const effectiveBitrate = Math.max(450_000, Math.round(baseBitrate * peerFactor * stepFactor));
+    const peerFactor = peerCount <= 1 ? 1 : peerCount === 2 ? 0.82 : peerCount === 3 ? 0.68 : 0.55;
+    const stepFactor = step >= 2 ? 0.62 : step === 1 ? 0.8 : 1;
+    const effectiveBitrate = Math.max(550_000, Math.round(baseBitrate * peerFactor * stepFactor));
 
     void applyVideoSenderLimits(sender, effectiveBitrate, baseFps, {
-      degradationPreference: 'balanced',
+      degradationPreference: getDegradationPreference(focus),
       scaleResolutionDownBy: 1,
       highPriority: true,
     });
@@ -620,7 +710,7 @@ export function useGangRoom({
         }
       }
 
-      applyPreferredVideoCodecs(pc);
+      applyPreferredVideoCodecs(pc, preferredCodecRef.current);
     },
     [applyScreenEncodingForStep]
   );
@@ -636,7 +726,7 @@ export function useGangRoom({
       try {
         entry.makingOffer = true;
         entry.pendingNegotiation = false;
-        applyPreferredVideoCodecs(pc);
+        applyPreferredVideoCodecs(pc, preferredCodecRef.current);
         const offer = await pc.createOffer(
           options?.iceRestart ? { iceRestart: true } : undefined
         );
@@ -848,7 +938,7 @@ export function useGangRoom({
           }
 
           if (description.type === 'offer') {
-            applyPreferredVideoCodecs(pc);
+            applyPreferredVideoCodecs(pc, preferredCodecRef.current);
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             if (pc.localDescription) {
@@ -954,7 +1044,7 @@ export function useGangRoom({
       }
 
       if (changed) {
-        applyPreferredVideoCodecs(pc);
+        applyPreferredVideoCodecs(pc, preferredCodecRef.current);
       }
 
       const needsIce =
@@ -1112,7 +1202,10 @@ export function useGangRoom({
         let displaySurface: string | undefined;
         if (videoTrack) {
           try {
-            videoTrack.contentHint = 'motion';
+            videoTrack.contentHint = getEffectiveScreenTrackHint(
+              screenFocusRef.current,
+              targetPreset
+            );
           } catch {
             // Ignore unsupported hint
           }
@@ -1153,7 +1246,7 @@ export function useGangRoom({
               void applyAudioSenderLimits(sender, 128_000);
             }
           }
-          applyPreferredVideoCodecs(entry.pc);
+          applyPreferredVideoCodecs(entry.pc, preferredCodecRef.current);
         }
 
         if (!hasAudio) {
@@ -1388,9 +1481,9 @@ export function useGangRoom({
     try {
       const micStream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
+          echoCancellation: micEchoCancellationRef.current,
+          noiseSuppression: micNoiseSuppressionRef.current,
+          autoGainControl: micAutoGainControlRef.current,
         },
         video: false,
       });
@@ -2393,6 +2486,55 @@ export function useGangRoom({
   }, [screenRequestCooldowns]);
 
   useEffect(() => {
+    const activeStream = localScreenStream;
+    if (!activeStream) return;
+    const videoTrack = activeStream.getVideoTracks()[0];
+    if (videoTrack && videoTrack.readyState === 'live') {
+      try {
+        videoTrack.contentHint = getEffectiveScreenTrackHint(screenFocus, screenQuality);
+      } catch {
+        // Ignore unsupported hint
+      }
+      void videoTrack
+        .applyConstraints(getDisplayVideoConstraints(screenQuality))
+        .catch(() => {});
+    }
+    for (const entry of peersRef.current.values()) {
+      applyPreferredVideoCodecs(entry.pc, preferredCodec);
+      for (const sender of entry.screenSenders) {
+        if (sender.track?.kind === 'video') {
+          applyScreenEncodingForStep(sender, screenAdaptiveStepRef.current);
+        }
+      }
+    }
+    syncMediaStateToServer();
+  }, [
+    applyScreenEncodingForStep,
+    localScreenStream,
+    performanceMode,
+    preferredCodec,
+    screenFocus,
+    screenQuality,
+    syncMediaStateToServer,
+  ]);
+
+  useEffect(() => {
+    const activeMic = localMicStream;
+    if (!activeMic) return;
+    for (const track of activeMic.getAudioTracks()) {
+      if (track.readyState === 'live') {
+        void track
+          .applyConstraints({
+            echoCancellation: micEchoCancellation,
+            noiseSuppression: micNoiseSuppression,
+            autoGainControl: micAutoGainControl,
+          })
+          .catch(() => {});
+      }
+    }
+  }, [localMicStream, micAutoGainControl, micEchoCancellation, micNoiseSuppression]);
+
+  useEffect(() => {
     if (!localScreenStream) return;
     let cancelled = false;
     const monitorTimer = window.setInterval(() => {
@@ -2414,12 +2556,11 @@ export function useGangRoom({
                 if (report.type === 'outbound-rtp') {
                   const r = report as RTCOutboundRtpStreamStats & {
                     qualityLimitationReason?: string;
-                    framesPerSecond?: number;
                   };
+                  // Only step down bitrate when WebRTC actually reports real CPU or bandwidth bottleneck
                   if (
                     r.qualityLimitationReason === 'cpu' ||
-                    r.qualityLimitationReason === 'bandwidth' ||
-                    (typeof r.framesPerSecond === 'number' && r.framesPerSecond > 0 && r.framesPerSecond < 14)
+                    r.qualityLimitationReason === 'bandwidth'
                   ) {
                     congested = true;
                   }
@@ -2456,7 +2597,7 @@ export function useGangRoom({
           screenCongestionTicksRef.current = 0;
           if (screenAdaptiveStepRef.current > 0) {
             screenRecoveryTicksRef.current += 1;
-            if (screenRecoveryTicksRef.current >= 4) {
+            if (screenRecoveryTicksRef.current >= 3) {
               const nextStep = screenAdaptiveStepRef.current - 1;
               screenAdaptiveStepRef.current = nextStep;
               screenRecoveryTicksRef.current = 0;
@@ -2471,7 +2612,7 @@ export function useGangRoom({
           }
         }
       })();
-    }, 4000);
+    }, 4500);
 
     return () => {
       cancelled = true;

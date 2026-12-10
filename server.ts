@@ -3,6 +3,7 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
+import { gzipSync } from 'zlib';
 import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
@@ -1113,6 +1114,58 @@ function resolveOAuthBaseUrl(req: express.Request, requestedOrigin?: string): st
     .trim();
   const proto = isHttpsRequest(req) ? 'https' : 'http';
   return `${proto}://${host}`;
+}
+
+function resolveSafeDesktopBaseUrl(req: express.Request): string {
+  const raw = resolveOAuthBaseUrl(req).replace(/\/+$/, '');
+  return /^https?:\/\/[A-Za-z0-9._:-]+$/.test(raw) ? raw : 'https://gang-rec.onrender.com';
+}
+
+function buildTarGzBuffer(entries: Array<{ name: string; content: Buffer; mode?: number }>): Buffer {
+  const blocks: Buffer[] = [];
+  const writeOctal = (buf: Buffer, offset: number, length: number, value: number) => {
+    const oct = value.toString(8).padStart(length - 1, '0').slice(-(length - 1));
+    buf.write(oct, offset, length - 1, 'ascii');
+    buf[offset + length - 1] = 0;
+  };
+
+  for (const entry of entries) {
+    const header = Buffer.alloc(512, 0);
+    const cleanName = entry.name.replace(/^\/+/, '').slice(0, 99);
+    header.write(cleanName, 0, 100, 'utf8');
+    writeOctal(header, 100, 8, entry.mode ?? 0o644);
+    writeOctal(header, 108, 8, 0);
+    writeOctal(header, 116, 8, 0);
+    writeOctal(header, 124, 12, entry.content.length);
+    writeOctal(header, 136, 12, Math.floor(Date.now() / 1000));
+    header.fill(0x20, 148, 156); // checksum field spaces
+    header[156] = '0'.charCodeAt(0); // normal file
+    header.write('ustar', 257, 5, 'ascii');
+    header[262] = 0;
+    header.write('00', 263, 2, 'ascii');
+
+    let sum = 0;
+    for (let i = 0; i < 512; i++) {
+      sum += header[i];
+    }
+    const chk = sum.toString(8).padStart(6, '0');
+    header.write(chk, 148, 6, 'ascii');
+    header[154] = 0;
+    header[155] = 0x20;
+
+    blocks.push(header);
+    if (entry.content.length > 0) {
+      blocks.push(entry.content);
+      const rem = entry.content.length % 512;
+      if (rem !== 0) {
+        blocks.push(Buffer.alloc(512 - rem, 0));
+      }
+    }
+  }
+
+  // Two 512-byte zero blocks indicate end of tar archive
+  blocks.push(Buffer.alloc(1024, 0));
+  return gzipSync(Buffer.concat(blocks), { level: 6 });
 }
 
 function getOAuthCredentials(_provider: OAuthProvider): { clientId: string; clientSecret: string } | null {
@@ -2793,6 +2846,136 @@ async function startServer() {
       isPublic: room.isPublic,
       title: room.title,
     });
+  });
+
+  app.get('/api/desktop/windows-launcher', (req, res) => {
+    const targetUrl = resolveSafeDesktopBaseUrl(req);
+    const batLines = [
+      '@echo off',
+      'title gang rec - App PC',
+      `set "APP_URL=${targetUrl}"`,
+      'set "PERF_FLAGS=--app=%APP_URL% --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows --ignore-gpu-blocklist --enable-gpu-rasterization"',
+      'set "BROWSER="',
+      'if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"',
+      'if not defined BROWSER if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"',
+      'if not defined BROWSER if exist "%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER=%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe"',
+      'if not defined BROWSER if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"',
+      'if not defined BROWSER if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER=%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe"',
+      'if not defined BROWSER if exist "%ProgramFiles%\\BraveSoftware\\Brave-Browser\\Application\\brave.exe" set "BROWSER=%ProgramFiles%\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"',
+      'if defined BROWSER (',
+      '  start "" "%BROWSER%" %PERF_FLAGS%',
+      ') else (',
+      '  start "" "%APP_URL%"',
+      ')',
+      '',
+    ];
+    const body = Buffer.from(batLines.join('\r\n'), 'utf8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'attachment; filename="gang-rec-PC.bat"');
+    res.send(body);
+  });
+
+  app.get('/api/desktop/package.tar.gz', (req, res) => {
+    const desktopDir = path.resolve(process.cwd(), 'desktop');
+    if (!fs.existsSync(desktopDir)) {
+      res.status(404).json({ error: 'Arquivos do aplicativo desktop não encontrados.' });
+      return;
+    }
+    const targetUrl = resolveSafeDesktopBaseUrl(req);
+    const desktopFiles = [
+      'package.json',
+      'main.cjs',
+      'preload.cjs',
+      'pickerPreload.cjs',
+      'picker.html',
+      'offline.html',
+      'icon.png',
+      'icon.ico',
+    ];
+    const entries: Array<{ name: string; content: Buffer; mode?: number }> = [];
+    for (const fileName of desktopFiles) {
+      const fullPath = path.join(desktopDir, fileName);
+      if (!fs.existsSync(fullPath)) continue;
+      let content = fs.readFileSync(fullPath);
+      if (fileName === 'main.cjs' || fileName === 'offline.html') {
+        content = Buffer.from(
+          content.toString('utf8').replace(/https:\/\/gang-rec\.onrender\.com/g, targetUrl),
+          'utf8'
+        );
+      }
+      entries.push({
+        name: `gang-rec-desktop/${fileName}`,
+        content,
+        mode: 0o644,
+      });
+    }
+
+    const buildBat = [
+      '@echo off',
+      'cd /d "%~dp0"',
+      'title gang rec - Gerar Executavel Windows (.exe)',
+      `set "GANGREC_URL=${targetUrl}"`,
+      'echo Verificando Node.js...',
+      'where node >nul 2>nul',
+      'if errorlevel 1 (',
+      '  echo Node.js nao encontrado. Instale em https://nodejs.org e execute novamente.',
+      '  pause',
+      '  exit /b 1',
+      ')',
+      'echo Instalando dependencias do Electron (primeira vez)...',
+      'call npm install --no-audit --no-fund',
+      'if errorlevel 1 (',
+      '  echo Erro ao instalar dependencias.',
+      '  pause',
+      '  exit /b 1',
+      ')',
+      'echo Gerando instalador e executavel portatil (.exe)...',
+      'set "CSC_IDENTITY_AUTO_DISCOVERY=false"',
+      'call npm run dist',
+      'if errorlevel 1 (',
+      '  echo Erro ao gerar o .exe.',
+      '  pause',
+      '  exit /b 1',
+      ')',
+      'echo.',
+      'echo Pronto! Seus executaveis .exe estao na pasta release\\',
+      'if exist "release" explorer "release"',
+      'pause',
+      '',
+    ].join('\r\n');
+
+    entries.push({
+      name: 'gang-rec-desktop/GERAR-EXE-WINDOWS.bat',
+      content: Buffer.from(buildBat, 'utf8'),
+      mode: 0o755,
+    });
+
+    const readmeTxt = [
+      'gang rec - Aplicativo Desktop Oficial para Windows',
+      '====================================================',
+      '',
+      `Servidor configurado: ${targetUrl}`,
+      '',
+      'Como gerar os arquivos .exe (Instalador + Portatil):',
+      '1. Extraia esta pasta no seu Windows (Windows 10/11 converte .tar.gz nativamente).',
+      '2. Tenha o Node.js instalado (https://nodejs.org).',
+      '3. De dois cliques em GERAR-EXE-WINDOWS.bat.',
+      '4. Os arquivos gang-rec-Instalador-1.0.0.exe e gang-rec-Portatil-1.0.0.exe serao criados na pasta release\\.',
+      '',
+    ].join('\r\n');
+
+    entries.push({
+      name: 'gang-rec-desktop/LEIA-ME.txt',
+      content: Buffer.from(readmeTxt, 'utf8'),
+      mode: 0o644,
+    });
+
+    const archive = buildTarGzBuffer(entries);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/gzip');
+    res.setHeader('Content-Disposition', 'attachment; filename="gang-rec-desktop-windows.tar.gz"');
+    res.send(archive);
   });
 
   app.all('/api/*', (_req, res) => {

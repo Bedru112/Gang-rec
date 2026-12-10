@@ -14,6 +14,7 @@ import {
   MonitorUp,
   PictureInPicture2,
   RefreshCw,
+  Settings,
   Square,
   Unlock,
   Video,
@@ -60,6 +61,9 @@ interface MediaStageProps {
   onSendReaction?: (emoji: string, targetOwnerId?: string | null) => void;
   onToggleReactionsEnabled?: (enabled: boolean) => void;
   onRetryVideo?: (ownerId: string) => void;
+  hideSelfPreview?: boolean;
+  liteVisualMode?: boolean;
+  onOpenSettings?: () => void;
 }
 
 const StreamVideo = memo(function StreamVideo({
@@ -219,7 +223,7 @@ const StreamVideo = memo(function StreamVideo({
         autoPlay
         playsInline
         muted={muted}
-        className={`w-full h-full bg-black ${fit === 'cover' ? 'object-cover' : 'object-contain'} ${
+        className={`w-full h-full bg-black transform-gpu ${fit === 'cover' ? 'object-cover' : 'object-contain'} ${
           mirror ? '-scale-x-100' : ''
         }`}
       />
@@ -292,6 +296,9 @@ export const MediaStage = memo(function MediaStage({
   onSendReaction,
   onToggleReactionsEnabled,
   onRetryVideo,
+  hideSelfPreview = false,
+  liteVisualMode = false,
+  onOpenSettings,
 }: MediaStageProps) {
   const [selectedOwnerId, setSelectedOwnerId] = useState<string | null>(null);
   const [volume, setVolume] = useState(0.85);
@@ -303,12 +310,17 @@ export const MediaStage = memo(function MediaStage({
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [spotlightHasAudio, setSpotlightHasAudio] = useState(false);
   const [showReactions, setShowReactions] = useState(true);
+  const [forceShowSelfPreview, setForceShowSelfPreview] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const mainVideoRef = useRef<HTMLVideoElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
+
+  useEffect(() => {
+    setForceShowSelfPreview(false);
+  }, [hideSelfPreview]);
 
   // Synchronize spotlight owner when sharers join/leave, and exit fullscreen cleanly when sharing stops
   useEffect(() => {
@@ -696,20 +708,56 @@ export const MediaStage = memo(function MediaStage({
         className="gang-video-stage relative flex-1 min-h-[240px] sm:min-h-[300px] rounded-2xl overflow-hidden bg-black border border-zinc-800/90 flex flex-col"
       >
         <div className="flex-1 min-h-0 relative flex items-center justify-center">
-          <StreamVideo
-            key={spotlight.stream.id}
-            stream={spotlight.stream}
-            muted={spotlight.isLocal || isMuted || isDeafened || autoplayMuted}
-            volume={volume}
-            showRecoveryOverlay={!spotlight.isLocal}
-            videoRefExternal={mainVideoRef}
-            onAutoplayBlocked={handleAutoplayBlocked}
-            onRetrySync={
-              !spotlight.isLocal && onRetryVideo
-                ? () => onRetryVideo(spotlight.owner.id)
-                : undefined
-            }
-          />
+          {spotlight.isLocal && hideSelfPreview && !forceShowSelfPreview ? (
+            <div className="gang-keep-black w-full h-full bg-[#090A0F] flex flex-col items-center justify-center p-6 text-center gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 flex items-center justify-center">
+                <MonitorUp className="w-6 h-6 text-emerald-400" />
+              </div>
+              <div className="space-y-1 max-w-md">
+                <h3 className="text-sm sm:text-base font-display font-semibold text-white">
+                  Sua tela está sendo transmitida ao vivo
+                </h3>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  A prévia espelhada está oculta para economizar placa de vídeo e evitar travamentos no seu PC ({spotlight.owner.screenQuality || qualityPreset}).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setForceShowSelfPreview(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-medium text-white hover:bg-zinc-800 transition-colors"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Mostrar prévia</span>
+                </button>
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-900 transition-colors"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Configurações</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <StreamVideo
+              key={spotlight.stream.id}
+              stream={spotlight.stream}
+              muted={spotlight.isLocal || isMuted || isDeafened || autoplayMuted}
+              volume={volume}
+              showRecoveryOverlay={!spotlight.isLocal}
+              videoRefExternal={mainVideoRef}
+              onAutoplayBlocked={handleAutoplayBlocked}
+              onRetrySync={
+                !spotlight.isLocal && onRetryVideo
+                  ? () => onRetryVideo(spotlight.owner.id)
+                  : undefined
+              }
+            />
+          )}
 
           {/* Compact floating live emoji reactions over shared screen */}
           {spotlightReactions.length > 0 && (
@@ -766,8 +814,17 @@ export const MediaStage = memo(function MediaStage({
             <div className="min-w-0">
               <div className="flex items-center gap-2 min-w-0">
                 {spotlight.isLocal ? (
-                  <span className="text-sm font-medium text-white truncate">
-                    Sua tela (prévia)
+                  <span className="inline-flex items-center gap-2 text-sm font-medium text-white truncate">
+                    <span>Sua tela (prévia)</span>
+                    {hideSelfPreview && forceShowSelfPreview && (
+                      <button
+                        type="button"
+                        onClick={() => setForceShowSelfPreview(false)}
+                        className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-700 text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                      >
+                        Ocultar prévia
+                      </button>
+                    )}
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-sm font-medium text-white min-w-0">
@@ -992,6 +1049,13 @@ export const MediaStage = memo(function MediaStage({
                       <Monitor className="w-4 h-4 text-zinc-300" />
                       <span className="text-[10px] font-medium text-zinc-400">
                         Em destaque
+                      </span>
+                    </div>
+                  ) : liteVisualMode || (item.isLocal && hideSelfPreview && !forceShowSelfPreview) ? (
+                    <div className="gang-keep-black w-full h-full bg-[#0B0C10] flex flex-col items-center justify-center gap-1 pb-4">
+                      <MonitorUp className="w-4 h-4 text-zinc-400" />
+                      <span className="text-[10px] font-medium text-zinc-400">
+                        Clique para assistir
                       </span>
                     </div>
                   ) : (
