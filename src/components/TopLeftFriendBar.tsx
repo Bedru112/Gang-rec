@@ -140,7 +140,7 @@ export function TopLeftFriendBar({
       </button>
 
       {drawerOpen && (
-        <div className="absolute left-0 top-full mt-2 w-80 sm:w-96 rounded-2xl bg-[#101116] border border-zinc-800 shadow-2xl z-50 overflow-hidden">
+        <div className="absolute left-0 top-full mt-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#101116] border border-zinc-800 shadow-2xl z-50 overflow-hidden">
           <div className="px-4 py-3 border-b border-zinc-800/80 flex items-center justify-between">
             <div>
               <h3 className="text-sm font-display font-semibold text-white">
