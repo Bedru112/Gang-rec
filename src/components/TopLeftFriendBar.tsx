@@ -220,6 +220,9 @@ export function TopLeftFriendBar({
                           nick={friend.nick}
                           isAppOwner={friend.isAppOwner}
                           hasRedName={friend.hasRedName}
+                          nameColor={friend.nameColor}
+                          nameEffect={friend.nameEffect}
+                          nameTag={friend.nameTag}
                           hasDiscord={friend.hasDiscord}
                           className="text-sm font-medium text-white"
                         />
@@ -384,6 +387,9 @@ export function IncomingNotificationsStack({
                   nick={req.fromNick}
                   isAppOwner={req.fromIsAppOwner}
                   hasRedName={req.fromHasRedName}
+                  nameColor={req.fromNameColor}
+                  nameEffect={req.fromNameEffect}
+                  nameTag={req.fromNameTag}
                   hasDiscord={req.fromHasDiscord}
                 />{' '}
                 pediu sua tela
@@ -432,6 +438,9 @@ export function IncomingNotificationsStack({
                   nick={req.nick}
                   isAppOwner={req.isAppOwner}
                   hasRedName={req.hasRedName}
+                  nameColor={req.nameColor}
+                  nameEffect={req.nameEffect}
+                  nameTag={req.nameTag}
                   hasDiscord={req.hasDiscord}
                 />
               </div>
@@ -475,6 +484,9 @@ export function IncomingNotificationsStack({
                   nick={req.fromNick}
                   isAppOwner={req.fromIsAppOwner}
                   hasRedName={req.fromHasRedName}
+                  nameColor={req.fromNameColor}
+                  nameEffect={req.fromNameEffect}
+                  nameTag={req.fromNameTag}
                   hasDiscord={req.fromHasDiscord}
                 />
               </div>

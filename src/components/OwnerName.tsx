@@ -1,7 +1,13 @@
+import type { NameEffect } from '../types/room';
+import { sanitizeHexColor } from '../utils/avatar';
+
 interface OwnerNameProps {
   nick: string;
   isAppOwner?: boolean;
   hasRedName?: boolean;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
+  nameTag?: string | null;
   hasDiscord?: boolean;
   className?: string;
 }
@@ -28,17 +34,78 @@ export function OwnerName({
   nick,
   isAppOwner = false,
   hasRedName = false,
+  nameColor = null,
+  nameEffect = 'none',
+  nameTag = null,
   hasDiscord = false,
   className = '',
 }: OwnerNameProps) {
+  const customHex = sanitizeHexColor(nameColor) ?? (hasRedName ? '#f87171' : null);
+  const resolvedEffect: NameEffect =
+    nameEffect === 'rainbow' ? 'rainbow' : nameEffect === 'glow' ? 'glow' : 'none';
+  const effectiveHex = customHex ?? (isAppOwner ? '#c084fc' : null);
+  const cleanTag = typeof nameTag === 'string' && nameTag.trim() ? nameTag.trim().slice(0, 12) : null;
+
+  const isRainbow = resolvedEffect === 'rainbow';
+  const isGlowing = resolvedEffect === 'glow';
+
+  const nameStyle = isRainbow
+    ? undefined
+    : effectiveHex
+      ? {
+          color: effectiveHex,
+          ...(isGlowing ? { textShadow: `0 0 10px ${effectiveHex}88` } : {}),
+        }
+      : undefined;
+
+  const tagStyle =
+    !isRainbow && effectiveHex
+      ? {
+          color: effectiveHex,
+          borderColor: `${effectiveHex}55`,
+          backgroundColor: `${effectiveHex}18`,
+        }
+      : undefined;
+
+  const content = (
+    <>
+      <span
+        className={`truncate ${
+          isRainbow
+            ? 'gang-rainbow-name font-semibold'
+            : effectiveHex || isAppOwner
+              ? 'font-semibold'
+              : ''
+        }`}
+        style={nameStyle}
+      >
+        {nick}
+      </span>
+      {cleanTag && (
+        <span
+          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold leading-none border shrink-0 ${
+            isRainbow
+              ? 'bg-zinc-900/80 border-fuchsia-400/50 text-fuchsia-200'
+              : effectiveHex
+                ? ''
+                : 'bg-zinc-900 border-zinc-700 text-zinc-200'
+          }`}
+          style={tagStyle}
+        >
+          {cleanTag}
+        </span>
+      )}
+      {hasDiscord && <DiscordLogoBadge />}
+    </>
+  );
+
   if (isAppOwner) {
     return (
       <span
         title="dono do app"
-        className={`relative inline-flex items-center gap-1 min-w-0 max-w-full group/owner cursor-default align-bottom ${className}`}
+        className={`relative inline-flex items-center gap-1.5 min-w-0 max-w-full group/owner cursor-default align-bottom ${className}`}
       >
-        <span className="text-purple-400 font-semibold truncate">{nick}</span>
-        {hasDiscord && <DiscordLogoBadge />}
+        {content}
         <span
           role="tooltip"
           className="pointer-events-none opacity-0 group-hover/owner:opacity-100 transition-opacity duration-150 absolute left-0 bottom-full mb-1.5 z-50 px-2 py-0.5 rounded-md bg-purple-950 border border-purple-500/50 text-purple-200 text-[10px] font-semibold whitespace-nowrap shadow-lg"
@@ -49,22 +116,12 @@ export function OwnerName({
     );
   }
 
-  if (hasRedName) {
-    return (
-      <span
-        title="Nome vermelho"
-        className={`inline-flex items-center gap-1 min-w-0 max-w-full align-bottom ${className}`}
-      >
-        <span className="gang-red-name truncate">{nick}</span>
-        {hasDiscord && <DiscordLogoBadge />}
-      </span>
-    );
-  }
-
   return (
-    <span className={`inline-flex items-center gap-1 min-w-0 max-w-full align-bottom ${className}`}>
-      <span className="truncate">{nick}</span>
-      {hasDiscord && <DiscordLogoBadge />}
+    <span
+      title={customHex || isRainbow ? 'Nome personalizado' : undefined}
+      className={`inline-flex items-center gap-1.5 min-w-0 max-w-full align-bottom ${className}`}
+    >
+      {content}
     </span>
   );
 }

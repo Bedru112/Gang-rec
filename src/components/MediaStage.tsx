@@ -4,12 +4,18 @@ import {
   CircleDot,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
   Maximize2,
   Minimize2,
   Monitor,
   MonitorUp,
   PictureInPicture2,
+  RefreshCw,
   Square,
+  Unlock,
   Video,
   Volume2,
   VolumeX,
@@ -48,7 +54,12 @@ interface MediaStageProps {
   screenBlockedByIframe?: boolean;
   isDeafened?: boolean;
   reactions?: ScreenReaction[];
+  reactionsEnabled?: boolean;
+  reactionCooldownUntil?: number;
+  isRoomHost?: boolean;
   onSendReaction?: (emoji: string, targetOwnerId?: string | null) => void;
+  onToggleReactionsEnabled?: (enabled: boolean) => void;
+  onRetryVideo?: (ownerId: string) => void;
 }
 
 const StreamVideo = memo(function StreamVideo({
@@ -57,21 +68,44 @@ const StreamVideo = memo(function StreamVideo({
   volume,
   mirror = false,
   fit = 'contain',
+  showRecoveryOverlay = false,
   videoRefExternal,
   onAutoplayBlocked,
+  onRetrySync,
 }: {
   stream: MediaStream;
   muted: boolean;
   volume: number;
   mirror?: boolean;
   fit?: 'contain' | 'cover';
+  showRecoveryOverlay?: boolean;
   videoRefExternal?: React.RefObject<HTMLVideoElement | null>;
   onAutoplayBlocked?: () => void;
+  onRetrySync?: () => void;
 }) {
   const internalRef = useRef<HTMLVideoElement | null>(null);
   const ref = videoRefExternal ?? internalRef;
   const onAutoplayBlockedRef = useRef(onAutoplayBlocked);
   onAutoplayBlockedRef.current = onAutoplayBlocked;
+  const onRetrySyncRef = useRef(onRetrySync);
+  onRetrySyncRef.current = onRetrySync;
+  const autoSyncedStreamIdRef = useRef<string | null>(null);
+  const [waitingFrames, setWaitingFrames] = useState(false);
+
+  const rebindVideoStream = useCallback(() => {
+    onRetrySyncRef.current?.();
+    const el = ref.current;
+    if (!el) return;
+    el.srcObject = null;
+    el.srcObject = stream;
+    el.play().catch(() => {
+      if (!el.muted) {
+        el.muted = true;
+        onAutoplayBlockedRef.current?.();
+        el.play().catch(() => {});
+      }
+    });
+  }, [ref, stream]);
 
   useEffect(() => {
     const el = ref.current;
@@ -85,13 +119,18 @@ const StreamVideo = memo(function StreamVideo({
       el.srcObject = stream;
     }
 
+    const updateFramePresence = () => {
+      if (el.videoWidth > 0 && el.videoHeight > 0 && el.readyState >= 2) {
+        setWaitingFrames(false);
+      }
+    };
+
     const tryPlay = () => {
+      updateFramePresence();
       if (!el.paused && el.readyState >= 2) return;
       const p = el.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => {
-          // Mobile browsers block unmuted autoplay before user interaction:
-          // mute first so the video renders immediately, then let user tap to unmute.
           if (!el.muted) {
             el.muted = true;
             onAutoplayBlockedRef.current?.();
@@ -103,7 +142,31 @@ const StreamVideo = memo(function StreamVideo({
 
     tryPlay();
 
+    const stallDelayTimer = window.setTimeout(() => {
+      if (el.videoWidth === 0 || el.readyState < 2) {
+        setWaitingFrames(true);
+        if (autoSyncedStreamIdRef.current !== stream.id) {
+          autoSyncedStreamIdRef.current = stream.id;
+          onRetrySyncRef.current?.();
+        }
+      }
+    }, 1500);
+
+    const keepAliveTimer = window.setInterval(() => {
+      if (el.videoWidth === 0 || el.paused) {
+        const hasLiveVideo = stream
+          .getVideoTracks()
+          .some((t) => t.readyState === 'live' && !t.muted);
+        if (hasLiveVideo) {
+          tryPlay();
+        }
+      } else {
+        setWaitingFrames(false);
+      }
+    }, 2500);
+
     const handleResume = () => {
+      updateFramePresence();
       if (el.paused) {
         tryPlay();
       }
@@ -119,15 +182,21 @@ const StreamVideo = memo(function StreamVideo({
       track.addEventListener('unmute', handleResume);
     }
     el.addEventListener('loadedmetadata', handleResume);
+    el.addEventListener('loadeddata', updateFramePresence);
+    el.addEventListener('playing', updateFramePresence);
     el.addEventListener('canplay', handleResume);
     el.addEventListener('stalled', handleResume);
 
     return () => {
+      clearTimeout(stallDelayTimer);
+      clearInterval(keepAliveTimer);
       stream.removeEventListener('addtrack', handleAddTrack);
       for (const track of stream.getTracks()) {
         track.removeEventListener('unmute', handleResume);
       }
       el.removeEventListener('loadedmetadata', handleResume);
+      el.removeEventListener('loadeddata', updateFramePresence);
+      el.removeEventListener('playing', updateFramePresence);
       el.removeEventListener('canplay', handleResume);
       el.removeEventListener('stalled', handleResume);
     };
@@ -144,15 +213,31 @@ const StreamVideo = memo(function StreamVideo({
   }, [muted, volume, ref]);
 
   return (
-    <video
-      ref={ref}
-      autoPlay
-      playsInline
-      muted={muted}
-      className={`w-full h-full bg-black ${fit === 'cover' ? 'object-cover' : 'object-contain'} ${
-        mirror ? '-scale-x-100' : ''
-      }`}
-    />
+    <div className="relative w-full h-full bg-black">
+      <video
+        ref={ref}
+        autoPlay
+        playsInline
+        muted={muted}
+        className={`w-full h-full bg-black ${fit === 'cover' ? 'object-cover' : 'object-contain'} ${
+          mirror ? '-scale-x-100' : ''
+        }`}
+      />
+      {showRecoveryOverlay && waitingFrames && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black/70 text-zinc-200 z-10 pointer-events-auto">
+          <Loader2 className="w-6 h-6 animate-spin text-zinc-300" />
+          <span className="text-xs font-medium">Recebendo quadros do vídeo...</span>
+          <button
+            type="button"
+            onClick={rebindVideoStream}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-medium text-white hover:bg-zinc-800 transition-colors"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Atualizar vídeo</span>
+          </button>
+        </div>
+      )}
+    </div>
   );
 });
 
@@ -201,7 +286,12 @@ export const MediaStage = memo(function MediaStage({
   screenBlockedByIframe = false,
   isDeafened = false,
   reactions = [],
+  reactionsEnabled = true,
+  reactionCooldownUntil = 0,
+  isRoomHost = false,
   onSendReaction,
+  onToggleReactionsEnabled,
+  onRetryVideo,
 }: MediaStageProps) {
   const [selectedOwnerId, setSelectedOwnerId] = useState<string | null>(null);
   const [volume, setVolume] = useState(0.85);
@@ -212,11 +302,53 @@ export const MediaStage = memo(function MediaStage({
   const [isRecordingClip, setIsRecordingClip] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [spotlightHasAudio, setSpotlightHasAudio] = useState(false);
+  const [showReactions, setShowReactions] = useState(true);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const mainVideoRef = useRef<HTMLVideoElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
+
+  // Synchronize spotlight owner when sharers join/leave, and exit fullscreen cleanly when sharing stops
+  useEffect(() => {
+    if (streams.length === 0) {
+      setSelectedOwnerId(null);
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      if (doc.fullscreenElement) {
+        void doc.exitFullscreen().catch(() => {});
+      } else if (doc.webkitFullscreenElement && typeof doc.webkitExitFullscreen === 'function') {
+        try {
+          void doc.webkitExitFullscreen();
+        } catch {
+          // ignore
+        }
+      }
+      setIsFullscreen(false);
+      return;
+    }
+
+    if (selectedOwnerId && !streams.some((s) => s.owner.id === selectedOwnerId)) {
+      const next = streams.find((s) => !s.isLocal) ?? streams[0];
+      setSelectedOwnerId(next?.owner.id ?? null);
+    }
+  }, [streams, selectedOwnerId]);
+
+  useEffect(() => {
+    if (reactionCooldownUntil <= Date.now()) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      const curr = Date.now();
+      setNowMs(curr);
+      if (curr >= reactionCooldownUntil) {
+        clearInterval(timer);
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [reactionCooldownUntil]);
 
   const spotlight =
     streams.find((s) => s.owner.id === selectedOwnerId) ??
@@ -254,10 +386,15 @@ export const MediaStage = memo(function MediaStage({
 
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
     };
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
   }, []);
 
   useEffect(() => {
@@ -278,19 +415,29 @@ export const MediaStage = memo(function MediaStage({
   }, [spotlight]);
 
   const handleToggleFullscreen = async () => {
-    const el = stageRef.current;
+    const el = stageRef.current as (HTMLDivElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    }) | null;
     const video = mainVideoRef.current as (HTMLVideoElement & {
       webkitEnterFullscreen?: () => void;
     }) | null;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
     try {
-      if (!document.fullscreenElement) {
+      if (!doc.fullscreenElement && !doc.webkitFullscreenElement) {
         if (el && typeof el.requestFullscreen === 'function') {
           await el.requestFullscreen();
+        } else if (el && typeof el.webkitRequestFullscreen === 'function') {
+          await el.webkitRequestFullscreen();
         } else if (video && typeof video.webkitEnterFullscreen === 'function') {
           video.webkitEnterFullscreen();
         }
-      } else {
-        await document.exitFullscreen();
+      } else if (doc.fullscreenElement) {
+        await doc.exitFullscreen();
+      } else if (typeof doc.webkitExitFullscreen === 'function') {
+        await doc.webkitExitFullscreen();
       }
     } catch {
       if (video && typeof video.webkitEnterFullscreen === 'function') {
@@ -405,6 +552,7 @@ export const MediaStage = memo(function MediaStage({
               className="gang-video-stage relative rounded-xl overflow-hidden bg-black border border-zinc-800 min-h-[200px]"
             >
               <StreamVideo
+                key={cam.stream.id}
                 stream={cam.stream}
                 muted={true}
                 volume={0}
@@ -417,6 +565,9 @@ export const MediaStage = memo(function MediaStage({
                   nick={cam.isLocal ? `${cam.owner.nick} (você)` : cam.owner.nick}
                   isAppOwner={cam.owner.isAppOwner}
                   hasRedName={cam.owner.hasRedName}
+                  nameColor={cam.owner.nameColor}
+                  nameEffect={cam.owner.nameEffect}
+                  nameTag={cam.owner.nameTag}
                   hasDiscord={cam.owner.hasDiscord}
                   className="text-xs font-medium text-white"
                 />
@@ -530,9 +681,12 @@ export const MediaStage = memo(function MediaStage({
     );
   }
 
-  const spotlightReactions = reactions.filter(
-    (r) => !r.targetOwnerId || r.targetOwnerId === spotlight.owner.id
-  );
+  const spotlightReactions = showReactions && reactionsEnabled
+    ? reactions
+        .filter((r) => !r.targetOwnerId || r.targetOwnerId === spotlight.owner.id)
+        .slice(-6)
+    : [];
+  const isReactionCoolingDown = reactionCooldownUntil > nowMs;
 
   // Active Screen Share Spotlight + optional Camera Strip + Multi-screen Switcher
   return (
@@ -543,14 +697,21 @@ export const MediaStage = memo(function MediaStage({
       >
         <div className="flex-1 min-h-0 relative flex items-center justify-center">
           <StreamVideo
+            key={spotlight.stream.id}
             stream={spotlight.stream}
             muted={spotlight.isLocal || isMuted || isDeafened || autoplayMuted}
             volume={volume}
+            showRecoveryOverlay={!spotlight.isLocal}
             videoRefExternal={mainVideoRef}
             onAutoplayBlocked={handleAutoplayBlocked}
+            onRetrySync={
+              !spotlight.isLocal && onRetryVideo
+                ? () => onRetryVideo(spotlight.owner.id)
+                : undefined
+            }
           />
 
-          {/* Floating live emoji reactions over shared screen */}
+          {/* Compact floating live emoji reactions over shared screen */}
           {spotlightReactions.length > 0 && (
             <div
               aria-hidden="true"
@@ -561,24 +722,24 @@ export const MediaStage = memo(function MediaStage({
                 for (let i = 0; i < r.id.length; i++) {
                   hash = (hash * 31 + r.id.charCodeAt(i)) >>> 0;
                 }
-                const leftPct = 10 + (hash % 74);
-                const driftPx = ((hash >> 3) % 48) - 24;
+                const leftPct = 8 + (hash % 80);
+                const driftPx = ((hash >> 3) % 36) - 18;
                 return (
                   <div
                     key={r.id}
                     style={
                       {
                         left: `${leftPct}%`,
-                        bottom: '16px',
+                        bottom: '12px',
                         '--gang-drift-x': `${driftPx}px`,
                       } as React.CSSProperties
                     }
                     className="gang-reaction-particle absolute flex flex-col items-center gap-0.5 select-none"
                   >
-                    <span className="text-3xl sm:text-4xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]">
+                    <span className="text-2xl sm:text-3xl drop-shadow-[0_3px_10px_rgba(0,0,0,0.85)]">
                       {r.emoji}
                     </span>
-                    <span className="gang-keep-white gang-keep-black px-1.5 py-0.5 rounded-full bg-black/75 border border-white/15 text-[10px] font-medium text-white whitespace-nowrap shadow">
+                    <span className="gang-keep-white gang-keep-black px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-medium text-white whitespace-nowrap max-w-[90px] truncate shadow">
                       {r.senderNick}
                     </span>
                   </div>
@@ -615,6 +776,9 @@ export const MediaStage = memo(function MediaStage({
                       nick={spotlight.owner.nick}
                       isAppOwner={spotlight.owner.isAppOwner}
                       hasRedName={spotlight.owner.hasRedName}
+                      nameColor={spotlight.owner.nameColor}
+                      nameEffect={spotlight.owner.nameEffect}
+                      nameTag={spotlight.owner.nameTag}
                       hasDiscord={spotlight.owner.hasDiscord}
                     />
                   </span>
@@ -645,23 +809,73 @@ export const MediaStage = memo(function MediaStage({
           </div>
 
           {onSendReaction && (
-            <div
-              className="flex items-center gap-1 px-2 py-1 rounded-xl bg-zinc-900/90 border border-zinc-800/90 overflow-x-auto max-w-full"
-              role="group"
-              aria-label="Reações na tela compartilhada"
-            >
-              {SCREEN_REACTION_EMOJIS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() => onSendReaction(emoji, spotlight.owner.id)}
-                  title={`Reagir com ${emoji}`}
-                  aria-label={`Reagir com ${emoji}`}
-                  className="w-7 h-7 rounded-lg flex items-center justify-center text-base hover:bg-zinc-800 hover:scale-125 active:scale-95 transition-transform cursor-pointer select-none"
+            <div className="flex items-center gap-1.5 max-w-full">
+              {reactionsEnabled ? (
+                <div
+                  className={`flex items-center gap-1 px-2 py-1 rounded-xl bg-zinc-900/90 border border-zinc-800/90 overflow-x-auto max-w-full transition-opacity ${
+                    isReactionCoolingDown ? 'opacity-55' : 'opacity-100'
+                  }`}
+                  role="group"
+                  aria-label="Reações na tela compartilhada"
                 >
-                  {emoji}
+                  {SCREEN_REACTION_EMOJIS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      disabled={isReactionCoolingDown}
+                      onClick={() => onSendReaction(emoji, spotlight.owner.id)}
+                      title={
+                        isReactionCoolingDown
+                          ? 'Aguarde um instante para reagir de novo'
+                          : `Reagir com ${emoji}`
+                      }
+                      aria-label={`Reagir com ${emoji}`}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-base hover:bg-zinc-800 hover:scale-125 active:scale-95 disabled:hover:scale-100 disabled:cursor-not-allowed transition-transform cursor-pointer select-none"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-400">
+                  <Lock className="w-3 h-3 shrink-0" />
+                  <span>Reações travadas</span>
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowReactions((v) => !v)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                title={showReactions ? 'Ocultar emojis na minha tela' : 'Mostrar emojis na minha tela'}
+                aria-label={showReactions ? 'Ocultar reações' : 'Mostrar reações'}
+              >
+                {showReactions ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-amber-400" />}
+              </button>
+
+              {isRoomHost && onToggleReactionsEnabled && (
+                <button
+                  type="button"
+                  onClick={() => onToggleReactionsEnabled(!reactionsEnabled)}
+                  className={`p-1.5 rounded-lg transition-colors ${
+                    reactionsEnabled
+                      ? 'text-zinc-400 hover:text-white hover:bg-zinc-800'
+                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                  }`}
+                  title={
+                    reactionsEnabled
+                      ? 'Anfitrião: bloquear reações de emoji na sala'
+                      : 'Anfitrião: liberar reações de emoji na sala'
+                  }
+                  aria-label={
+                    reactionsEnabled
+                      ? 'Bloquear reações na sala'
+                      : 'Liberar reações na sala'
+                  }
+                >
+                  {reactionsEnabled ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
                 </button>
-              ))}
+              )}
             </div>
           )}
 
@@ -781,7 +995,7 @@ export const MediaStage = memo(function MediaStage({
                       </span>
                     </div>
                   ) : (
-                    <StreamVideo stream={item.stream} muted={true} volume={0} />
+                    <StreamVideo key={item.stream.id} stream={item.stream} muted={true} volume={0} />
                   )}
                   <div className="gang-video-overlay absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/90 via-black/60 to-transparent flex items-center gap-1.5">
                     <Avatar src={item.owner.avatar} nick={item.owner.nick} size="xs" />
@@ -789,6 +1003,9 @@ export const MediaStage = memo(function MediaStage({
                       nick={item.isLocal ? 'Sua tela' : item.owner.nick}
                       isAppOwner={item.owner.isAppOwner}
                       hasRedName={item.owner.hasRedName}
+                      nameColor={item.owner.nameColor}
+                      nameEffect={item.owner.nameEffect}
+                      nameTag={item.owner.nameTag}
                       hasDiscord={item.owner.hasDiscord}
                       className="text-[11px] font-medium text-white"
                     />
@@ -803,6 +1020,7 @@ export const MediaStage = memo(function MediaStage({
               className="gang-video-stage relative w-40 h-24 rounded-xl overflow-hidden border border-zinc-800 shrink-0 bg-black"
             >
               <StreamVideo
+                key={cam.stream.id}
                 stream={cam.stream}
                 muted={true}
                 volume={0}
@@ -815,6 +1033,9 @@ export const MediaStage = memo(function MediaStage({
                   nick={cam.isLocal ? 'Sua câmera' : cam.owner.nick}
                   isAppOwner={cam.owner.isAppOwner}
                   hasRedName={cam.owner.hasRedName}
+                  nameColor={cam.owner.nameColor}
+                  nameEffect={cam.owner.nameEffect}
+                  nameTag={cam.owner.nameTag}
                   hasDiscord={cam.owner.hasDiscord}
                   className="text-[11px] font-medium text-white"
                 />

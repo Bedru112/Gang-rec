@@ -6,15 +6,21 @@ import fs from 'fs';
 import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
+  ALL_APP_THEMES,
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
   SCREEN_REACTION_EMOJIS,
+  type BugReportItem,
+  type MusicSourceType,
+  type NameEffect,
   type Participant,
   type ChatMessage,
   type FriendProfile,
   type IncomingFriendRequest,
   type IncomingJoinRequest,
   type ClientToServerMessage,
+  type ReportCategory,
+  type RoomMusicState,
   type ServerToClientMessage,
   type OAuthProvider,
   type LinkedProviderSummary,
@@ -22,14 +28,22 @@ import {
   type PublicRoomItem,
   type ScreenReaction,
 } from './src/types/room.ts';
+import {
+  findCanonicalKnownGame,
+  matchDetectedWindowToKnownGame,
+} from './src/data/gamesCatalog.ts';
 
 interface StoredUserRecord {
   userCode: string;
   nick: string;
   avatar: string | null;
+  banner?: string | null;
   bio: string | null;
   isAppOwner: boolean;
   hasRedName?: boolean;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
+  nameTag?: string | null;
   lastSeen: number;
 }
 
@@ -38,10 +52,14 @@ interface SavedAccountRecord {
   userCode: string;
   nick: string;
   avatar: string | null;
+  banner?: string | null;
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
   hasRedName?: boolean;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
+  nameTag?: string | null;
   friendCodes: string[];
   providers: {
     discord?: LinkedProviderSummary;
@@ -55,8 +73,12 @@ interface PendingFriendRequestRecord {
   fromUserCode: string;
   fromNick: string;
   fromAvatar: string | null;
+  fromBanner?: string | null;
   fromIsAppOwner: boolean;
   fromHasRedName?: boolean;
+  fromNameColor?: string | null;
+  fromNameEffect?: NameEffect | null;
+  fromNameTag?: string | null;
   fromHasDiscord?: boolean;
   toUserCode: string;
   createdAt: number;
@@ -74,10 +96,14 @@ interface ConnectedClient {
   userCode: string | null;
   nick: string;
   avatar: string | null;
+  banner: string | null;
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
   hasRedName: boolean;
+  nameColor: string | null;
+  nameEffect: NameEffect | null;
+  nameTag: string | null;
   hasDiscord: boolean;
   isQuickAccount: boolean;
   currentGame: string | null;
@@ -95,6 +121,8 @@ interface RoomState {
   createdAt: number;
   hostId: string | null;
   maxParticipants: number | null;
+  reactionsEnabled: boolean;
+  music: RoomMusicState | null;
   clients: Map<string, ConnectedClient>;
   invitedUserCodes: Set<string>;
   pendingRequests: Map<string, PendingJoinEntry>;
@@ -104,14 +132,25 @@ interface RoomState {
 const PORT = process.env.NODE_ENV === 'production' ? Number(process.env.PORT) || 3000 : 3000;
 const MAX_CHAT_HISTORY = 80;
 const MAX_AVATAR_BYTES = 300_000;
+const MAX_BANNER_BYTES = 450_000;
+const MAX_REPORTS_STORED = 300;
+const VALID_MUSIC_PRESET_IDS = new Set([
+  'gang-lofi',
+  'cyber-synth',
+  'cs2-clutch',
+  'phonk-drift',
+  'natal-chill',
+]);
 const DATA_DIR = process.env.DATA_DIR?.trim()
   ? path.resolve(process.env.DATA_DIR.trim())
   : path.resolve(process.cwd(), 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 const OWNER_AUTH_FILE = path.join(DATA_DIR, 'owner_auth.json');
+const REPORTS_FILE = path.join(DATA_DIR, 'reports.json');
 const SESSION_COOKIE_NAME = 'gangrec_session';
 const BACKUP_COOKIE_NAME = 'gangrec_backup';
+const OWNER_COOKIE_NAME = 'gangrec_owner';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const SESSION_SIGNING_SECRET =
@@ -122,6 +161,7 @@ const allConnectedClients = new Set<ConnectedClient>();
 const onlineByUserCode = new Map<string, Set<ConnectedClient>>();
 const userRegistry = new Map<string, StoredUserRecord>();
 const accountRegistry = new Map<string, SavedAccountRecord>();
+const reportsList: BugReportItem[] = [];
 const providerKeyToAccountId = new Map<string, string>();
 const pendingOAuthPolls = new Map<
   string,
@@ -237,9 +277,14 @@ function loadUsersFromDisk() {
       if (rec && typeof rec.userCode === 'string') {
         userRegistry.set(code, {
           ...rec,
+          banner: typeof rec.banner === 'string' ? rec.banner : null,
           bio: typeof rec.bio === 'string' ? rec.bio : null,
           isAppOwner: Boolean(rec.isAppOwner),
           hasRedName: Boolean(rec.hasRedName),
+          nameColor: typeof rec.nameColor === 'string' ? rec.nameColor : null,
+          nameEffect:
+            rec.nameEffect === 'glow' || rec.nameEffect === 'rainbow' ? rec.nameEffect : null,
+          nameTag: typeof rec.nameTag === 'string' ? rec.nameTag : null,
         });
       }
     }
@@ -257,7 +302,12 @@ function loadAccountsFromDisk() {
       if (!rec || typeof rec.accountId !== 'string' || typeof rec.userCode !== 'string') continue;
       accountRegistry.set(accountId, {
         ...rec,
+        banner: typeof rec.banner === 'string' ? rec.banner : null,
         hasRedName: Boolean(rec.hasRedName),
+        nameColor: typeof rec.nameColor === 'string' ? rec.nameColor : null,
+        nameEffect:
+          rec.nameEffect === 'glow' || rec.nameEffect === 'rainbow' ? rec.nameEffect : null,
+        nameTag: typeof rec.nameTag === 'string' ? rec.nameTag : null,
       });
       if (rec.providers?.discord?.id) {
         providerKeyToAccountId.set(`discord:${rec.providers.discord.id}`, accountId);
@@ -327,8 +377,36 @@ function writeAccountsImmediately() {
   }
 }
 
+function loadReportsFromDisk() {
+  try {
+    if (!fs.existsSync(REPORTS_FILE)) return;
+    const raw = fs.readFileSync(REPORTS_FILE, 'utf-8');
+    const parsed = JSON.parse(raw) as BugReportItem[];
+    if (!Array.isArray(parsed)) return;
+    for (const item of parsed.slice(0, MAX_REPORTS_STORED)) {
+      if (item && typeof item.id === 'string' && typeof item.title === 'string') {
+        reportsList.push(item);
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load reports registry:', err);
+  }
+}
+
+function writeReportsImmediately() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(REPORTS_FILE, JSON.stringify(reportsList.slice(0, MAX_REPORTS_STORED)), 'utf-8');
+  } catch (err) {
+    console.warn('Could not persist reports:', err);
+  }
+}
+
 loadUsersFromDisk();
 loadAccountsFromDisk();
+loadReportsFromDisk();
 
 function sanitizeRoomId(raw: string): string {
   const cleaned = raw
@@ -428,10 +506,82 @@ function sanitizeAvatar(raw: string | null | undefined): string | null {
   return null;
 }
 
+function sanitizeBanner(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^preset:(midnight|vice|crimson|cyber|emerald|gold|sunset|ocean)$/.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+  if (trimmed.length > MAX_BANNER_BYTES) return null;
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
+
+function sanitizeHexColor(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+  return null;
+}
+
+function sanitizeNameEffect(raw: unknown): NameEffect | null {
+  if (raw === 'glow' || raw === 'rainbow') return raw;
+  if (raw === 'none') return 'none';
+  return null;
+}
+
+function sanitizeNameTag(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw
+    .replace(/[<>{}\x00-\x1F\x7F]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 12);
+  return cleaned || null;
+}
+
 function sanitizeGame(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null;
   const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 40);
-  return cleaned || null;
+  if (!cleaned) return null;
+  return findCanonicalKnownGame(cleaned) ?? matchDetectedWindowToKnownGame(cleaned);
+}
+
+function isSafePublicHttpsMusicUrl(raw: string): boolean {
+  if (!raw || raw.length > 500) return false;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === '0.0.0.0' ||
+      host === '[::1]' ||
+      host === '::1' ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      /^\[?(fc|fd|fe80)/i.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function sanitizeRoomTitle(raw: string | null | undefined): string | null {
@@ -504,6 +654,9 @@ interface AccountBackupPayload {
   appearOffline: boolean;
   isAppOwner: boolean;
   hasRedName?: boolean;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
+  nameTag?: string | null;
   friendCodes: string[];
   discord?: LinkedProviderSummary;
   exp: number;
@@ -591,10 +744,14 @@ function rehydrateAccountFromBackupCookie(
     userCode: sanitizeUserCode(backup.userCode) || generatePermanentCode(),
     nick: sanitizeNick(backup.nick || 'Convidado'),
     avatar: null,
+    banner: null,
     bio: sanitizeBio(backup.bio),
     appearOffline: Boolean(backup.appearOffline),
     isAppOwner: Boolean(backup.isAppOwner),
     hasRedName: Boolean(backup.hasRedName),
+    nameColor: sanitizeHexColor(backup.nameColor),
+    nameEffect: sanitizeNameEffect(backup.nameEffect),
+    nameTag: sanitizeNameTag(backup.nameTag),
     friendCodes: Array.isArray(backup.friendCodes)
       ? backup.friendCodes
           .map((c) => sanitizeUserCode(String(c || '')))
@@ -614,9 +771,13 @@ function rehydrateAccountFromBackupCookie(
     userCode: rebuilt.userCode,
     nick: rebuilt.nick,
     avatar: rebuilt.avatar,
+    banner: rebuilt.banner ?? null,
     bio: rebuilt.bio,
     isAppOwner: rebuilt.isAppOwner,
     hasRedName: Boolean(rebuilt.hasRedName),
+    nameColor: rebuilt.nameColor ?? null,
+    nameEffect: rebuilt.nameEffect ?? null,
+    nameTag: rebuilt.nameTag ?? null,
     lastSeen: Date.now(),
   });
   scheduleSaveAccountsToDisk();
@@ -684,6 +845,42 @@ function resolveServerRedNameFlag(userCode: string, isQuick: boolean): boolean {
   if (discordAcc) return Boolean(discordAcc.hasRedName);
   const stored = userRegistry.get(userCode);
   return Boolean(stored?.hasRedName);
+}
+
+function resolveServerBanner(userCode: string, isQuick: boolean, fallback?: unknown): string | null {
+  if (isQuick || !userCode) return null;
+  const parsedFallback = sanitizeBanner(fallback);
+  if (parsedFallback !== null) return parsedFallback;
+  const discordAcc = getDiscordAccountByUserCode(userCode);
+  if (discordAcc?.banner) return sanitizeBanner(discordAcc.banner);
+  const stored = userRegistry.get(userCode);
+  return sanitizeBanner(stored?.banner);
+}
+
+function resolveServerNameColor(userCode: string, isQuick: boolean): string | null {
+  if (isQuick || !userCode) return null;
+  const discordAcc = getDiscordAccountByUserCode(userCode);
+  if (discordAcc?.nameColor) return sanitizeHexColor(discordAcc.nameColor);
+  const stored = userRegistry.get(userCode);
+  const color = sanitizeHexColor(stored?.nameColor);
+  if (color) return color;
+  return resolveServerRedNameFlag(userCode, isQuick) ? '#f87171' : null;
+}
+
+function resolveServerNameEffect(userCode: string, isQuick: boolean): NameEffect | null {
+  if (isQuick || !userCode) return null;
+  const discordAcc = getDiscordAccountByUserCode(userCode);
+  if (discordAcc?.nameEffect) return sanitizeNameEffect(discordAcc.nameEffect);
+  const stored = userRegistry.get(userCode);
+  return sanitizeNameEffect(stored?.nameEffect);
+}
+
+function resolveServerNameTag(userCode: string, isQuick: boolean): string | null {
+  if (isQuick || !userCode) return null;
+  const discordAcc = getDiscordAccountByUserCode(userCode);
+  if (discordAcc?.nameTag) return sanitizeNameTag(discordAcc.nameTag);
+  const stored = userRegistry.get(userCode);
+  return sanitizeNameTag(stored?.nameTag);
 }
 
 function ingestClientAuthToken(client: ConnectedClient, token: unknown) {
@@ -764,6 +961,9 @@ function createBackupCookieValue(account: SavedAccountRecord): string | null {
     appearOffline: account.appearOffline,
     isAppOwner: account.isAppOwner,
     hasRedName: Boolean(account.hasRedName),
+    nameColor: account.nameColor ?? null,
+    nameEffect: account.nameEffect ?? null,
+    nameTag: account.nameTag ?? null,
     friendCodes: account.friendCodes.slice(0, 50),
     discord: account.providers.discord,
     exp: Date.now() + SESSION_TTL_MS,
@@ -792,7 +992,46 @@ function clearSessionCookie(req: express.Request, res: express.Response) {
   res.setHeader('Set-Cookie', [
     buildCookieString(req, SESSION_COOKIE_NAME, '', 0),
     buildCookieString(req, BACKUP_COOKIE_NAME, '', 0),
+    buildCookieString(req, OWNER_COOKIE_NAME, '', 0),
   ]);
+}
+
+function setOwnerCookie(req: express.Request, res: express.Response, userCode: string) {
+  const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
+  const ownerToken = signTokenPayload({
+    userCode,
+    isAppOwner: true,
+    exp: Date.now() + SESSION_TTL_MS,
+  });
+  res.append('Set-Cookie', buildCookieString(req, OWNER_COOKIE_NAME, ownerToken, maxAgeSec));
+}
+
+function isRequestFromVerifiedOwner(req: express.Request): boolean {
+  const { accountId, authorizedAccountIds } = extractSessionAccountId(req);
+  if (accountId && accountRegistry.get(accountId)?.isAppOwner) {
+    return true;
+  }
+  if (authorizedAccountIds.some((id) => accountRegistry.get(id)?.isAppOwner)) {
+    return true;
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const rawOwnerToken = cookies[OWNER_COOKIE_NAME];
+  if (!rawOwnerToken) return false;
+  const payload = verifyTokenPayload<{ userCode?: string; isAppOwner?: boolean; exp?: number }>(
+    rawOwnerToken
+  );
+  if (
+    !payload ||
+    payload.isAppOwner !== true ||
+    typeof payload.exp !== 'number' ||
+    Date.now() > payload.exp
+  ) {
+    return false;
+  }
+  if (typeof payload.userCode === 'string' && payload.userCode.trim()) {
+    return resolveServerOwnerFlag(sanitizeUserCode(payload.userCode), false);
+  }
+  return false;
 }
 
 function isAllowedMutationRequest(req: express.Request, usedBearer: boolean): boolean {
@@ -899,10 +1138,14 @@ function toPublicAccountProfile(rec: SavedAccountRecord): SavedAccountProfile {
     userCode: rec.userCode,
     nick: rec.nick,
     avatar: rec.avatar,
+    banner: rec.banner ?? null,
     bio: rec.bio,
     appearOffline: rec.appearOffline,
     isAppOwner: rec.isAppOwner,
     hasRedName: Boolean(rec.hasRedName),
+    nameColor: rec.nameColor ?? (rec.hasRedName ? '#f87171' : null),
+    nameEffect: rec.nameEffect ?? null,
+    nameTag: rec.nameTag ?? null,
     friendCodes: rec.friendCodes,
     providers: rec.providers,
     updatedAt: rec.updatedAt,
@@ -953,6 +1196,9 @@ function buildPublicRoomsList(): PublicRoomItem[] {
       hostAvatar: firstClient?.avatar ?? null,
       hostIsAppOwner: Boolean(firstClient?.isAppOwner),
       hostHasRedName: Boolean(firstClient?.hasRedName),
+      hostNameColor: firstClient?.nameColor ?? null,
+      hostNameEffect: firstClient?.nameEffect ?? null,
+      hostNameTag: firstClient?.nameTag ?? null,
       hostHasDiscord: Boolean(firstClient?.hasDiscord),
       participantCount: room.clients.size,
       maxParticipants: room.maxParticipants,
@@ -980,10 +1226,14 @@ function registerClientCode(
   userCode: string,
   nick: string,
   avatar: string | null,
+  banner: string | null,
   bio: string | null,
   appearOffline: boolean,
   isAppOwner: boolean,
   hasRedName: boolean,
+  nameColor: string | null,
+  nameEffect: NameEffect | null,
+  nameTag: string | null,
   hasDiscord: boolean,
   currentGame: string | null
 ) {
@@ -1010,10 +1260,14 @@ function registerClientCode(
 
   client.nick = nick;
   client.avatar = avatar;
+  client.banner = banner;
   client.bio = bio;
   client.appearOffline = appearOffline;
   client.isAppOwner = isAppOwner;
   client.hasRedName = hasRedName;
+  client.nameColor = nameColor;
+  client.nameEffect = nameEffect;
+  client.nameTag = nameTag;
   client.hasDiscord = hasDiscord;
   client.currentGame = currentGame;
 
@@ -1025,9 +1279,13 @@ function registerClientCode(
     userCode: client.userCode,
     nick,
     avatar,
+    banner,
     bio,
     isAppOwner,
     hasRedName,
+    nameColor,
+    nameEffect,
+    nameTag,
     lastSeen: Date.now(),
   });
   scheduleSaveUsersToDisk();
@@ -1040,8 +1298,12 @@ function registerClientCode(
         fromUserCode: req.fromUserCode,
         fromNick: req.fromNick,
         fromAvatar: req.fromAvatar,
+        fromBanner: req.fromBanner ?? null,
         fromIsAppOwner: req.fromIsAppOwner,
         fromHasRedName: Boolean(req.fromHasRedName),
+        fromNameColor: req.fromNameColor ?? null,
+        fromNameEffect: req.fromNameEffect ?? null,
+        fromNameTag: req.fromNameTag ?? null,
         fromHasDiscord: Boolean(req.fromHasDiscord),
         createdAt: req.createdAt,
       };
@@ -1083,38 +1345,51 @@ function buildFriendProfile(code: string): FriendProfile | null {
   const activeSet = onlineByUserCode.get(code);
   const storedHasDiscord = resolveServerDiscordFlag(code, false);
   const storedHasRedName = resolveServerRedNameFlag(code, false);
+  const storedBanner = resolveServerBanner(code, false);
+  const storedNameColor = resolveServerNameColor(code, false);
+  const storedNameEffect = resolveServerNameEffect(code, false);
+  const storedNameTag = resolveServerNameTag(code, false);
+
   if (activeSet && activeSet.size > 0) {
     const clients = Array.from(activeSet).filter((c) => !c.isQuickAccount);
     if (clients.length > 0) {
       const visibleClients = clients.filter((c) => !c.appearOffline);
 
-    if (visibleClients.length > 0) {
-      const primary =
-        visibleClients.find((c) => c.roomId !== null) ??
-        visibleClients[visibleClients.length - 1];
-      return {
-        userCode: code,
-        nick: primary.nick,
-        avatar: primary.avatar,
-        bio: primary.bio,
-        isAppOwner: primary.isAppOwner,
-        hasRedName: primary.hasRedName || storedHasRedName,
-        hasDiscord: primary.hasDiscord || storedHasDiscord,
-        online: true,
-        currentRoomId: primary.roomId,
-        currentGame: primary.currentGame,
-        isSharingScreen: Boolean(primary.participant?.isSharingScreen),
-      };
-    }
+      if (visibleClients.length > 0) {
+        const primary =
+          visibleClients.find((c) => c.roomId !== null) ??
+          visibleClients[visibleClients.length - 1];
+        return {
+          userCode: code,
+          nick: primary.nick,
+          avatar: primary.avatar,
+          banner: primary.banner ?? storedBanner,
+          bio: primary.bio,
+          isAppOwner: primary.isAppOwner,
+          hasRedName: primary.hasRedName || storedHasRedName,
+          nameColor: primary.nameColor ?? storedNameColor,
+          nameEffect: primary.nameEffect ?? storedNameEffect,
+          nameTag: primary.nameTag ?? storedNameTag,
+          hasDiscord: primary.hasDiscord || storedHasDiscord,
+          online: true,
+          currentRoomId: primary.roomId,
+          currentGame: primary.currentGame,
+          isSharingScreen: Boolean(primary.participant?.isSharingScreen),
+        };
+      }
 
-    const latest = clients[clients.length - 1];
+      const latest = clients[clients.length - 1];
       return {
         userCode: code,
         nick: latest.nick,
         avatar: latest.avatar,
+        banner: latest.banner ?? storedBanner,
         bio: latest.bio,
         isAppOwner: latest.isAppOwner,
         hasRedName: latest.hasRedName || storedHasRedName,
+        nameColor: latest.nameColor ?? storedNameColor,
+        nameEffect: latest.nameEffect ?? storedNameEffect,
+        nameTag: latest.nameTag ?? storedNameTag,
         hasDiscord: latest.hasDiscord || storedHasDiscord,
         online: false,
         currentRoomId: null,
@@ -1125,16 +1400,41 @@ function buildFriendProfile(code: string): FriendProfile | null {
   }
 
   const stored = userRegistry.get(code);
-  if (!stored) return null;
+  if (stored) {
+    return {
+      userCode: stored.userCode,
+      nick: stored.nick,
+      avatar: stored.avatar,
+      banner: stored.banner ?? storedBanner,
+      bio: stored.bio ?? null,
+      isAppOwner: Boolean(stored.isAppOwner),
+      hasRedName: Boolean(stored.hasRedName) || storedHasRedName,
+      nameColor: stored.nameColor ?? storedNameColor,
+      nameEffect: stored.nameEffect ?? storedNameEffect,
+      nameTag: stored.nameTag ?? storedNameTag,
+      hasDiscord: storedHasDiscord,
+      online: false,
+      currentRoomId: null,
+      currentGame: null,
+      isSharingScreen: false,
+    };
+  }
+
+  const discordAcc = getDiscordAccountByUserCode(code);
+  if (!discordAcc) return null;
 
   return {
-    userCode: stored.userCode,
-    nick: stored.nick,
-    avatar: stored.avatar,
-    bio: stored.bio ?? null,
-    isAppOwner: Boolean(stored.isAppOwner),
-    hasRedName: Boolean(stored.hasRedName) || storedHasRedName,
-    hasDiscord: storedHasDiscord,
+    userCode: discordAcc.userCode,
+    nick: discordAcc.nick,
+    avatar: discordAcc.avatar,
+    banner: discordAcc.banner ?? null,
+    bio: discordAcc.bio ?? null,
+    isAppOwner: Boolean(discordAcc.isAppOwner),
+    hasRedName: Boolean(discordAcc.hasRedName),
+    nameColor: discordAcc.nameColor ?? (discordAcc.hasRedName ? '#f87171' : null),
+    nameEffect: discordAcc.nameEffect ?? null,
+    nameTag: discordAcc.nameTag ?? null,
+    hasDiscord: Boolean(discordAcc.providers.discord?.id),
     online: false,
     currentRoomId: null,
     currentGame: null,
@@ -1224,9 +1524,13 @@ function admitClientToRoom(client: ConnectedClient, room: RoomState) {
     userCode: client.userCode || 'GR-0000',
     nick: client.nick,
     avatar: client.avatar,
+    banner: client.banner,
     bio: client.bio,
     isAppOwner: client.isAppOwner,
     hasRedName: client.hasRedName,
+    nameColor: client.nameColor,
+    nameEffect: client.nameEffect,
+    nameTag: client.nameTag,
     hasDiscord: client.hasDiscord,
     isHost: room.hostId === client.id,
     isSharingScreen: false,
@@ -1258,6 +1562,8 @@ function admitClientToRoom(client: ConnectedClient, room: RoomState) {
       maxParticipants: room.maxParticipants,
       isPublic: room.isPublic,
       roomTitle: room.title,
+      reactionsEnabled: room.reactionsEnabled,
+      music: room.music,
       participants,
       messages: room.messages,
     },
@@ -1320,6 +1626,7 @@ function leaveCurrentRoom(client: ConnectedClient) {
     }
     room.pendingRequests.clear();
     room.messages = [];
+    room.music = null;
     rooms.delete(room.id);
     if (wasPublic) {
       broadcastPublicRoomsToLobby();
@@ -1347,6 +1654,7 @@ function leaveCurrentRoom(client: ConnectedClient) {
           maxParticipants: room.maxParticipants,
           isPublic: room.isPublic,
           roomTitle: room.title,
+          reactionsEnabled: room.reactionsEnabled,
         },
       });
       broadcastToRoom(room, {
@@ -1387,7 +1695,40 @@ async function startServer() {
         : rawAppUrl && !rawAppUrl.includes('MY_APP_URL') && rawAppUrl.startsWith('http')
           ? rawAppUrl.replace('://ais-dev-', '://ais-pre-')
           : '';
-    res.json({ appUrl: candidate ? candidate.replace(/\/+$/, '') : '' });
+
+    let extraIceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [];
+    const rawIceJson = (process.env.ICE_SERVERS_JSON || '').trim();
+    if (rawIceJson) {
+      try {
+        const parsed = JSON.parse(rawIceJson);
+        if (Array.isArray(parsed)) {
+          extraIceServers = parsed.filter(
+            (item) =>
+              item &&
+              typeof item === 'object' &&
+              (typeof item.urls === 'string' || Array.isArray(item.urls))
+          );
+        }
+      } catch {
+        // ignore invalid ICE_SERVERS_JSON
+      }
+    } else if (process.env.TURN_URL && process.env.TURN_URL.trim()) {
+      const turnEntry: { urls: string; username?: string; credential?: string } = {
+        urls: process.env.TURN_URL.trim(),
+      };
+      if (process.env.TURN_USERNAME?.trim()) {
+        turnEntry.username = process.env.TURN_USERNAME.trim();
+      }
+      if (process.env.TURN_CREDENTIAL?.trim()) {
+        turnEntry.credential = process.env.TURN_CREDENTIAL.trim();
+      }
+      extraIceServers = [turnEntry];
+    }
+
+    res.json({
+      appUrl: candidate ? candidate.replace(/\/+$/, '') : '',
+      iceServers: extraIceServers,
+    });
   });
 
   app.get('/api/auth/providers', (req, res) => {
@@ -1689,15 +2030,20 @@ async function startServer() {
           linkedInfo.name || 'Convidado',
           userCode
         );
+        const storedExisting = userRegistry.get(userCode);
         account = {
           accountId: randomUUID(),
           userCode,
           nick: uniqueInitialNick,
           avatar: null,
+          banner: storedExisting?.banner ?? null,
           bio: null,
           appearOffline: false,
           isAppOwner: false,
-          hasRedName: Boolean(userRegistry.get(userCode)?.hasRedName),
+          hasRedName: Boolean(storedExisting?.hasRedName),
+          nameColor: storedExisting?.nameColor ?? (storedExisting?.hasRedName ? '#f87171' : null),
+          nameEffect: storedExisting?.nameEffect ?? null,
+          nameTag: storedExisting?.nameTag ?? null,
           friendCodes: [],
           providers: {
             discord: linkedInfo,
@@ -1711,9 +2057,13 @@ async function startServer() {
           userCode: account.userCode,
           nick: account.nick,
           avatar: account.avatar,
+          banner: account.banner ?? null,
           bio: account.bio,
           isAppOwner: account.isAppOwner,
           hasRedName: Boolean(account.hasRedName),
+          nameColor: account.nameColor ?? null,
+          nameEffect: account.nameEffect ?? null,
+          nameTag: account.nameTag ?? null,
           lastSeen: Date.now(),
         });
         scheduleSaveUsersToDisk();
@@ -2007,6 +2357,7 @@ async function startServer() {
       userCode?: unknown;
       nick?: unknown;
       avatar?: unknown;
+      banner?: unknown;
       bio?: unknown;
       appearOffline?: unknown;
       friendCodes?: unknown;
@@ -2033,6 +2384,9 @@ async function startServer() {
     if (body.avatar === null || typeof body.avatar === 'string') {
       account.avatar = sanitizeAvatar(body.avatar);
     }
+    if (body.banner === null || typeof body.banner === 'string') {
+      account.banner = sanitizeBanner(body.banner);
+    }
     if (body.bio === null || typeof body.bio === 'string') {
       account.bio = sanitizeBio(body.bio);
     }
@@ -2057,13 +2411,17 @@ async function startServer() {
       userCode: account.userCode,
       nick: account.nick,
       avatar: account.avatar,
+      banner: account.banner ?? null,
       bio: account.bio,
       isAppOwner: account.isAppOwner,
       hasRedName: Boolean(account.hasRedName),
+      nameColor: account.nameColor ?? null,
+      nameEffect: account.nameEffect ?? null,
+      nameTag: account.nameTag ?? null,
       lastSeen: Date.now(),
     });
     scheduleSaveUsersToDisk();
-    if (body.avatar !== undefined) {
+    if (body.avatar !== undefined || body.banner !== undefined) {
       writeAccountsImmediately();
     } else {
       scheduleSaveAccountsToDisk();
@@ -2171,9 +2529,13 @@ async function startServer() {
       userCode: targetCode,
       nick: sessionAccount?.nick || existingUser?.nick || 'Convidado',
       avatar: sessionAccount?.avatar ?? existingUser?.avatar ?? null,
+      banner: sessionAccount?.banner ?? existingUser?.banner ?? null,
       bio: sessionAccount?.bio ?? existingUser?.bio ?? null,
       isAppOwner: true,
       hasRedName: Boolean(sessionAccount?.hasRedName ?? existingUser?.hasRedName),
+      nameColor: sessionAccount?.nameColor ?? existingUser?.nameColor ?? null,
+      nameEffect: sessionAccount?.nameEffect ?? existingUser?.nameEffect ?? null,
+      nameTag: sessionAccount?.nameTag ?? existingUser?.nameTag ?? null,
       lastSeen: Date.now(),
     });
     scheduleSaveUsersToDisk();
@@ -2197,6 +2559,7 @@ async function startServer() {
       }
     }
 
+    setOwnerCookie(req, res, targetCode);
     res.json({ ok: true, isAppOwner: true });
   });
 
@@ -2301,6 +2664,75 @@ async function startServer() {
     });
   });
 
+  app.post('/api/reports', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkRateLimit(`reports-post:${getRequestClientIp(req)}`, 6, 10 * 60_000)) {
+      res.status(429).json({ error: 'Muitos relatos enviados seguidos. Tente novamente em alguns minutos.' });
+      return;
+    }
+    const { usedBearer } = extractSessionAccountId(req);
+    if (!isAllowedMutationRequest(req, usedBearer)) {
+      res.status(403).json({ error: 'Origem não autorizada.' });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawCat = typeof body.category === 'string' ? body.category.trim().toLowerCase() : '';
+    const category: ReportCategory = rawCat === 'melhoria' ? 'melhoria' : 'bug';
+    const title = typeof body.title === 'string' ? body.title.trim().replace(/\s+/g, ' ').slice(0, 80) : '';
+    const description =
+      typeof body.description === 'string' ? body.description.trim().slice(0, 1000) : '';
+
+    if (title.length < 3 || description.length < 5) {
+      res.status(400).json({ error: 'Preencha um resumo curto e a descrição do problema ou sugestão.' });
+      return;
+    }
+
+    const rawTheme = typeof body.theme === 'string' ? body.theme.trim() : 'dark';
+    const theme = (ALL_APP_THEMES as readonly string[]).includes(rawTheme)
+      ? (rawTheme as BugReportItem['theme'])
+      : 'dark';
+    const authorNick =
+      typeof body.authorNick === 'string' ? sanitizeNick(body.authorNick) : 'Convidado';
+    const authorUserCode =
+      typeof body.authorUserCode === 'string' && sanitizeUserCode(body.authorUserCode).length >= 4
+        ? sanitizeUserCode(body.authorUserCode)
+        : 'GR-0000';
+    const roomId =
+      typeof body.roomId === 'string' && body.roomId.trim().length >= 2
+        ? sanitizeRoomId(body.roomId)
+        : null;
+
+    const item: BugReportItem = {
+      id: randomUUID(),
+      category,
+      title,
+      description,
+      authorNick,
+      authorUserCode,
+      theme,
+      roomId,
+      createdAt: Date.now(),
+    };
+
+    reportsList.unshift(item);
+    if (reportsList.length > MAX_REPORTS_STORED) {
+      reportsList.length = MAX_REPORTS_STORED;
+    }
+    writeReportsImmediately();
+
+    res.status(201).json({ ok: true, reportId: item.id });
+  });
+
+  app.get('/api/reports', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isRequestFromVerifiedOwner(req)) {
+      res.status(403).json({ error: 'Acesso restrito: entre com a conta verificada de dono.' });
+      return;
+    }
+    res.json({ reports: reportsList });
+  });
+
   app.get('/api/rooms/public', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ rooms: buildPublicRoomsList() });
@@ -2380,10 +2812,14 @@ async function startServer() {
       userCode: null,
       nick: 'Convidado',
       avatar: null,
+      banner: null,
       bio: null,
       appearOffline: false,
       isAppOwner: false,
       hasRedName: false,
+      nameColor: null,
+      nameEffect: null,
+      nameTag: null,
       hasDiscord: false,
       isQuickAccount: false,
       currentGame: null,
@@ -2428,10 +2864,14 @@ async function startServer() {
         client.isQuickAccount = isQuick;
         const nick = isQuick ? QUICK_ACCOUNT_NICK : sanitizeNick(parsed.payload.nick || '');
         const avatar = isQuick ? QUICK_ACCOUNT_AVATAR : sanitizeAvatar(parsed.payload.avatar);
+        const banner = resolveServerBanner(userCode, isQuick, parsed.payload.banner);
         const bio = isQuick ? null : sanitizeBio(parsed.payload.bio);
         const appearOffline = Boolean(parsed.payload.appearOffline);
         const isAppOwner = resolveServerOwnerFlag(userCode, isQuick);
         const hasRedName = resolveServerRedNameFlag(userCode, isQuick);
+        const nameColor = resolveServerNameColor(userCode, isQuick);
+        const nameEffect = resolveServerNameEffect(userCode, isQuick);
+        const nameTag = resolveServerNameTag(userCode, isQuick);
         const hasDiscord = resolveServerDiscordFlag(userCode, isQuick);
         const currentGame = sanitizeGame(parsed.payload.currentGame);
 
@@ -2448,10 +2888,14 @@ async function startServer() {
           userCode,
           resolvedNick,
           avatar,
+          banner,
           bio,
           appearOffline,
           isAppOwner,
           hasRedName,
+          nameColor,
+          nameEffect,
+          nameTag,
           hasDiscord,
           currentGame
         );
@@ -2485,15 +2929,23 @@ async function startServer() {
         if (activePeers && activePeers.size > 1) return;
         userRegistry.delete(targetCode);
         client.nick = 'Convidado';
+        client.banner = null;
         client.isAppOwner = false;
         client.hasRedName = false;
+        client.nameColor = null;
+        client.nameEffect = null;
+        client.nameTag = null;
         client.hasDiscord = false;
         if (client.participant) {
           client.participant = {
             ...client.participant,
             nick: 'Convidado',
+            banner: null,
             isAppOwner: false,
             hasRedName: false,
+            nameColor: null,
+            nameEffect: null,
+            nameTag: null,
             hasDiscord: false,
           };
         }
@@ -2533,6 +2985,13 @@ async function startServer() {
           });
           return;
         }
+        if (!client.userCode || client.userCode.length < 4) {
+          sendJson(ws, {
+            type: 'friend:error',
+            payload: { message: 'Conecte ou salve seu perfil antes de adicionar amigos.' },
+          });
+          return;
+        }
         const targetCode = sanitizeUserCode(parsed.payload.friendCode || '');
         if (targetCode.length < 4) {
           sendJson(ws, {
@@ -2541,7 +3000,7 @@ async function startServer() {
           });
           return;
         }
-        if (client.userCode && targetCode === client.userCode) {
+        if (targetCode === client.userCode) {
           sendJson(ws, {
             type: 'friend:error',
             payload: { message: 'Você não pode adicionar seu próprio código.' },
@@ -2560,6 +3019,42 @@ async function startServer() {
           return;
         }
 
+        // If the target already sent us a pending friend request, accept both sides mutually right away
+        let reverseReq: PendingFriendRequestRecord | null = null;
+        for (const r of pendingFriendRequests.values()) {
+          if (r.fromUserCode === targetCode && r.toUserCode === client.userCode) {
+            reverseReq = r;
+            break;
+          }
+        }
+        if (reverseReq) {
+          pendingFriendRequests.delete(reverseReq.id);
+          client.friendCodes.add(targetCode);
+          sendJson(ws, {
+            type: 'friend:added',
+            payload: { friend: profile },
+          });
+
+          const selfProfile = buildFriendProfile(client.userCode);
+          if (selfProfile) {
+            const targetSockets = onlineByUserCode.get(targetCode);
+            if (targetSockets && targetSockets.size > 0) {
+              for (const t of targetSockets) {
+                t.friendCodes.add(client.userCode);
+                sendJson(t.ws, {
+                  type: 'friend:added',
+                  payload: { friend: selfProfile },
+                });
+              }
+            } else {
+              const q = queuedAddedFriends.get(targetCode) ?? [];
+              q.push(selfProfile);
+              queuedAddedFriends.set(targetCode, q);
+            }
+          }
+          return;
+        }
+
         // Prevent duplicate pending request from same sender to same target
         let existingReq: PendingFriendRequestRecord | null = null;
         for (const r of pendingFriendRequests.values()) {
@@ -2571,11 +3066,15 @@ async function startServer() {
 
         const reqRecord: PendingFriendRequestRecord = existingReq ?? {
           id: randomUUID(),
-          fromUserCode: client.userCode || '',
+          fromUserCode: client.userCode,
           fromNick: client.nick,
           fromAvatar: client.avatar,
+          fromBanner: client.banner,
           fromIsAppOwner: client.isAppOwner,
           fromHasRedName: client.hasRedName,
+          fromNameColor: client.nameColor,
+          fromNameEffect: client.nameEffect,
+          fromNameTag: client.nameTag,
           fromHasDiscord: client.hasDiscord,
           toUserCode: targetCode,
           createdAt: Date.now(),
@@ -2593,8 +3092,12 @@ async function startServer() {
                   fromUserCode: reqRecord.fromUserCode,
                   fromNick: reqRecord.fromNick,
                   fromAvatar: reqRecord.fromAvatar,
+                  fromBanner: reqRecord.fromBanner ?? null,
                   fromIsAppOwner: reqRecord.fromIsAppOwner,
                   fromHasRedName: Boolean(reqRecord.fromHasRedName),
+                  fromNameColor: reqRecord.fromNameColor ?? null,
+                  fromNameEffect: reqRecord.fromNameEffect ?? null,
+                  fromNameTag: reqRecord.fromNameTag ?? null,
                   fromHasDiscord: Boolean(reqRecord.fromHasDiscord),
                   createdAt: reqRecord.createdAt,
                 },
@@ -2839,6 +3342,9 @@ async function startServer() {
                 fromAvatar: client.avatar,
                 fromIsAppOwner: client.isAppOwner,
                 fromHasRedName: client.hasRedName,
+                fromNameColor: client.nameColor,
+                fromNameEffect: client.nameEffect,
+                fromNameTag: client.nameTag,
                 fromHasDiscord: client.hasDiscord,
                 roomId: reqRoomId,
                 createdAt: Date.now(),
@@ -2884,10 +3390,14 @@ async function startServer() {
         client.isQuickAccount = isQuick;
         const nick = isQuick ? QUICK_ACCOUNT_NICK : sanitizeNick(parsed.payload.nick || '');
         const avatar = isQuick ? QUICK_ACCOUNT_AVATAR : sanitizeAvatar(parsed.payload.avatar);
+        const banner = resolveServerBanner(effectiveUserCode || '', isQuick, parsed.payload.banner);
         const bio = isQuick ? null : sanitizeBio(parsed.payload.bio);
         const appearOffline = Boolean(parsed.payload.appearOffline);
         const isAppOwner = resolveServerOwnerFlag(effectiveUserCode || '', isQuick);
         const hasRedName = resolveServerRedNameFlag(effectiveUserCode || '', isQuick);
+        const nameColor = resolveServerNameColor(effectiveUserCode || '', isQuick);
+        const nameEffect = resolveServerNameEffect(effectiveUserCode || '', isQuick);
+        const nameTag = resolveServerNameTag(effectiveUserCode || '', isQuick);
         const hasDiscord = resolveServerDiscordFlag(effectiveUserCode || '', isQuick);
         const currentGame = sanitizeGame(parsed.payload.currentGame);
         const joinSource =
@@ -2934,20 +3444,28 @@ async function startServer() {
             userCode,
             nick,
             avatar,
+            banner,
             bio,
             appearOffline,
             isAppOwner,
             hasRedName,
+            nameColor,
+            nameEffect,
+            nameTag,
             hasDiscord,
             currentGame
           );
         } else {
           client.nick = nick;
           client.avatar = avatar;
+          client.banner = banner;
           client.bio = bio;
           client.appearOffline = appearOffline;
           client.isAppOwner = isAppOwner;
           client.hasRedName = hasRedName;
+          client.nameColor = nameColor;
+          client.nameEffect = nameEffect;
+          client.nameTag = nameTag;
           client.hasDiscord = hasDiscord;
           client.currentGame = currentGame;
         }
@@ -2978,6 +3496,8 @@ async function startServer() {
             createdAt: Date.now(),
             hostId: null,
             maxParticipants: null,
+            reactionsEnabled: true,
+            music: null,
             clients: new Map(),
             invitedUserCodes: new Set(),
             pendingRequests: new Map(),
@@ -3016,6 +3536,9 @@ async function startServer() {
             avatar: client.avatar,
             isAppOwner: client.isAppOwner,
             hasRedName: client.hasRedName,
+            nameColor: client.nameColor,
+            nameEffect: client.nameEffect,
+            nameTag: client.nameTag,
             hasDiscord: client.hasDiscord,
             createdAt: Date.now(),
           };
@@ -3120,6 +3643,7 @@ async function startServer() {
             maxParticipants: room.maxParticipants,
             isPublic: room.isPublic,
             roomTitle: room.title,
+            reactionsEnabled: room.reactionsEnabled,
           },
         });
         addSystemMessage(
@@ -3154,6 +3678,7 @@ async function startServer() {
             maxParticipants: room.maxParticipants,
             isPublic: room.isPublic,
             roomTitle: room.title,
+            reactionsEnabled: room.reactionsEnabled,
           },
         });
         addSystemMessage(
@@ -3192,6 +3717,7 @@ async function startServer() {
             maxParticipants: room.maxParticipants,
             isPublic: room.isPublic,
             roomTitle: room.title,
+            reactionsEnabled: room.reactionsEnabled,
           },
         });
         broadcastToRoom(room, {
@@ -3276,7 +3802,7 @@ async function startServer() {
         return;
       }
 
-      if (parsed.type === 'room:set-red-name') {
+      if (parsed.type === 'room:set-red-name' || parsed.type === 'room:set-name-style') {
         if (!client.roomId || !client.participant) return;
         if (!client.isAppOwner || client.isQuickAccount) return;
         const room = rooms.get(client.roomId);
@@ -3284,13 +3810,38 @@ async function startServer() {
 
         const target = room.clients.get(parsed.payload.targetParticipantId);
         if (!target || !target.participant) return;
-        if (target.isAppOwner) return;
 
-        const nextEnabled = Boolean(parsed.payload.enabled);
-        target.hasRedName = nextEnabled;
+        const isSelfTarget =
+          target.id === client.id ||
+          Boolean(client.userCode && target.userCode === client.userCode);
+        if (!isSelfTarget && target.isAppOwner) return;
+
+        const nextColor: string | null =
+          parsed.type === 'room:set-red-name'
+            ? parsed.payload.enabled
+              ? '#f87171'
+              : null
+            : sanitizeHexColor(parsed.payload.nameColor);
+        const nextEffect: NameEffect | null =
+          parsed.type === 'room:set-red-name'
+            ? target.nameEffect ?? null
+            : sanitizeNameEffect(parsed.payload.nameEffect) ?? 'none';
+        const nextTag: string | null =
+          parsed.type === 'room:set-red-name'
+            ? target.nameTag ?? null
+            : sanitizeNameTag(parsed.payload.nameTag);
+        const nextHasRed = nextColor === '#f87171';
+
+        target.hasRedName = nextHasRed;
+        target.nameColor = nextColor;
+        target.nameEffect = nextEffect;
+        target.nameTag = nextTag;
         target.participant = {
           ...target.participant,
-          hasRedName: nextEnabled,
+          hasRedName: nextHasRed,
+          nameColor: nextColor,
+          nameEffect: nextEffect,
+          nameTag: nextTag,
         };
 
         if (!target.isQuickAccount && target.userCode) {
@@ -3299,16 +3850,23 @@ async function startServer() {
             userCode: target.userCode,
             nick: existingStored?.nick || target.nick,
             avatar: existingStored?.avatar ?? target.avatar,
+            banner: existingStored?.banner ?? target.banner,
             bio: existingStored?.bio ?? target.bio,
             isAppOwner: Boolean(existingStored?.isAppOwner ?? target.isAppOwner),
-            hasRedName: nextEnabled,
+            hasRedName: nextHasRed,
+            nameColor: nextColor,
+            nameEffect: nextEffect,
+            nameTag: nextTag,
             lastSeen: Date.now(),
           });
           scheduleSaveUsersToDisk();
 
           const targetAcc = getDiscordAccountByUserCode(target.userCode);
           if (targetAcc) {
-            targetAcc.hasRedName = nextEnabled;
+            targetAcc.hasRedName = nextHasRed;
+            targetAcc.nameColor = nextColor;
+            targetAcc.nameEffect = nextEffect;
+            targetAcc.nameTag = nextTag;
             targetAcc.updatedAt = Date.now();
             scheduleSaveAccountsToDisk();
           }
@@ -3317,11 +3875,20 @@ async function startServer() {
           if (peers) {
             for (const peer of peers) {
               if (peer.isQuickAccount) continue;
-              peer.hasRedName = nextEnabled;
+              peer.hasRedName = nextHasRed;
+              peer.nameColor = nextColor;
+              peer.nameEffect = nextEffect;
+              peer.nameTag = nextTag;
               if (peer.id !== target.id && peer.roomId && peer.participant) {
                 const otherRoom = rooms.get(peer.roomId);
                 if (otherRoom) {
-                  peer.participant = { ...peer.participant, hasRedName: nextEnabled };
+                  peer.participant = {
+                    ...peer.participant,
+                    hasRedName: nextHasRed,
+                    nameColor: nextColor,
+                    nameEffect: nextEffect,
+                    nameTag: nextTag,
+                  };
                   broadcastToRoom(otherRoom, {
                     type: 'user:updated',
                     payload: { participant: peer.participant },
@@ -3336,15 +3903,50 @@ async function startServer() {
           type: 'user:updated',
           payload: { participant: target.participant },
         });
-        addSystemMessage(
-          room,
-          nextEnabled
-            ? `${client.participant.nick} deu o nome vermelho para ${target.participant.nick}.`
-            : `${client.participant.nick} removeu o nome vermelho de ${target.participant.nick}.`
-        );
+        if (parsed.type === 'room:set-red-name') {
+          addSystemMessage(
+            room,
+            nextHasRed
+              ? `${client.participant.nick} deu o nome vermelho para ${target.participant.nick}.`
+              : `${client.participant.nick} removeu o nome vermelho de ${target.participant.nick}.`
+          );
+        } else {
+          const hasAnyCustom = Boolean(nextColor) || (nextEffect !== null && nextEffect !== 'none') || Boolean(nextTag);
+          addSystemMessage(
+            room,
+            hasAnyCustom
+              ? `${client.participant.nick} personalizou o estilo do nome de ${target.participant.nick}.`
+              : `${client.participant.nick} restaurou o estilo padrão do nome de ${target.participant.nick}.`
+          );
+        }
         if (room.isPublic) {
           broadcastPublicRoomsToLobby();
         }
+        return;
+      }
+
+      if (parsed.type === 'room:set-reactions-enabled') {
+        if (!client.roomId || !client.participant) return;
+        const room = rooms.get(client.roomId);
+        if (!room || !hasRoomHostAuthority(room, client)) return;
+
+        room.reactionsEnabled = Boolean(parsed.payload.enabled);
+        broadcastToRoom(room, {
+          type: 'room:settings',
+          payload: {
+            hostId: room.hostId || client.id,
+            maxParticipants: room.maxParticipants,
+            isPublic: room.isPublic,
+            roomTitle: room.title,
+            reactionsEnabled: room.reactionsEnabled,
+          },
+        });
+        addSystemMessage(
+          room,
+          room.reactionsEnabled
+            ? `${client.participant.nick} liberou as reações na tela.`
+            : `${client.participant.nick} pausou as reações na tela para evitar spam.`
+        );
         return;
       }
 
@@ -3352,6 +3954,7 @@ async function startServer() {
         if (!client.roomId || !client.participant) return;
         const room = rooms.get(client.roomId);
         if (!room || !room.clients.has(client.id)) return;
+        if (!room.reactionsEnabled) return;
 
         const rawEmoji = typeof parsed.payload.emoji === 'string' ? parsed.payload.emoji.trim() : '';
         if (!(SCREEN_REACTION_EMOJIS as readonly string[]).includes(rawEmoji)) {
@@ -3362,7 +3965,7 @@ async function startServer() {
         );
         if (!hasActiveShare) return;
 
-        if (!checkRateLimit(`screen-reaction:${client.id}`, 14, 5_000)) {
+        if (!checkRateLimit(`screen-reaction:${client.id}`, 1, 1_800)) {
           return;
         }
 
@@ -3382,6 +3985,117 @@ async function startServer() {
           type: 'room:screen-reaction',
           payload: { reaction },
         });
+        return;
+      }
+
+      if (parsed.type === 'music:update') {
+        if (!client.roomId || !client.participant) return;
+        const room = rooms.get(client.roomId);
+        if (!room || !room.clients.has(client.id)) return;
+        if (!checkRateLimit(`music:${client.id}`, 12, 10_000)) return;
+
+        const action = parsed.payload.action;
+        const now = Date.now();
+
+        if (action === 'stop') {
+          room.music = null;
+          broadcastToRoom(room, { type: 'music:state', payload: { music: null } });
+          addSystemMessage(room, `${client.participant.nick} encerrou a música da sala.`);
+          return;
+        }
+
+        if (action === 'pause') {
+          if (!room.music) return;
+          const elapsed = room.music.isPlaying
+            ? Math.max(0, Math.min(36000, room.music.positionSec + (now - room.music.updatedAt) / 1000))
+            : room.music.positionSec;
+          room.music = {
+            ...room.music,
+            isPlaying: false,
+            positionSec: elapsed,
+            updatedAt: now,
+            updatedByNick: client.participant.nick,
+          };
+          broadcastToRoom(room, { type: 'music:state', payload: { music: room.music } });
+          return;
+        }
+
+        if (action === 'play') {
+          if (!room.music) return;
+          room.music = {
+            ...room.music,
+            isPlaying: true,
+            updatedAt: now,
+            updatedByNick: client.participant.nick,
+          };
+          broadcastToRoom(room, { type: 'music:state', payload: { music: room.music } });
+          return;
+        }
+
+        if (action === 'seek') {
+          if (!room.music) return;
+          const pos = Number(parsed.payload.positionSec);
+          const safePos = Number.isFinite(pos) ? Math.max(0, Math.min(36000, pos)) : 0;
+          room.music = {
+            ...room.music,
+            positionSec: safePos,
+            updatedAt: now,
+            updatedByNick: client.participant.nick,
+          };
+          broadcastToRoom(room, { type: 'music:state', payload: { music: room.music } });
+          return;
+        }
+
+        if (action === 'set') {
+          const sourceType: MusicSourceType | null =
+            parsed.payload.sourceType === 'preset' ||
+            parsed.payload.sourceType === 'youtube' ||
+            parsed.payload.sourceType === 'url'
+              ? parsed.payload.sourceType
+              : null;
+          const sourceValue =
+            typeof parsed.payload.sourceValue === 'string'
+              ? parsed.payload.sourceValue.trim()
+              : '';
+          if (!sourceType || !sourceValue) return;
+
+          if (sourceType === 'preset' && !VALID_MUSIC_PRESET_IDS.has(sourceValue)) return;
+          if (sourceType === 'youtube' && !/^[A-Za-z0-9_-]{11}$/.test(sourceValue)) return;
+          if (sourceType === 'url' && !isSafePublicHttpsMusicUrl(sourceValue)) return;
+
+          const title =
+            typeof parsed.payload.title === 'string' && parsed.payload.title.trim()
+              ? parsed.payload.title.trim().replace(/\s+/g, ' ').slice(0, 60)
+              : 'Música da sala';
+          const artist =
+            typeof parsed.payload.artist === 'string' && parsed.payload.artist.trim()
+              ? parsed.payload.artist.trim().replace(/\s+/g, ' ').slice(0, 48)
+              : 'gang rec';
+          const trackId =
+            typeof parsed.payload.trackId === 'string' && parsed.payload.trackId.trim()
+              ? parsed.payload.trackId.trim().slice(0, 64)
+              : `${sourceType}-${now}`;
+          const pos = Number(parsed.payload.positionSec ?? 0);
+          const safePos = Number.isFinite(pos) ? Math.max(0, Math.min(36000, pos)) : 0;
+
+          room.music = {
+            trackId,
+            title,
+            artist,
+            sourceType,
+            sourceValue,
+            isPlaying: true,
+            positionSec: safePos,
+            updatedAt: now,
+            updatedByNick: client.participant.nick,
+          };
+          broadcastToRoom(room, { type: 'music:state', payload: { music: room.music } });
+          addSystemMessage(
+            room,
+            `${client.participant.nick} colocou "${room.music.title}" para tocar juntos.`
+          );
+          return;
+        }
         return;
       }
 
@@ -3407,19 +4121,30 @@ async function startServer() {
         }
 
         const nextAvatar = sanitizeAvatar(parsed.payload.avatar);
+        const nextBanner =
+          parsed.payload.banner !== undefined
+            ? sanitizeBanner(parsed.payload.banner)
+            : client.banner;
         const nextBio =
           parsed.payload.bio !== undefined
             ? sanitizeBio(parsed.payload.bio)
             : client.bio;
         const nextOwner = resolveServerOwnerFlag(client.userCode || '', client.isQuickAccount);
         const nextRedName = resolveServerRedNameFlag(client.userCode || '', client.isQuickAccount);
+        const nextNameColor = resolveServerNameColor(client.userCode || '', client.isQuickAccount);
+        const nextNameEffect = resolveServerNameEffect(client.userCode || '', client.isQuickAccount);
+        const nextNameTag = resolveServerNameTag(client.userCode || '', client.isQuickAccount);
         const nextDiscord = resolveServerDiscordFlag(client.userCode || '', client.isQuickAccount);
 
         client.nick = nextNick;
         client.avatar = nextAvatar;
+        client.banner = nextBanner;
         client.bio = nextBio;
         client.isAppOwner = nextOwner;
         client.hasRedName = nextRedName;
+        client.nameColor = nextNameColor;
+        client.nameEffect = nextNameEffect;
+        client.nameTag = nextNameTag;
         client.hasDiscord = nextDiscord;
 
         if (client.userCode) {
@@ -3427,12 +4152,26 @@ async function startServer() {
             userCode: client.userCode,
             nick: nextNick,
             avatar: nextAvatar,
+            banner: nextBanner,
             bio: nextBio,
             isAppOwner: nextOwner,
             hasRedName: nextRedName,
+            nameColor: nextNameColor,
+            nameEffect: nextNameEffect,
+            nameTag: nextNameTag,
             lastSeen: Date.now(),
           });
           scheduleSaveUsersToDisk();
+
+          const acc = getDiscordAccountByUserCode(client.userCode);
+          if (acc) {
+            acc.nick = nextNick;
+            acc.avatar = nextAvatar;
+            acc.banner = nextBanner;
+            acc.bio = nextBio;
+            acc.updatedAt = Date.now();
+            scheduleSaveAccountsToDisk();
+          }
         }
         if (client.roomId && client.participant) {
           const room = rooms.get(client.roomId);
@@ -3441,15 +4180,22 @@ async function startServer() {
               ...client.participant,
               nick: nextNick,
               avatar: nextAvatar,
+              banner: nextBanner,
               bio: nextBio,
               isAppOwner: nextOwner,
               hasRedName: nextRedName,
+              nameColor: nextNameColor,
+              nameEffect: nextNameEffect,
+              nameTag: nextNameTag,
               hasDiscord: nextDiscord,
             };
             broadcastToRoom(room, {
               type: 'user:updated',
               payload: { participant: client.participant },
             });
+            if (room.isPublic) {
+              broadcastPublicRoomsToLobby();
+            }
           }
         }
         return;
@@ -3493,6 +4239,9 @@ async function startServer() {
           senderAvatar: client.participant.avatar,
           senderIsAppOwner: client.participant.isAppOwner,
           senderHasRedName: client.participant.hasRedName,
+          senderNameColor: client.participant.nameColor ?? null,
+          senderNameEffect: client.participant.nameEffect ?? null,
+          senderNameTag: client.participant.nameTag ?? null,
           senderHasDiscord: client.participant.hasDiscord,
           text,
           createdAt: Date.now(),
@@ -3505,6 +4254,18 @@ async function startServer() {
         broadcastToRoom(room, {
           type: 'chat:message',
           payload: { message: msg },
+        });
+        return;
+      }
+
+      if (parsed.type === 'rtc:sync-request') {
+        const target = room.clients.get(parsed.payload.targetId);
+        if (!target) return;
+        sendJson(target.ws, {
+          type: 'rtc:sync-request',
+          payload: {
+            fromId: client.id,
+          },
         });
         return;
       }

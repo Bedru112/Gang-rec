@@ -191,6 +191,9 @@ export function AccountSyncSection({
                 nick={isLocalActive ? account.nick : discord?.name || account.nick}
                 isAppOwner={account.isAppOwner}
                 hasRedName={account.hasRedName}
+                nameColor={account.nameColor}
+                nameEffect={account.nameEffect}
+                nameTag={account.nameTag}
                 hasDiscord={Boolean(account.providers.discord)}
                 className="text-xs font-medium text-zinc-100"
               />
@@ -393,6 +396,9 @@ export function AccountSyncSection({
                             nick={slot.nick}
                             isAppOwner={slot.isAppOwner}
                             hasRedName={slot.hasRedName}
+                            nameColor={slot.nameColor}
+                            nameEffect={slot.nameEffect}
+                            nameTag={slot.nameTag}
                             hasDiscord={slot.kind === 'discord' || Boolean(slot.providers.discord)}
                             className="text-xs font-medium text-zinc-100"
                           />

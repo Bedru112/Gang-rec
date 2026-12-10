@@ -29,9 +29,16 @@ const RoomView = lazy(() =>
 const LegalModal = lazy(() =>
   import('./components/LegalModal').then((m) => ({ default: m.LegalModal }))
 );
+const ThemesModal = lazy(() =>
+  import('./components/ThemesModal').then((m) => ({ default: m.ThemesModal }))
+);
+const FeedbackModal = lazy(() =>
+  import('./components/FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
+);
 const JumpscareOverlay = lazy(() =>
   import('./components/JumpscareOverlay').then((m) => ({ default: m.JumpscareOverlay }))
 );
+import { findCanonicalKnownGame } from './data/gamesCatalog';
 import {
   buildCurrentOriginRoomUrl,
   extractRoomCode,
@@ -43,6 +50,7 @@ import {
 interface SavedProfile {
   nick: string;
   avatar: string | null;
+  banner: string | null;
   bio: string | null;
 }
 
@@ -60,13 +68,14 @@ function loadSavedProfile(): SavedProfile {
       return {
         nick: typeof parsed.nick === 'string' ? parsed.nick : '',
         avatar: typeof parsed.avatar === 'string' ? parsed.avatar : null,
+        banner: typeof parsed.banner === 'string' ? parsed.banner : null,
         bio: typeof parsed.bio === 'string' ? parsed.bio.slice(0, 120) : null,
       };
     }
   } catch {
     // Ignore storage read error
   }
-  return { nick: '', avatar: null, bio: null };
+  return { nick: '', avatar: null, banner: null, bio: null };
 }
 
 function loadAppearOffline(): boolean {
@@ -88,7 +97,13 @@ function loadAppOwner(): boolean {
 function loadCurrentGame(): string | null {
   try {
     const raw = localStorage.getItem(CURRENT_GAME_STORAGE_KEY);
-    return raw && raw.trim() ? raw.trim().slice(0, 40) : null;
+    if (!raw || !raw.trim()) return null;
+    const canonical = findCanonicalKnownGame(raw.trim().slice(0, 40));
+    if (!canonical) {
+      localStorage.removeItem(CURRENT_GAME_STORAGE_KEY);
+      return null;
+    }
+    return canonical;
   } catch {
     return null;
   }
@@ -118,7 +133,7 @@ function isKnownAppRoute(pathname: string): boolean {
 }
 
 export default function App() {
-  const { theme, setTheme } = useAppTheme();
+  const { theme, installedThemes, setTheme, installTheme, uninstallTheme } = useAppTheme();
   const [userCode, setUserCode] = useState<string>(() => getOrCreatePermanentUserCode());
   const [profile, setProfile] = useState<SavedProfile>(() => loadSavedProfile());
   const [appearOffline, setAppearOffline] = useState<boolean>(() => loadAppearOffline());
@@ -131,6 +146,8 @@ export default function App() {
   );
   const [legalModalOpen, setLegalModalOpen] = useState(false);
   const [legalModalTab, setLegalModalTab] = useState<LegalTab>('privacy');
+  const [themesModalOpen, setThemesModalOpen] = useState(false);
+  const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
 
   const [invitedRoomCode, setInvitedRoomCode] = useState<string | null>(() =>
     getRoomCodeFromUrl()
@@ -155,6 +172,7 @@ export default function App() {
   const [requestedRoomPublic, setRequestedRoomPublic] = useState<boolean>(false);
   const [requestedRoomTitle, setRequestedRoomTitle] = useState<string | null>(null);
   const [serverAppUrl, setServerAppUrl] = useState<string>('');
+  const [iceServers, setIceServers] = useState<RTCIceServer[] | undefined>(undefined);
   const [sessionAuthToken, setSessionAuthToken] = useState<string | null>(null);
 
   useEffect(() => {
@@ -180,9 +198,12 @@ export default function App() {
   useEffect(() => {
     fetch('/api/config')
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { appUrl?: string } | null) => {
+      .then((data: { appUrl?: string; iceServers?: RTCIceServer[] } | null) => {
         if (data?.appUrl) {
           setServerAppUrl(data.appUrl);
+        }
+        if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
+          setIceServers(data.iceServers);
         }
       })
       .catch(() => {});
@@ -202,9 +223,11 @@ export default function App() {
   }, []);
 
   const handleAutoSetGame = useCallback((game: string) => {
-    setCurrentGame(game);
+    const canonical = findCanonicalKnownGame(game);
+    if (!canonical) return;
+    setCurrentGame(canonical);
     try {
-      localStorage.setItem(CURRENT_GAME_STORAGE_KEY, game);
+      localStorage.setItem(CURRENT_GAME_STORAGE_KEY, canonical);
     } catch {
       // ignore
     }
@@ -224,6 +247,7 @@ export default function App() {
     ? QUICK_ACCOUNT_NICK
     : profile.nick.trim() || 'Convidado';
   const effectiveAvatar = isQuickAccount ? QUICK_ACCOUNT_AVATAR : profile.avatar;
+  const effectiveBanner = isQuickAccount ? null : profile.banner;
   const effectiveBio = isQuickAccount
     ? null
     : profile.bio
@@ -239,10 +263,12 @@ export default function App() {
     userCode: effectiveUserCode,
     nick: effectiveNick,
     avatar: effectiveAvatar,
+    banner: effectiveBanner,
     bio: effectiveBio,
     appearOffline,
     isQuickAccount,
     authToken: sessionAuthToken,
+    iceServers,
     currentGame,
     onAutoSetGame: handleAutoSetGame,
     onUnlockAppOwner: handleUnlockAppOwner,
@@ -264,6 +290,7 @@ export default function App() {
     const nextProfile: SavedProfile = {
       nick: saved.nick,
       avatar: saved.avatar,
+      banner: saved.banner ?? null,
       bio: saved.bio,
     };
     setProfile(nextProfile);
@@ -284,12 +311,13 @@ export default function App() {
       userCode,
       nick: profile.nick,
       avatar: profile.avatar,
+      banner: profile.banner,
       bio: profile.bio,
       appearOffline,
       isAppOwner,
       friendCodes: roomState.friendCodes,
     }),
-    [userCode, profile.nick, profile.avatar, profile.bio, appearOffline, isAppOwner, roomState.friendCodes]
+    [userCode, profile.nick, profile.avatar, profile.banner, profile.bio, appearOffline, isAppOwner, roomState.friendCodes]
   );
 
   const accountAuth = useAccountAuth({
@@ -343,7 +371,7 @@ export default function App() {
     setIsQuickAccount(false);
     const freshCode = getOrCreatePermanentUserCode();
     setUserCode(freshCode);
-    setProfile({ nick: '', avatar: null, bio: null });
+    setProfile({ nick: '', avatar: null, banner: null, bio: null });
     setAppearOffline(false);
     setIsAppOwner(false);
     setCurrentGame(null);
@@ -370,7 +398,7 @@ export default function App() {
     setIsQuickAccount(false);
     const freshCode = getOrCreatePermanentUserCode();
     setUserCode(freshCode);
-    setProfile({ nick: '', avatar: null, bio: null });
+    setProfile({ nick: '', avatar: null, banner: null, bio: null });
     setAppearOffline(false);
     setIsAppOwner(false);
     setCurrentGame(null);
@@ -447,7 +475,7 @@ export default function App() {
       }
       const freshCode = getOrCreatePermanentUserCode();
       setUserCode(freshCode);
-      setProfile({ nick: '', avatar: null, bio: null });
+      setProfile({ nick: '', avatar: null, banner: null, bio: null });
       setAppearOffline(false);
       setIsAppOwner(false);
       setCurrentGame(null);
@@ -498,9 +526,17 @@ export default function App() {
     !isQuickAccount &&
     (accountAuth.activeSlot?.kind === 'discord' || Boolean(accountAuth.account?.providers.discord));
   const effectiveHasRedName = !isQuickAccount && Boolean(accountAuth.account?.hasRedName);
+  const effectiveNameColor = !isQuickAccount ? accountAuth.account?.nameColor ?? null : null;
+  const effectiveNameEffect = !isQuickAccount ? accountAuth.account?.nameEffect ?? 'none' : 'none';
+  const effectiveNameTag = !isQuickAccount ? accountAuth.account?.nameTag ?? null : null;
 
   const handleUpdateProfile = useCallback(
-    (nextNick: string, nextAvatar: string | null, nextBio?: string | null) => {
+    (
+      nextNick: string,
+      nextAvatar: string | null,
+      nextBio?: string | null,
+      nextBanner?: string | null
+    ) => {
       if (isQuickAccount) return;
       const resolvedBio =
         nextBio !== undefined
@@ -508,9 +544,12 @@ export default function App() {
             ? nextBio.slice(0, 120)
             : null
           : profile.bio;
+      const resolvedBanner =
+        nextBanner !== undefined ? nextBanner : profile.banner;
       const next: SavedProfile = {
         nick: nextNick,
         avatar: nextAvatar,
+        banner: resolvedBanner,
         bio: resolvedBio,
       };
       setProfile(next);
@@ -522,10 +561,11 @@ export default function App() {
       roomState.updateProfile(
         nextNick.trim() || 'Convidado',
         nextAvatar,
-        resolvedBio ? resolvedBio.trim() || null : null
+        resolvedBio ? resolvedBio.trim() || null : null,
+        resolvedBanner
       );
     },
-    [isQuickAccount, profile.bio, roomState]
+    [isQuickAccount, profile.banner, profile.bio, roomState]
   );
 
   const handleToggleAppearOffline = useCallback(
@@ -543,7 +583,9 @@ export default function App() {
 
   const handleUpdateGame = useCallback(
     (nextGame: string | null) => {
-      const cleaned = nextGame ? nextGame.trim().slice(0, 40) : null;
+      const cleanedRaw = nextGame ? nextGame.trim().slice(0, 40) : null;
+      const cleaned = cleanedRaw ? findCanonicalKnownGame(cleanedRaw) : null;
+      if (cleanedRaw && !cleaned) return;
       setCurrentGame(cleaned);
       try {
         if (cleaned) {
@@ -705,10 +747,14 @@ export default function App() {
             userCode={effectiveUserCode}
             nick={effectiveNick}
             avatar={effectiveAvatar}
+            banner={effectiveBanner}
             bio={effectiveBio}
             appearOffline={appearOffline}
             isAppOwner={effectiveIsAppOwner}
             hasRedName={effectiveHasRedName}
+            nameColor={effectiveNameColor}
+            nameEffect={effectiveNameEffect}
+            nameTag={effectiveNameTag}
             hasDiscord={effectiveHasDiscord}
             theme={theme}
             onChangeTheme={setTheme}
@@ -726,6 +772,7 @@ export default function App() {
             incomingJoinRequests={roomState.incomingJoinRequests}
             screenBlockedByIframe={roomState.screenBlockedByIframe}
             friends={isQuickAccount ? [] : roomState.friends}
+            sentFriendRequestCodes={isQuickAccount ? [] : roomState.sentFriendRequestCodes}
             friendFeedback={roomState.friendFeedback}
             localScreenStream={roomState.localScreenStream}
             hasLocalScreenAudio={roomState.hasLocalScreenAudio}
@@ -736,8 +783,17 @@ export default function App() {
             setScreenQuality={roomState.setScreenQuality}
             remoteStreamsByPeer={roomState.remoteStreamsByPeer}
             screenReactions={roomState.screenReactions}
+            reactionsEnabled={roomState.reactionsEnabled}
+            reactionCooldownUntil={roomState.reactionCooldownUntil}
             onSendScreenReaction={roomState.sendScreenReaction}
+            onToggleReactionsEnabled={roomState.setRoomReactionsEnabled}
+            musicState={roomState.musicState}
+            onUpdateRoomMusic={roomState.updateRoomMusic}
             onSetParticipantRedName={roomState.setParticipantRedName}
+            onSetParticipantNameStyle={roomState.setParticipantNameStyle}
+            onRequestPeerMediaSync={roomState.requestPeerMediaSync}
+            onOpenThemesStore={() => setThemesModalOpen(true)}
+            onOpenFeedback={() => setFeedbackModalOpen(true)}
             startScreenShare={roomState.startScreenShare}
             stopScreenShare={roomState.stopScreenShare}
             detectOpenGame={roomState.detectOpenGame}
@@ -789,16 +845,22 @@ export default function App() {
           onReopenCookieBanner={() => setCookieConsentMissing(true)}
           theme={theme}
           onChangeTheme={setTheme}
+          onOpenThemesStore={() => setThemesModalOpen(true)}
+          onOpenFeedback={() => setFeedbackModalOpen(true)}
         />
       ) : (
         <LobbyView
           userCode={effectiveUserCode}
           nick={isQuickAccount ? QUICK_ACCOUNT_NICK : profile.nick}
           avatar={effectiveAvatar}
+          banner={effectiveBanner}
           bio={effectiveBio}
           appearOffline={appearOffline}
           isAppOwner={effectiveIsAppOwner}
           hasRedName={effectiveHasRedName}
+          nameColor={effectiveNameColor}
+          nameEffect={effectiveNameEffect}
+          nameTag={effectiveNameTag}
           hasDiscord={effectiveHasDiscord}
           theme={theme}
           onChangeTheme={setTheme}
@@ -828,6 +890,8 @@ export default function App() {
           onOpenWelcome={handleOpenWelcome}
           onOpenLegal={handleOpenLegal}
           onReopenCookieBanner={() => setCookieConsentMissing(true)}
+          onOpenThemesStore={() => setThemesModalOpen(true)}
+          onOpenFeedback={() => setFeedbackModalOpen(true)}
         />
       )}
 
@@ -916,6 +980,31 @@ export default function App() {
             onClose={() => setLegalModalOpen(false)}
             onDeleteLocalData={handleDeleteLocalData}
             onDeleteSavedAccount={handleDeleteSavedAccount}
+          />
+        )}
+
+        {themesModalOpen && (
+          <ThemesModal
+            isOpen={themesModalOpen}
+            activeTheme={theme}
+            installedThemes={installedThemes}
+            onClose={() => setThemesModalOpen(false)}
+            onSelectTheme={setTheme}
+            onInstallTheme={installTheme}
+            onUninstallTheme={uninstallTheme}
+          />
+        )}
+
+        {feedbackModalOpen && (
+          <FeedbackModal
+            isOpen={feedbackModalOpen}
+            authorNick={effectiveNick}
+            authorUserCode={effectiveUserCode}
+            theme={theme}
+            roomId={isJoinedInRoom ? activeRoomId : null}
+            isAppOwner={effectiveIsAppOwner}
+            authToken={sessionAuthToken}
+            onClose={() => setFeedbackModalOpen(false)}
           />
         )}
       </Suspense>

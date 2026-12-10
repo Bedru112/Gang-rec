@@ -16,6 +16,7 @@ interface LocalSnapshot {
   userCode: string;
   nick: string;
   avatar: string | null;
+  banner: string | null;
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
@@ -46,6 +47,7 @@ interface OAuthPopupMessage {
 function buildSnapshotHash(data: {
   nick: string;
   avatar: string | null;
+  banner?: string | null;
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
@@ -54,6 +56,7 @@ function buildSnapshotHash(data: {
   return JSON.stringify({
     nick: data.nick.trim() || 'Convidado',
     avatar: data.avatar,
+    banner: data.banner ?? null,
     bio: data.bio ? data.bio.trim() || null : null,
     appearOffline: data.appearOffline,
     isAppOwner: data.isAppOwner,
@@ -102,10 +105,15 @@ function loadSavedSlotsFromStorage(): LocalSavedAccountSlot[] {
         userCode: item.userCode,
         nick: typeof item.nick === 'string' && item.nick.trim() ? item.nick : 'Convidado',
         avatar: typeof item.avatar === 'string' ? item.avatar : null,
+        banner: typeof item.banner === 'string' ? item.banner : null,
         bio: typeof item.bio === 'string' ? item.bio : null,
         appearOffline: Boolean(item.appearOffline),
         isAppOwner: Boolean(item.isAppOwner),
         hasRedName: Boolean(item.hasRedName),
+        nameColor: typeof item.nameColor === 'string' ? item.nameColor : null,
+        nameEffect:
+          item.nameEffect === 'rainbow' || item.nameEffect === 'glow' ? item.nameEffect : 'none',
+        nameTag: typeof item.nameTag === 'string' ? item.nameTag : null,
         friendCodes: Array.isArray(item.friendCodes)
           ? item.friendCodes.filter((c: unknown): c is string => typeof c === 'string')
           : [],
@@ -161,10 +169,14 @@ function toSlotFromServerAccount(acc: SavedAccountProfile): LocalSavedAccountSlo
     userCode: acc.userCode,
     nick: acc.nick,
     avatar: acc.avatar,
+    banner: acc.banner ?? null,
     bio: acc.bio,
     appearOffline: acc.appearOffline,
     isAppOwner: acc.isAppOwner,
     hasRedName: Boolean(acc.hasRedName),
+    nameColor: acc.nameColor ?? null,
+    nameEffect: acc.nameEffect ?? 'none',
+    nameTag: acc.nameTag ?? null,
     friendCodes: acc.friendCodes,
     providers: acc.providers,
     updatedAt: acc.updatedAt || Date.now(),
@@ -177,10 +189,14 @@ function toSavedProfileFromSlot(slot: LocalSavedAccountSlot): SavedAccountProfil
     userCode: slot.userCode,
     nick: slot.nick,
     avatar: slot.avatar,
+    banner: slot.banner ?? null,
     bio: slot.bio,
     appearOffline: slot.appearOffline,
     isAppOwner: slot.isAppOwner,
     hasRedName: Boolean(slot.hasRedName),
+    nameColor: slot.nameColor ?? null,
+    nameEffect: slot.nameEffect ?? 'none',
+    nameTag: slot.nameTag ?? null,
     friendCodes: slot.friendCodes,
     providers: slot.providers,
     updatedAt: slot.updatedAt,
@@ -340,6 +356,7 @@ export function useAccountAuth({
             userCode: targetCode,
             nick: resolvedNick,
             avatar: snap.avatar,
+            banner: snap.banner ?? null,
             bio: snap.bio ? snap.bio.trim() || null : null,
             appearOffline: snap.appearOffline,
             friendCodes: snap.friendCodes,
@@ -360,10 +377,16 @@ export function useAccountAuth({
           const serverAccount = data.account;
           const hasNewerLocalAvatar =
             latestSnap.userCode === serverAccount.userCode &&
-            latestSnap.avatar !== serverAccount.avatar &&
-            latestSnap.avatar !== snap.avatar;
+            (latestSnap.avatar !== serverAccount.avatar ||
+              latestSnap.banner !== (serverAccount.banner ?? null)) &&
+            (latestSnap.avatar !== snap.avatar ||
+              latestSnap.banner !== (snap.banner ?? null));
           const effectiveAccount = hasNewerLocalAvatar
-            ? { ...serverAccount, avatar: latestSnap.avatar }
+            ? {
+                ...serverAccount,
+                avatar: latestSnap.avatar,
+                banner: latestSnap.banner,
+              }
             : serverAccount;
           if (!hasNewerLocalAvatar) {
             lastSyncedHashRef.current = buildSnapshotHash(serverAccount);
@@ -395,9 +418,11 @@ export function useAccountAuth({
           ? localSnapshotRef.current
           : null;
       const cachedAvatar = cachedSlot?.avatar ?? localSnap?.avatar ?? null;
+      const cachedBanner = cachedSlot?.banner ?? localSnap?.banner ?? null;
       const cachedBio = cachedSlot?.bio ?? localSnap?.bio ?? null;
 
       let nextAvatar = serverAccount.avatar;
+      let nextBanner = serverAccount.banner ?? null;
       let needsReupload = false;
       if (
         !nextAvatar &&
@@ -410,6 +435,17 @@ export function useAccountAuth({
         needsReupload = true;
       }
 
+      if (
+        !nextBanner &&
+        cachedBanner &&
+        (serverAccount.updatedAt === 0 ||
+          (cachedSlot?.updatedAt ?? 0) >= serverAccount.updatedAt ||
+          Boolean(localSnap?.banner))
+      ) {
+        nextBanner = cachedBanner;
+        needsReupload = true;
+      }
+
       const nextBio =
         serverAccount.bio ?? (serverAccount.updatedAt === 0 ? cachedBio : null);
 
@@ -417,6 +453,7 @@ export function useAccountAuth({
         merged: {
           ...serverAccount,
           avatar: nextAvatar,
+          banner: nextBanner,
           bio: nextBio,
           updatedAt:
             needsReupload && cachedSlot?.updatedAt
@@ -466,6 +503,7 @@ export function useAccountAuth({
         finalAccount = synced ?? {
           ...loadedAccount,
           avatar: snap.avatar ?? loadedAccount.avatar,
+          banner: snap.banner ?? loadedAccount.banner ?? null,
           bio: snap.bio ?? loadedAccount.bio,
         };
         lastSyncedHashRef.current = buildSnapshotHash(finalAccount);
@@ -476,12 +514,14 @@ export function useAccountAuth({
           shouldAdoptDiscordNick ||
           !synced ||
           finalAccount.userCode !== snap.userCode ||
-          finalAccount.avatar !== snap.avatar
+          finalAccount.avatar !== snap.avatar ||
+          (finalAccount.banner ?? null) !== (snap.banner ?? null)
         ) {
           onRestoreRef.current({
             ...finalAccount,
             friendCodes: snap.friendCodes,
             avatar: snap.avatar ?? finalAccount.avatar,
+            banner: snap.banner ?? finalAccount.banner ?? null,
             bio: snap.bio ?? finalAccount.bio,
             appearOffline: snap.appearOffline,
             isAppOwner: snap.isAppOwner,
@@ -863,12 +903,15 @@ export function useAccountAuth({
     const payloadHash = buildSnapshotHash(localSnapshot);
     if (payloadHash === lastSyncedHashRef.current) return;
 
-    const avatarChanged = localSnapshot.avatar !== activeSlot.avatar;
+    const mediaChanged =
+      localSnapshot.avatar !== activeSlot.avatar ||
+      localSnapshot.banner !== (activeSlot.banner ?? null);
     // Immediately keep the active slot's local record up to date
     const updatedSlot: LocalSavedAccountSlot = {
       ...activeSlot,
       nick: localSnapshot.nick.trim() || activeSlot.nick,
       avatar: localSnapshot.avatar,
+      banner: localSnapshot.banner ?? null,
       bio: localSnapshot.bio ? localSnapshot.bio.trim() || null : null,
       appearOffline: localSnapshot.appearOffline,
       isAppOwner: localSnapshot.isAppOwner,
@@ -883,7 +926,7 @@ export function useAccountAuth({
     }
 
     const expectedCode = activeSlot.userCode;
-    const delay = avatarChanged ? 120 : 850;
+    const delay = mediaChanged ? 120 : 850;
     const timer = window.setTimeout(() => {
       void syncAccountNow(undefined, true, undefined, expectedCode);
     }, delay);
@@ -1000,10 +1043,14 @@ export function useAccountAuth({
         userCode: freshCode,
         nick: trimmed,
         avatar: avatarInput,
+        banner: null,
         bio: null,
         appearOffline: false,
         isAppOwner: false,
         hasRedName: false,
+        nameColor: null,
+        nameEffect: 'none',
+        nameTag: null,
         friendCodes: [],
         providers: {},
         updatedAt: Date.now(),
@@ -1042,6 +1089,7 @@ export function useAccountAuth({
           ...current,
           nick: snap.nick.trim() || current.nick,
           avatar: snap.avatar,
+          banner: snap.banner ?? null,
           bio: snap.bio ? snap.bio.trim() || null : null,
           appearOffline: snap.appearOffline,
           isAppOwner: snap.isAppOwner,

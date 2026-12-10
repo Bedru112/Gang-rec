@@ -53,6 +53,8 @@ interface WelcomeAuthScreenProps {
   onReopenCookieBanner: () => void;
   theme: AppTheme;
   onChangeTheme: (theme: AppTheme) => void;
+  onOpenThemesStore?: () => void;
+  onOpenFeedback?: () => void;
 }
 
 function DiscordIcon({ className = 'w-4 h-4' }: { className?: string }) {
@@ -85,6 +87,8 @@ export function WelcomeAuthScreen({
   onReopenCookieBanner,
   theme,
   onChangeTheme,
+  onOpenThemesStore,
+  onOpenFeedback,
 }: WelcomeAuthScreenProps) {
   const [mode, setMode] = useState<'create' | 'login'>('create');
   const [showAddAccountForm, setShowAddAccountForm] = useState(false);
@@ -254,6 +258,9 @@ export function WelcomeAuthScreen({
                           nick={slot.nick}
                           isAppOwner={slot.isAppOwner}
                           hasRedName={slot.hasRedName}
+                          nameColor={slot.nameColor}
+                          nameEffect={slot.nameEffect}
+                          nameTag={slot.nameTag}
                           hasDiscord={slot.kind === 'discord' || Boolean(slot.providers.discord)}
                           className="text-xs sm:text-sm font-semibold text-white"
                         />
@@ -387,7 +394,12 @@ export function WelcomeAuthScreen({
                 Convite para sala <span className="font-mono font-semibold text-white">{invitedRoomCode}</span>
               </div>
             )}
-            <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
+            <ThemeSwitcher
+              theme={theme}
+              onChangeTheme={onChangeTheme}
+              onOpenThemesStore={onOpenThemesStore}
+              compact
+            />
           </div>
         </div>
       </header>
@@ -435,6 +447,9 @@ export function WelcomeAuthScreen({
                         nick={account.nick || discord?.name || 'Convidado'}
                         isAppOwner={account.isAppOwner}
                         hasRedName={account.hasRedName}
+                        nameColor={account.nameColor}
+                        nameEffect={account.nameEffect}
+                        nameTag={account.nameTag}
                         hasDiscord={Boolean(account.providers.discord)}
                         className="text-base font-semibold text-white"
                       />
@@ -861,6 +876,15 @@ export function WelcomeAuthScreen({
             >
               Preferências de cookies
             </button>
+            {onOpenFeedback && (
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                className="hover:text-zinc-200 transition-colors"
+              >
+                Reportar bug / melhoria
+              </button>
+            )}
           </nav>
         </div>
       </footer>

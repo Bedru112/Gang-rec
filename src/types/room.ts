@@ -1,4 +1,33 @@
-export type AppTheme = 'dark' | 'light' | 'cyber';
+export type AppTheme =
+  | 'dark'
+  | 'light'
+  | 'cyber'
+  | 'pink'
+  | 'gaming'
+  | 'cs2'
+  | 'blue'
+  | 'christmas'
+  | 'gang'
+  | 'red'
+  | 'orange'
+  | 'gtavi';
+
+export const ALL_APP_THEMES: AppTheme[] = [
+  'dark',
+  'light',
+  'cyber',
+  'pink',
+  'gaming',
+  'cs2',
+  'blue',
+  'christmas',
+  'gang',
+  'red',
+  'orange',
+  'gtavi',
+];
+
+export type NameEffect = 'none' | 'glow' | 'rainbow';
 
 export const SCREEN_REACTION_EMOJIS = ['🔥', '😢', '😡', '😎', '😂', '👏', '💀', '❤️'] as const;
 
@@ -11,14 +40,46 @@ export interface ScreenReaction {
   createdAt: number;
 }
 
+export type MusicSourceType = 'preset' | 'url' | 'youtube';
+
+export interface RoomMusicState {
+  trackId: string;
+  title: string;
+  artist: string;
+  sourceType: MusicSourceType;
+  sourceValue: string;
+  isPlaying: boolean;
+  positionSec: number;
+  updatedAt: number;
+  updatedByNick: string;
+}
+
+export type ReportCategory = 'bug' | 'melhoria';
+
+export interface BugReportItem {
+  id: string;
+  category: ReportCategory;
+  title: string;
+  description: string;
+  authorNick: string;
+  authorUserCode: string;
+  theme: AppTheme;
+  roomId: string | null;
+  createdAt: number;
+}
+
 export interface Participant {
   id: string;
   userCode: string;
   nick: string;
   avatar: string | null;
+  banner?: string | null;
   bio?: string | null;
   isAppOwner: boolean;
   hasRedName?: boolean;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
+  nameTag?: string | null;
   hasDiscord?: boolean;
   isHost: boolean;
   isSharingScreen: boolean;
@@ -37,9 +98,13 @@ export interface FriendProfile {
   userCode: string;
   nick: string;
   avatar: string | null;
+  banner?: string | null;
   bio?: string | null;
   isAppOwner: boolean;
   hasRedName?: boolean;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
+  nameTag?: string | null;
   hasDiscord?: boolean;
   online: boolean;
   currentRoomId: string | null;
@@ -52,8 +117,12 @@ export interface IncomingFriendRequest {
   fromUserCode: string;
   fromNick: string;
   fromAvatar: string | null;
+  fromBanner?: string | null;
   fromIsAppOwner: boolean;
   fromHasRedName?: boolean;
+  fromNameColor?: string | null;
+  fromNameEffect?: NameEffect | null;
+  fromNameTag?: string | null;
   fromHasDiscord?: boolean;
   createdAt: number;
 }
@@ -76,6 +145,9 @@ export interface IncomingJoinRequest {
   avatar: string | null;
   isAppOwner: boolean;
   hasRedName?: boolean;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
+  nameTag?: string | null;
   hasDiscord?: boolean;
   createdAt: number;
 }
@@ -87,6 +159,9 @@ export interface IncomingScreenRequest {
   fromAvatar: string | null;
   fromIsAppOwner: boolean;
   fromHasRedName?: boolean;
+  fromNameColor?: string | null;
+  fromNameEffect?: NameEffect | null;
+  fromNameTag?: string | null;
   fromHasDiscord?: boolean;
   roomId: string | null;
   createdAt: number;
@@ -99,6 +174,9 @@ export interface ChatMessage {
   senderAvatar: string | null;
   senderIsAppOwner?: boolean;
   senderHasRedName?: boolean;
+  senderNameColor?: string | null;
+  senderNameEffect?: NameEffect | null;
+  senderNameTag?: string | null;
   senderHasDiscord?: boolean;
   text: string;
   createdAt: number;
@@ -121,6 +199,9 @@ export interface PublicRoomItem {
   hostAvatar: string | null;
   hostIsAppOwner: boolean;
   hostHasRedName?: boolean;
+  hostNameColor?: string | null;
+  hostNameEffect?: NameEffect | null;
+  hostNameTag?: string | null;
   hostHasDiscord?: boolean;
   participantCount: number;
   maxParticipants: number | null;
@@ -150,10 +231,14 @@ export interface SavedAccountProfile {
   userCode: string;
   nick: string;
   avatar: string | null;
+  banner?: string | null;
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
   hasRedName?: boolean;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
+  nameTag?: string | null;
   friendCodes: string[];
   providers: {
     discord?: LinkedProviderSummary;
@@ -168,10 +253,14 @@ export interface LocalSavedAccountSlot {
   userCode: string;
   nick: string;
   avatar: string | null;
+  banner?: string | null;
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
   hasRedName?: boolean;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
+  nameTag?: string | null;
   friendCodes: string[];
   providers: {
     discord?: LinkedProviderSummary;
@@ -193,6 +282,7 @@ export type ClientToServerMessage =
         userCode: string;
         nick: string;
         avatar: string | null;
+        banner?: string | null;
         bio?: string | null;
         appearOffline: boolean;
         isQuickAccount?: boolean;
@@ -258,6 +348,7 @@ export type ClientToServerMessage =
         userCode: string;
         nick: string;
         avatar: string | null;
+        banner?: string | null;
         bio?: string | null;
         appearOffline: boolean;
         isQuickAccount?: boolean;
@@ -324,10 +415,37 @@ export type ClientToServerMessage =
       };
     }
   | {
+      type: 'room:set-name-style';
+      payload: {
+        targetParticipantId: string;
+        nameColor: string | null;
+        nameEffect?: NameEffect | null;
+        nameTag?: string | null;
+      };
+    }
+  | {
       type: 'room:screen-reaction';
       payload: {
         emoji: string;
         targetOwnerId?: string | null;
+      };
+    }
+  | {
+      type: 'room:set-reactions-enabled';
+      payload: {
+        enabled: boolean;
+      };
+    }
+  | {
+      type: 'music:update';
+      payload: {
+        action: 'set' | 'play' | 'pause' | 'seek' | 'stop';
+        trackId?: string;
+        title?: string;
+        artist?: string;
+        sourceType?: MusicSourceType;
+        sourceValue?: string;
+        positionSec?: number;
       };
     }
   | {
@@ -339,6 +457,7 @@ export type ClientToServerMessage =
       payload: {
         nick: string;
         avatar: string | null;
+        banner?: string | null;
         bio?: string | null;
       };
     }
@@ -359,6 +478,12 @@ export type ClientToServerMessage =
       type: 'chat:send';
       payload: {
         text: string;
+      };
+    }
+  | {
+      type: 'rtc:sync-request';
+      payload: {
+        targetId: string;
       };
     }
   | {
@@ -476,6 +601,8 @@ export type ServerToClientMessage =
         maxParticipants: number | null;
         isPublic: boolean;
         roomTitle: string | null;
+        reactionsEnabled?: boolean;
+        music?: RoomMusicState | null;
         participants: Participant[];
         messages: ChatMessage[];
       };
@@ -487,6 +614,7 @@ export type ServerToClientMessage =
         maxParticipants: number | null;
         isPublic: boolean;
         roomTitle: string | null;
+        reactionsEnabled?: boolean;
       };
     }
   | {
@@ -536,6 +664,18 @@ export type ServerToClientMessage =
       type: 'room:screen-reaction';
       payload: {
         reaction: ScreenReaction;
+      };
+    }
+  | {
+      type: 'music:state';
+      payload: {
+        music: RoomMusicState | null;
+      };
+    }
+  | {
+      type: 'rtc:sync-request';
+      payload: {
+        fromId: string;
       };
     }
   | {

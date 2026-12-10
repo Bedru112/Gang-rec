@@ -1,0 +1,193 @@
+import type { AppTheme } from '../types/room';
+
+export interface ThemePackDefinition {
+  id: AppTheme;
+  name: string;
+  tagline: string;
+  description: string;
+  builtIn: boolean;
+  badge: string;
+  themeColor: string;
+  previewBg: string;
+  previewSurface: string;
+  previewAccent: string;
+  previewBorder: string;
+  previewText: string;
+}
+
+export const BUILTIN_THEME_IDS: AppTheme[] = ['dark', 'light', 'cyber'];
+
+export const THEME_CATALOG: ThemePackDefinition[] = [
+  {
+    id: 'dark',
+    name: 'Escuro',
+    tagline: 'Padrão gang rec',
+    description: 'Visual obsidian de alto contraste feito para calls longas e foco na tela.',
+    builtIn: true,
+    badge: 'Padrão',
+    themeColor: '#070709',
+    previewBg: '#070709',
+    previewSurface: '#0D0E13',
+    previewAccent: '#ffffff',
+    previewBorder: '#27272a',
+    previewText: '#f4f4f5',
+  },
+  {
+    id: 'light',
+    name: 'Claro',
+    tagline: 'Minimalista diurno',
+    description: 'Superfícies claras e nítidas mantendo os palcos de vídeo escuros.',
+    builtIn: true,
+    badge: 'Padrão',
+    themeColor: '#f1f4f9',
+    previewBg: '#f1f4f9',
+    previewSurface: '#ffffff',
+    previewAccent: '#111827',
+    previewBorder: '#cfd8e6',
+    previewText: '#0f172a',
+  },
+  {
+    id: 'cyber',
+    name: 'Cyber',
+    tagline: 'Neon ciano + grid',
+    description: 'Grade digital futurista com acentos ciano neon e alto contraste noturno.',
+    builtIn: true,
+    badge: 'Padrão',
+    themeColor: '#04060e',
+    previewBg: '#040711',
+    previewSurface: '#081022',
+    previewAccent: '#00f0ff',
+    previewBorder: 'rgba(0, 240, 255, 0.35)',
+    previewText: '#e6f6ff',
+  },
+  {
+    id: 'pink',
+    name: 'Tema Rosa',
+    tagline: 'Sakura neon suave',
+    description: 'Painéis em vinho escuro com destaque rosa vibrante para calls estilosas.',
+    builtIn: false,
+    badge: 'Tema Rosa',
+    themeColor: '#120710',
+    previewBg: '#120710',
+    previewSurface: '#1d0d1a',
+    previewAccent: '#ff5ca8',
+    previewBorder: 'rgba(255, 92, 168, 0.38)',
+    previewText: '#ffeaf4',
+  },
+  {
+    id: 'gaming',
+    name: 'Tema Jogos',
+    tagline: 'Esports RGB roxo & verde',
+    description: 'Atmosfera gamer competitiva com acentos verde-lima e roxo arcade.',
+    builtIn: false,
+    badge: 'Gamer',
+    themeColor: '#090714',
+    previewBg: '#090714',
+    previewSurface: '#131026',
+    previewAccent: '#22c55e',
+    previewBorder: 'rgba(139, 92, 246, 0.42)',
+    previewText: '#f3f1ff',
+  },
+  {
+    id: 'cs2',
+    name: 'Tema CS2',
+    tagline: 'Azul, amarelo & branco',
+    description: 'Paleta oficial azul marinho, amarelo tático e branco nítido inspirada no CS2.',
+    builtIn: false,
+    badge: 'CS2',
+    themeColor: '#091428',
+    previewBg: '#091428',
+    previewSurface: '#112242',
+    previewAccent: '#facc15',
+    previewBorder: 'rgba(255, 255, 255, 0.25)',
+    previewText: '#ffffff',
+  },
+  {
+    id: 'blue',
+    name: 'Tema Azul',
+    tagline: 'Oceano cobalto profundo',
+    description: 'Azul cobalto elegante e confortável para os olhos em chamadas noturnas.',
+    builtIn: false,
+    badge: 'Azul',
+    themeColor: '#050c1a',
+    previewBg: '#050c1a',
+    previewSurface: '#0b1730',
+    previewAccent: '#38bdf8',
+    previewBorder: 'rgba(56, 189, 248, 0.35)',
+    previewText: '#e0f2fe',
+  },
+  {
+    id: 'christmas',
+    name: 'Tema de Natal',
+    tagline: 'Pinheiro, vermelho & dourado',
+    description: 'Clima natalino aconchegante com verde pinheiro, vermelho festivo e ouro.',
+    builtIn: false,
+    badge: 'Natal',
+    themeColor: '#07140d',
+    previewBg: '#07140d',
+    previewSurface: '#0e2117',
+    previewAccent: '#ef4444',
+    previewBorder: 'rgba(251, 191, 36, 0.38)',
+    previewText: '#fef9c3',
+  },
+  {
+    id: 'gang',
+    name: 'Tema da GANG',
+    tagline: 'Edição oficial morcego roxo',
+    description: 'Identidade oficial da GANG em preto profundo, roxo elétrico e prata.',
+    builtIn: false,
+    badge: 'GANG',
+    themeColor: '#090611',
+    previewBg: '#090611',
+    previewSurface: '#140e24',
+    previewAccent: '#a855f7',
+    previewBorder: 'rgba(168, 85, 247, 0.45)',
+    previewText: '#f5f3ff',
+  },
+  {
+    id: 'red',
+    name: 'Tema Vermelho',
+    tagline: 'Carmesim & rubi intenso',
+    description: 'Painéis em vinho escuro com destaque vermelho rubi para calls com presença.',
+    builtIn: false,
+    badge: 'Vermelho',
+    themeColor: '#130508',
+    previewBg: '#130508',
+    previewSurface: '#21090e',
+    previewAccent: '#ef4444',
+    previewBorder: 'rgba(239, 68, 68, 0.38)',
+    previewText: '#fee2e2',
+  },
+  {
+    id: 'orange',
+    name: 'Tema Laranja',
+    tagline: 'Âmbar solar & cobre',
+    description: 'Visual quente em cobre escuro e laranja vibrante com ótimo contraste.',
+    builtIn: false,
+    badge: 'Laranja',
+    themeColor: '#130a04',
+    previewBg: '#130a04',
+    previewSurface: '#221208',
+    previewAccent: '#f97316',
+    previewBorder: 'rgba(249, 115, 22, 0.38)',
+    previewText: '#ffedd5',
+  },
+  {
+    id: 'gtavi',
+    name: 'Tema GTA VI',
+    tagline: 'Leonida Vice neon sunset',
+    description: 'Clima de pôr do sol em Vice City com roxo profundo, coral neon e azul Miami.',
+    builtIn: false,
+    badge: 'GTA VI',
+    themeColor: '#12071a',
+    previewBg: '#12071a',
+    previewSurface: '#200c2d',
+    previewAccent: '#fb7185',
+    previewBorder: 'rgba(34, 211, 238, 0.38)',
+    previewText: '#fdf2f8',
+  },
+];
+
+export function getThemeDefinition(themeId: AppTheme): ThemePackDefinition {
+  return THEME_CATALOG.find((t) => t.id === themeId) ?? THEME_CATALOG[0];
+}

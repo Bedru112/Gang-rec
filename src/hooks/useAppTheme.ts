@@ -1,20 +1,42 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AppTheme } from '../types/room';
+import { BUILTIN_THEME_IDS, getThemeDefinition } from '../data/themesCatalog';
+import { ALL_APP_THEMES, type AppTheme } from '../types/room';
 
 const THEME_STORAGE_KEY = 'gangrec_theme_v1';
+const INSTALLED_THEMES_STORAGE_KEY = 'gangrec_installed_themes_v1';
 
-const THEME_COLORS: Record<AppTheme, string> = {
-  dark: '#070709',
-  light: '#f3f5f9',
-  cyber: '#04060e',
-};
+function isValidTheme(val: unknown): val is AppTheme {
+  return typeof val === 'string' && (ALL_APP_THEMES as string[]).includes(val);
+}
 
-function loadInitialTheme(): AppTheme {
+function loadInstalledThemes(): AppTheme[] {
+  const base = [...BUILTIN_THEME_IDS];
+  if (typeof window === 'undefined') return base;
+  try {
+    const raw = localStorage.getItem(INSTALLED_THEMES_STORAGE_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return base;
+    const set = new Set<AppTheme>(base);
+    for (const item of parsed) {
+      if (isValidTheme(item)) {
+        set.add(item);
+      }
+    }
+    return Array.from(set);
+  } catch {
+    return base;
+  }
+}
+
+function loadInitialTheme(installed: AppTheme[]): AppTheme {
   if (typeof window === 'undefined') return 'dark';
   try {
     const raw = localStorage.getItem(THEME_STORAGE_KEY);
-    if (raw === 'light' || raw === 'cyber' || raw === 'dark') {
-      return raw;
+    if (isValidTheme(raw)) {
+      if (installed.includes(raw) || BUILTIN_THEME_IDS.includes(raw)) {
+        return raw;
+      }
     }
   } catch {
     // ignore storage read error
@@ -27,13 +49,15 @@ function applyThemeToDocument(theme: AppTheme) {
   document.documentElement.dataset.theme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', THEME_COLORS[theme]);
+    meta.setAttribute('content', getThemeDefinition(theme).themeColor);
   }
 }
 
 export function useAppTheme() {
+  const [installedThemes, setInstalledThemes] = useState<AppTheme[]>(() => loadInstalledThemes());
   const [theme, setThemeState] = useState<AppTheme>(() => {
-    const initial = loadInitialTheme();
+    const initialInstalled = loadInstalledThemes();
+    const initial = loadInitialTheme(initialInstalled);
     applyThemeToDocument(initial);
     return initial;
   });
@@ -45,6 +69,16 @@ export function useAppTheme() {
   const setTheme = useCallback((next: AppTheme) => {
     setThemeState(next);
     applyThemeToDocument(next);
+    setInstalledThemes((prev) => {
+      if (prev.includes(next)) return prev;
+      const updated = [...prev, next];
+      try {
+        localStorage.setItem(INSTALLED_THEMES_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
     try {
       localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch {
@@ -52,5 +86,62 @@ export function useAppTheme() {
     }
   }, []);
 
-  return { theme, setTheme };
+  const installTheme = useCallback(
+    (target: AppTheme, applyImmediately = true) => {
+      setInstalledThemes((prev) => {
+        if (prev.includes(target)) return prev;
+        const updated = [...prev, target];
+        try {
+          localStorage.setItem(INSTALLED_THEMES_STORAGE_KEY, JSON.stringify(updated));
+        } catch {
+          // ignore
+        }
+        return updated;
+      });
+      if (applyImmediately) {
+        setThemeState(target);
+        applyThemeToDocument(target);
+        try {
+          localStorage.setItem(THEME_STORAGE_KEY, target);
+        } catch {
+          // ignore
+        }
+      }
+    },
+    []
+  );
+
+  const uninstallTheme = useCallback(
+    (target: AppTheme) => {
+      if (BUILTIN_THEME_IDS.includes(target)) return;
+      setInstalledThemes((prev) => {
+        const updated = prev.filter((id) => id !== target);
+        try {
+          localStorage.setItem(INSTALLED_THEMES_STORAGE_KEY, JSON.stringify(updated));
+        } catch {
+          // ignore
+        }
+        return updated;
+      });
+      setThemeState((curr) => {
+        if (curr !== target) return curr;
+        applyThemeToDocument('dark');
+        try {
+          localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+        } catch {
+          // ignore
+        }
+        return 'dark';
+      });
+    },
+    []
+  );
+
+  return {
+    theme,
+    installedThemes,
+    setTheme,
+    installTheme,
+    uninstallTheme,
+  };
 }

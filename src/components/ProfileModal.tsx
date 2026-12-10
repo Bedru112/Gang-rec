@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Check, Copy, Eye, EyeOff, Lock, Trash2, X } from 'lucide-react';
+import { Camera, Check, Copy, Eye, EyeOff, ImagePlus, Lock, Trash2, X } from 'lucide-react';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import type {
   LocalSavedAccountSlot,
@@ -8,7 +8,13 @@ import type {
 } from '../types/room';
 import { AccountSyncSection } from './AccountSyncSection';
 import { Avatar } from './Avatar';
-import { checkNickAvailability, resizeImageToDataUrl } from '../utils/avatar';
+import {
+  BANNER_PRESETS,
+  checkNickAvailability,
+  getBannerStyle,
+  resizeBannerToDataUrl,
+  resizeImageToDataUrl,
+} from '../utils/avatar';
 
 interface ProfileModalAccountAuth {
   account: SavedAccountProfile | null;
@@ -34,11 +40,17 @@ interface ProfileModalProps {
   userCode: string;
   initialNick: string;
   initialAvatar: string | null;
+  initialBanner?: string | null;
   initialBio: string | null;
   appearOffline: boolean;
   isQuickAccount?: boolean;
   onClose: () => void;
-  onSave: (nick: string, avatar: string | null, bio: string | null) => void;
+  onSave: (
+    nick: string,
+    avatar: string | null,
+    bio: string | null,
+    banner?: string | null
+  ) => void;
   onToggleAppearOffline: (next: boolean) => void;
   accountAuth?: ProfileModalAccountAuth;
 }
@@ -48,6 +60,7 @@ export function ProfileModal({
   userCode,
   initialNick,
   initialAvatar,
+  initialBanner = null,
   initialBio,
   appearOffline,
   isQuickAccount = false,
@@ -58,23 +71,26 @@ export function ProfileModal({
 }: ProfileModalProps) {
   const [nick, setNick] = useState(initialNick);
   const [avatar, setAvatar] = useState<string | null>(initialAvatar);
+  const [banner, setBanner] = useState<string | null>(initialBanner);
   const [bio, setBio] = useState(initialBio ?? '');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [nickError, setNickError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const bannerInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setNick(initialNick);
       setAvatar(initialAvatar);
+      setBanner(initialBanner);
       setBio(initialBio ?? '');
       setUploadError(null);
       setNickError(null);
       setSaving(false);
     }
-  }, [isOpen, initialNick, initialAvatar, initialBio]);
+  }, [isOpen, initialNick, initialAvatar, initialBanner, initialBio]);
 
   useEffect(() => {
     if (!isOpen || isQuickAccount) return;
@@ -117,6 +133,23 @@ export function ProfileModal({
     e.target.value = '';
   };
 
+  const handleBannerFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Escolha uma imagem PNG, JPG ou WebP para o banner.');
+      return;
+    }
+    try {
+      setUploadError(null);
+      const dataUrl = await resizeBannerToDataUrl(file, 720, 220);
+      setBanner(dataUrl);
+    } catch {
+      setUploadError('Não foi possível carregar o banner.');
+    }
+    e.target.value = '';
+  };
+
   const handleCopyCode = async () => {
     try {
       await navigator.clipboard.writeText(userCode);
@@ -144,7 +177,7 @@ export function ProfileModal({
       }
     }
     const cleanedBio = bio.trim() ? bio.trim().slice(0, 120) : null;
-    onSave(trimmed, avatar, cleanedBio);
+    onSave(trimmed, avatar, cleanedBio, banner);
     onClose();
   };
 
@@ -174,6 +207,64 @@ export function ProfileModal({
           {isQuickAccount && (
             <div className="rounded-xl bg-zinc-950 border border-zinc-800 px-3.5 py-2.5 text-xs text-zinc-300 leading-relaxed">
               Conta rápida ativa: foto padrão da gang, nome fixo <strong className="text-white">gang ghost</strong> e sem bio. Não é possível alterar o perfil neste modo.
+            </div>
+          )}
+
+          {/* Banner preview & customization */}
+          {!isQuickAccount && (
+            <div className="space-y-2.5">
+              <div
+                className="relative h-24 rounded-xl border border-zinc-800 overflow-hidden"
+                style={getBannerStyle(banner)}
+              >
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
+                <input
+                  ref={bannerInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleBannerFileChange}
+                  className="hidden"
+                />
+                <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => bannerInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/75 border border-white/15 text-[11px] font-medium text-white hover:bg-black transition-colors"
+                  >
+                    <ImagePlus className="w-3 h-3" />
+                    <span>{banner ? 'Trocar banner' : 'Banner foto'}</span>
+                  </button>
+                  {banner && (
+                    <button
+                      type="button"
+                      onClick={() => setBanner(null)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/75 border border-white/15 text-[11px] font-medium text-zinc-300 hover:text-red-300 transition-colors"
+                      title="Remover banner"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {BANNER_PRESETS.map((preset) => {
+                  const selected = banner === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setBanner(preset.id)}
+                      className={`h-5 w-8 rounded-md border transition-transform ${
+                        selected ? 'border-white scale-105 ring-1 ring-white/50' : 'border-zinc-700 hover:scale-105'
+                      }`}
+                      style={{ background: preset.gradient }}
+                      title={`Banner ${preset.label}`}
+                      aria-label={`Banner ${preset.label}`}
+                    />
+                  );
+                })}
+              </div>
             </div>
           )}
 

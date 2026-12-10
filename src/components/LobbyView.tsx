@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Bug,
   Camera,
   Check,
   Copy,
@@ -9,6 +10,7 @@ import {
   EyeOff,
   Ghost,
   Globe,
+  ImagePlus,
   Link2,
   Loader2,
   Lock,
@@ -25,6 +27,7 @@ import {
   QUICK_ACCOUNT_NICK,
   type AppTheme,
   type LocalSavedAccountSlot,
+  type NameEffect,
   type OAuthProvider,
   type PublicRoomItem,
   type SavedAccountProfile,
@@ -32,9 +35,12 @@ import {
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import type { FriendProfile, JoinSource, RoomSummary } from '../types/room';
 import {
+  BANNER_PRESETS,
   checkNickAvailability,
   extractRoomCode,
   generateRoomCode,
+  getBannerStyle,
+  resizeBannerToDataUrl,
   resizeImageToDataUrl,
 } from '../utils/avatar';
 import { AccountSyncSection } from './AccountSyncSection';
@@ -68,10 +74,14 @@ interface LobbyViewProps {
   userCode: string;
   nick: string;
   avatar: string | null;
+  banner?: string | null;
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
   hasRedName?: boolean;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
+  nameTag?: string | null;
   hasDiscord?: boolean;
   theme: AppTheme;
   onChangeTheme: (theme: AppTheme) => void;
@@ -85,7 +95,12 @@ interface LobbyViewProps {
   nickError?: string | null;
   onClearNickError?: () => void;
   onRefreshPublicRooms: () => void;
-  onUpdateProfile: (nick: string, avatar: string | null, bio?: string | null) => void;
+  onUpdateProfile: (
+    nick: string,
+    avatar: string | null,
+    bio?: string | null,
+    banner?: string | null
+  ) => void;
   onToggleAppearOffline: (next: boolean) => void;
   onEnterRoom: (
     roomId: string,
@@ -105,16 +120,22 @@ interface LobbyViewProps {
   onOpenWelcome?: () => void;
   onOpenLegal: (tab: LegalTab) => void;
   onReopenCookieBanner: () => void;
+  onOpenThemesStore?: () => void;
+  onOpenFeedback?: () => void;
 }
 
 export function LobbyView({
   userCode,
   nick,
   avatar,
+  banner = null,
   bio,
   appearOffline,
   isAppOwner,
   hasRedName = false,
+  nameColor = null,
+  nameEffect = 'none',
+  nameTag = null,
   hasDiscord = false,
   theme,
   onChangeTheme,
@@ -144,6 +165,8 @@ export function LobbyView({
   onOpenWelcome,
   onOpenLegal,
   onReopenCookieBanner,
+  onOpenThemesStore,
+  onOpenFeedback,
 }: LobbyViewProps) {
   const [roomInput, setRoomInput] = useState('');
   const [useGangPrefix, setUseGangPrefix] = useState(false);
@@ -157,6 +180,7 @@ export function LobbyView({
   const [copiedCode, setCopiedCode] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const bannerInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (isQuickAccount) {
@@ -223,9 +247,26 @@ export function LobbyView({
     try {
       setUploadError(null);
       const dataUrl = await resizeImageToDataUrl(file, 112);
-      onUpdateProfile(nick, dataUrl, bio);
+      onUpdateProfile(nick, dataUrl, bio, banner);
     } catch {
       setUploadError('Não foi possível processar a imagem.');
+    }
+    e.target.value = '';
+  };
+
+  const handleBannerChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Escolha uma imagem PNG, JPG ou WebP para o banner.');
+      return;
+    }
+    try {
+      setUploadError(null);
+      const dataUrl = await resizeBannerToDataUrl(file, 720, 220);
+      onUpdateProfile(nick, avatar, bio, dataUrl);
+    } catch {
+      setUploadError('Não foi possível processar o banner.');
     }
     e.target.value = '';
   };
@@ -419,7 +460,24 @@ export function LobbyView({
           </div>
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
+            <ThemeSwitcher
+              theme={theme}
+              onChangeTheme={onChangeTheme}
+              onOpenThemesStore={onOpenThemesStore}
+              compact
+            />
+            {onOpenFeedback && (
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                title="Reportar bug ou sugerir melhoria"
+                aria-label="Reportar bug ou sugerir melhoria"
+                className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Bug className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="hidden lg:inline">Reportar</span>
+              </button>
+            )}
             {isQuickAccount && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-medium text-zinc-200 whitespace-nowrap shrink-0">
                 <Ghost className="w-3.5 h-3.5 text-zinc-300" />
@@ -495,8 +553,11 @@ export function LobbyView({
                     nick={nick.trim()}
                     isAppOwner={isAppOwner}
                     hasRedName={hasRedName}
+                    nameColor={nameColor}
+                    nameEffect={nameEffect}
+                    nameTag={nameTag}
                     hasDiscord={hasDiscord}
-                    className="text-sm font-medium max-w-[165px]"
+                    className="text-sm font-medium max-w-[190px]"
                   />
                 )}
               </div>
@@ -556,6 +617,61 @@ export function LobbyView({
                 </>
               ) : (
                 <>
+                  <div className="space-y-2">
+                    <div
+                      className="relative h-20 rounded-xl border border-zinc-800/90 overflow-hidden"
+                      style={getBannerStyle(banner)}
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
+                      <input
+                        ref={bannerInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleBannerChange}
+                        className="hidden"
+                      />
+                      <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => bannerInputRef.current?.click()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/75 border border-white/15 text-[11px] font-medium text-white hover:bg-black transition-colors"
+                        >
+                          <ImagePlus className="w-3 h-3" />
+                          <span>{banner ? 'Trocar banner' : 'Banner de fundo'}</span>
+                        </button>
+                        {banner && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdateProfile(nick, avatar, bio, null)}
+                            className="p-1 rounded-lg bg-black/75 border border-white/15 text-zinc-300 hover:text-red-300 transition-colors"
+                            title="Remover banner"
+                            aria-label="Remover banner"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {BANNER_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => onUpdateProfile(nick, avatar, bio, preset.id)}
+                          className={`h-4 w-7 rounded border transition-transform ${
+                            banner === preset.id
+                              ? 'border-white scale-105 ring-1 ring-white/50'
+                              : 'border-zinc-700 hover:scale-105'
+                          }`}
+                          style={{ background: preset.gradient }}
+                          title={`Banner ${preset.label}`}
+                          aria-label={`Banner ${preset.label}`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
                   <div className="flex items-center gap-5">
                     <div className="relative shrink-0">
                       <Avatar src={avatar} nick={nick || 'GR'} size="xl" />
@@ -589,7 +705,7 @@ export function LobbyView({
                         {avatar && (
                           <button
                             type="button"
-                            onClick={() => onUpdateProfile(nick, null, bio)}
+                            onClick={() => onUpdateProfile(nick, null, bio, banner)}
                             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-red-400 hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -620,7 +736,7 @@ export function LobbyView({
                           setFormError(null);
                           setLiveNickError(null);
                           onClearNickError?.();
-                          onUpdateProfile(e.target.value, avatar, bio);
+                          onUpdateProfile(e.target.value, avatar, bio, banner);
                         }}
                         maxLength={24}
                         placeholder="Digite seu nick"
@@ -654,7 +770,7 @@ export function LobbyView({
                         value={bio ?? ''}
                         onChange={(e) => {
                           const next = e.target.value.slice(0, 120);
-                          onUpdateProfile(nick, avatar, next || null);
+                          onUpdateProfile(nick, avatar, next || null, banner);
                         }}
                         maxLength={120}
                         rows={2}
@@ -1134,6 +1250,9 @@ export function LobbyView({
                             nick={room.hostNick}
                             isAppOwner={room.hostIsAppOwner}
                             hasRedName={room.hostHasRedName}
+                            nameColor={room.hostNameColor}
+                            nameEffect={room.hostNameEffect}
+                            nameTag={room.hostNameTag}
                             hasDiscord={room.hostHasDiscord}
                             className="text-xs text-zinc-300"
                           />
@@ -1280,6 +1399,15 @@ export function LobbyView({
             >
               Preferências de cookies
             </button>
+            {onOpenFeedback && (
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                className="hover:text-zinc-200 transition-colors"
+              >
+                Reportar bug / melhoria
+              </button>
+            )}
           </nav>
         </div>
       </footer>

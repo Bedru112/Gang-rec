@@ -89,6 +89,145 @@ export function resizeImageToDataUrl(file: File, maxSize = 112): Promise<string>
   });
 }
 
+export interface BannerPresetOption {
+  id: string;
+  label: string;
+  gradient: string;
+}
+
+export const BANNER_PRESETS: BannerPresetOption[] = [
+  {
+    id: 'preset:midnight',
+    label: 'Obsidian',
+    gradient: 'linear-gradient(135deg, #090d16 0%, #172554 55%, #0f172a 100%)',
+  },
+  {
+    id: 'preset:vice',
+    label: 'Vice Sunset',
+    gradient: 'linear-gradient(135deg, #2e1065 0%, #be185d 52%, #fb7185 100%)',
+  },
+  {
+    id: 'preset:crimson',
+    label: 'Carmesim',
+    gradient: 'linear-gradient(135deg, #1b0509 0%, #7f1d1d 55%, #dc2626 100%)',
+  },
+  {
+    id: 'preset:cyber',
+    label: 'Cyber Neon',
+    gradient: 'linear-gradient(135deg, #040814 0%, #0e7490 52%, #00f0ff 100%)',
+  },
+  {
+    id: 'preset:emerald',
+    label: 'Esmeralda',
+    gradient: 'linear-gradient(135deg, #051610 0%, #065f46 55%, #10b981 100%)',
+  },
+  {
+    id: 'preset:gold',
+    label: 'Tático CS',
+    gradient: 'linear-gradient(135deg, #0a162b 0%, #1d4ed8 55%, #facc15 100%)',
+  },
+  {
+    id: 'preset:sunset',
+    label: 'Fogo Laranja',
+    gradient: 'linear-gradient(135deg, #1a0b04 0%, #9a3412 52%, #f97316 100%)',
+  },
+  {
+    id: 'preset:ocean',
+    label: 'Azul Profundo',
+    gradient: 'linear-gradient(135deg, #050c1a 0%, #1e40af 55%, #38bdf8 100%)',
+  },
+];
+
+export function sanitizeHexColor(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+  return null;
+}
+
+export function getBannerStyle(banner: string | null | undefined): {
+  background?: string;
+  backgroundImage?: string;
+  backgroundSize?: string;
+  backgroundPosition?: string;
+} {
+  if (!banner || typeof banner !== 'string') {
+    return {
+      background: 'linear-gradient(135deg, #11131b 0%, #1e1b38 55%, #0f172a 100%)',
+    };
+  }
+  const trimmed = banner.trim();
+  const preset = BANNER_PRESETS.find((p) => p.id === trimmed);
+  if (preset) {
+    return { background: preset.gradient };
+  }
+  const hex = sanitizeHexColor(trimmed);
+  if (hex) {
+    return { background: hex };
+  }
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return {
+      backgroundImage: `url("${trimmed}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    };
+  }
+  return {
+    background: 'linear-gradient(135deg, #11131b 0%, #1e1b38 55%, #0f172a 100%)',
+  };
+}
+
+export function resizeBannerToDataUrl(
+  file: File,
+  targetWidth = 720,
+  targetHeight = 220
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não foi possível ler o banner.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Arquivo de imagem inválido para o banner.'));
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Erro ao processar banner.'));
+          return;
+        }
+
+        const targetRatio = targetWidth / targetHeight;
+        const imgRatio = img.width / img.height;
+        let sx = 0;
+        let sy = 0;
+        let sw = img.width;
+        let sh = img.height;
+
+        if (imgRatio > targetRatio) {
+          sw = img.height * targetRatio;
+          sx = (img.width - sw) / 2;
+        } else {
+          sh = img.width / targetRatio;
+          sy = (img.height - sh) / 2;
+        }
+
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(0, 0, targetWidth, targetHeight);
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight);
+
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let suffix = '';
