@@ -68,7 +68,7 @@ export function ThemeSwitcher({
         <button
           type="button"
           onClick={onOpenThemesStore}
-          title="Abrir aba de baixar temas (Rosa, Jogos, CS2, Azul, Natal, GANG, Vermelho, Laranja, GTA VI)"
+          title="Abrir loja de temas (40 temas disponíveis)"
           aria-label="Abrir central de temas"
           className={`inline-flex items-center gap-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
             compact ? 'px-2.5 py-1.5' : 'px-3 py-1.5'

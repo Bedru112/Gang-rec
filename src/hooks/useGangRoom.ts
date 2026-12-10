@@ -9,11 +9,9 @@ import {
   type IncomingRoomInvite,
   type IncomingScreenRequest,
   type JoinSource,
-  type MusicSourceType,
   type NameEffect,
   type Participant,
   type PublicRoomItem,
-  type RoomMusicState,
   type ScreenQualityPreset,
   type ScreenReaction,
   type ServerToClientMessage,
@@ -181,6 +179,9 @@ interface UseGangRoomOptions {
   authToken?: string | null;
   iceServers?: RTCIceServer[];
   currentGame: string | null;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
+  onSyncSelfNameStyle?: (nameColor: string | null, nameEffect: NameEffect | null) => void;
   onAutoSetGame: (game: string) => void;
   onUnlockAppOwner: () => void;
   onTriggerJumpscare: () => void;
@@ -304,6 +305,9 @@ export function useGangRoom({
   authToken = null,
   iceServers,
   currentGame,
+  nameColor = null,
+  nameEffect = 'none',
+  onSyncSelfNameStyle,
   onAutoSetGame,
   onUnlockAppOwner,
   onTriggerJumpscare,
@@ -348,7 +352,6 @@ export function useGangRoom({
   const [screenReactions, setScreenReactions] = useState<ScreenReaction[]>([]);
   const [reactionsEnabled, setReactionsEnabled] = useState<boolean>(true);
   const [reactionCooldownUntil, setReactionCooldownUntil] = useState<number>(0);
-  const [musicState, setMusicState] = useState<RoomMusicState | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const selfIdRef = useRef<string | null>(null);
@@ -375,6 +378,9 @@ export function useGangRoom({
   const isQuickAccountRef = useRef(isQuickAccount);
   const authTokenRef = useRef(authToken);
   const currentGameRef = useRef(currentGame);
+  const nameColorRef = useRef(nameColor);
+  const nameEffectRef = useRef(nameEffect);
+  const onSyncSelfNameStyleRef = useRef(onSyncSelfNameStyle);
   const friendCodesRef = useRef(friendCodes);
   const onKickedFromRoomRef = useRef(onKickedFromRoom);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -404,6 +410,9 @@ export function useGangRoom({
   isQuickAccountRef.current = isQuickAccount;
   authTokenRef.current = authToken;
   currentGameRef.current = currentGame;
+  nameColorRef.current = nameColor;
+  nameEffectRef.current = nameEffect;
+  onSyncSelfNameStyleRef.current = onSyncSelfNameStyle;
   friendCodesRef.current = friendCodes;
   onKickedFromRoomRef.current = onKickedFromRoom;
   screenQualityRef.current = screenQuality;
@@ -513,7 +522,6 @@ export function useGangRoom({
     setScreenReactions([]);
     setReactionsEnabled(true);
     reactionsEnabledRef.current = true;
-    setMusicState(null);
     setParticipants([]);
     setMessages([]);
     setIncomingJoinRequests([]);
@@ -1431,7 +1439,9 @@ export function useGangRoom({
       nextNick: string,
       nextAvatar: string | null,
       nextBio?: string | null,
-      nextBanner?: string | null
+      nextBanner?: string | null,
+      nextNameColor?: string | null,
+      nextNameEffect?: NameEffect | null
     ) => {
       setNickError(null);
       sendWs({
@@ -1441,6 +1451,8 @@ export function useGangRoom({
           avatar: nextAvatar,
           banner: nextBanner !== undefined ? nextBanner : bannerRef.current,
           bio: nextBio !== undefined ? nextBio : bioRef.current,
+          nameColor: nextNameColor !== undefined ? nextNameColor : nameColorRef.current,
+          nameEffect: nextNameEffect !== undefined ? nextNameEffect : nameEffectRef.current,
         },
       });
     },
@@ -1764,25 +1776,6 @@ export function useGangRoom({
     [sendWs]
   );
 
-  const updateRoomMusic = useCallback(
-    (payload: {
-      action: 'set' | 'play' | 'pause' | 'seek' | 'stop';
-      trackId?: string;
-      title?: string;
-      artist?: string;
-      sourceType?: MusicSourceType;
-      sourceValue?: string;
-      positionSec?: number;
-    }) => {
-      if (!roomIdRef.current) return;
-      sendWs({
-        type: 'music:update',
-        payload,
-      });
-    },
-    [sendWs]
-  );
-
   const cancelPendingJoin = useCallback(() => {
     if (roomIdRef.current) {
       sendWs({
@@ -1825,6 +1818,8 @@ export function useGangRoom({
               appearOffline: appearOfflineRef.current,
               isQuickAccount: isQuickAccountRef.current,
               currentGame: currentGameRef.current,
+              nameColor: nameColorRef.current,
+              nameEffect: nameEffectRef.current,
               authToken: authTokenRef.current,
             },
           } satisfies ClientToServerMessage)
@@ -1853,6 +1848,8 @@ export function useGangRoom({
                 appearOffline: appearOfflineRef.current,
                 isQuickAccount: isQuickAccountRef.current,
                 currentGame: currentGameRef.current,
+                nameColor: nameColorRef.current,
+                nameEffect: nameEffectRef.current,
                 joinSource: joinSourceRef.current,
                 isPublic: requestedRoomPublicRef.current,
                 roomTitle: requestedRoomTitleRef.current,
@@ -2013,6 +2010,16 @@ export function useGangRoom({
           return;
         }
 
+        if (msg.type === 'user:registered') {
+          if (msg.payload.nameColor !== undefined || msg.payload.nameEffect !== undefined) {
+            onSyncSelfNameStyleRef.current?.(
+              msg.payload.nameColor ?? null,
+              msg.payload.nameEffect ?? 'none'
+            );
+          }
+          return;
+        }
+
         if (msg.type === 'room:state') {
           selfIdRef.current = msg.payload.selfId;
           setSelfId(msg.payload.selfId);
@@ -2023,11 +2030,20 @@ export function useGangRoom({
           const nextReactionsEnabled = msg.payload.reactionsEnabled !== false;
           reactionsEnabledRef.current = nextReactionsEnabled;
           setReactionsEnabled(nextReactionsEnabled);
-          setMusicState(msg.payload.music ?? null);
           setJoinStatus('joined');
           setJoinDeclinedReason(null);
           setParticipants(msg.payload.participants);
           setMessages(msg.payload.messages);
+
+          const selfParticipant = msg.payload.participants.find(
+            (p) => p.id === msg.payload.selfId
+          );
+          if (selfParticipant) {
+            onSyncSelfNameStyleRef.current?.(
+              selfParticipant.nameColor ?? null,
+              selfParticipant.nameEffect ?? 'none'
+            );
+          }
 
           if (playedJoinForRoomRef.current !== msg.payload.roomId) {
             playedJoinForRoomRef.current = msg.payload.roomId;
@@ -2062,11 +2078,6 @@ export function useGangRoom({
             reactionsEnabledRef.current = nextReactionsEnabled;
             setReactionsEnabled(nextReactionsEnabled);
           }
-          return;
-        }
-
-        if (msg.type === 'music:state') {
-          setMusicState(msg.payload.music ?? null);
           return;
         }
 
@@ -2109,7 +2120,12 @@ export function useGangRoom({
           setParticipants((prev) =>
             prev.map((p) => (p.id === updated.id ? updated : p))
           );
-          if (updated.id !== selfIdRef.current) {
+          if (updated.id === selfIdRef.current) {
+            onSyncSelfNameStyleRef.current?.(
+              updated.nameColor ?? null,
+              updated.nameEffect ?? 'none'
+            );
+          } else {
             setRemoteStreamsByPeer((prev) => {
               const streams = prev[updated.id];
               if (!streams || streams.length === 0) return prev;
@@ -2267,6 +2283,8 @@ export function useGangRoom({
           appearOffline: appearOfflineRef.current,
           isQuickAccount: isQuickAccountRef.current,
           currentGame: currentGameRef.current,
+          nameColor: nameColorRef.current,
+          nameEffect: nameEffectRef.current,
           joinSource: joinSourceRef.current,
           isPublic: requestedRoomPublicRef.current,
           roomTitle: requestedRoomTitleRef.current,
@@ -2327,6 +2345,8 @@ export function useGangRoom({
         appearOffline: appearOfflineRef.current,
         isQuickAccount,
         currentGame: currentGameRef.current,
+        nameColor: nameColorRef.current,
+        nameEffect: nameEffectRef.current,
         authToken,
       },
     });
@@ -2504,7 +2524,6 @@ export function useGangRoom({
     screenReactions,
     reactionsEnabled,
     reactionCooldownUntil,
-    musicState,
     startScreenShare,
     stopScreenShare,
     detectOpenGame,
@@ -2535,7 +2554,6 @@ export function useGangRoom({
     requestPeerMediaSync,
     sendScreenReaction,
     setRoomReactionsEnabled,
-    updateRoomMusic,
     cancelPendingJoin,
     deleteLocalUser,
     clearFriendFeedback: () => setFriendFeedback(null),

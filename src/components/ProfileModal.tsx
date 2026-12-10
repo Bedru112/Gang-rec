@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Check, Copy, Eye, EyeOff, ImagePlus, Lock, Trash2, X } from 'lucide-react';
+import { Camera, Check, Copy, Eye, EyeOff, ImagePlus, Lock, Palette, RotateCcw, Trash2, X } from 'lucide-react';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import type {
   LocalSavedAccountSlot,
+  NameEffect,
   OAuthProvider,
   SavedAccountProfile,
 } from '../types/room';
@@ -12,8 +13,11 @@ import {
   BANNER_PRESETS,
   checkNickAvailability,
   getBannerStyle,
+  NAME_COLOR_SWATCHES,
   resizeBannerToDataUrl,
   resizeImageToDataUrl,
+  sanitizeHexColor,
+  sanitizePublicNameColor,
 } from '../utils/avatar';
 
 interface ProfileModalAccountAuth {
@@ -42,14 +46,19 @@ interface ProfileModalProps {
   initialAvatar: string | null;
   initialBanner?: string | null;
   initialBio: string | null;
+  initialNameColor?: string | null;
+  initialNameEffect?: NameEffect | null;
   appearOffline: boolean;
+  isAppOwner?: boolean;
   isQuickAccount?: boolean;
   onClose: () => void;
   onSave: (
     nick: string,
     avatar: string | null,
     bio: string | null,
-    banner?: string | null
+    banner?: string | null,
+    nameColor?: string | null,
+    nameEffect?: NameEffect | null
   ) => void;
   onToggleAppearOffline: (next: boolean) => void;
   accountAuth?: ProfileModalAccountAuth;
@@ -62,7 +71,10 @@ export function ProfileModal({
   initialAvatar,
   initialBanner = null,
   initialBio,
+  initialNameColor = null,
+  initialNameEffect = 'none',
   appearOffline,
+  isAppOwner = false,
   isQuickAccount = false,
   onClose,
   onSave,
@@ -73,6 +85,9 @@ export function ProfileModal({
   const [avatar, setAvatar] = useState<string | null>(initialAvatar);
   const [banner, setBanner] = useState<string | null>(initialBanner);
   const [bio, setBio] = useState(initialBio ?? '');
+  const [draftColor, setDraftColor] = useState<string>('#f87171');
+  const [colorEnabled, setColorEnabled] = useState<boolean>(false);
+  const [draftEffect, setDraftEffect] = useState<NameEffect>('none');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [nickError, setNickError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -86,11 +101,23 @@ export function ProfileModal({
       setAvatar(initialAvatar);
       setBanner(initialBanner);
       setBio(initialBio ?? '');
+      const resolvedHex = isAppOwner
+        ? sanitizeHexColor(initialNameColor)
+        : sanitizePublicNameColor(initialNameColor);
+      setColorEnabled(Boolean(resolvedHex));
+      setDraftColor(resolvedHex ?? '#f87171');
+      setDraftEffect(
+        initialNameEffect === 'rainbow'
+          ? 'rainbow'
+          : initialNameEffect === 'glow'
+            ? 'glow'
+            : 'none'
+      );
       setUploadError(null);
       setNickError(null);
       setSaving(false);
     }
-  }, [isOpen, initialNick, initialAvatar, initialBanner, initialBio]);
+  }, [isOpen, isAppOwner, initialNick, initialAvatar, initialBanner, initialBio, initialNameColor, initialNameEffect]);
 
   useEffect(() => {
     if (!isOpen || isQuickAccount) return;
@@ -177,7 +204,12 @@ export function ProfileModal({
       }
     }
     const cleanedBio = bio.trim() ? bio.trim().slice(0, 120) : null;
-    onSave(trimmed, avatar, cleanedBio, banner);
+    const finalColor = colorEnabled
+      ? isAppOwner
+        ? sanitizeHexColor(draftColor)
+        : sanitizePublicNameColor(draftColor)
+      : null;
+    onSave(trimmed, avatar, cleanedBio, banner, finalColor, draftEffect);
     onClose();
   };
 
@@ -351,23 +383,132 @@ export function ProfileModal({
             </div>
 
             {!isQuickAccount && (
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="modal-bio-input" className="block text-xs font-medium text-zinc-400">
-                    Bio (opcional)
-                  </label>
-                  <span className="text-[11px] font-mono text-zinc-600">{bio.length}/120</span>
+              <>
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label htmlFor="modal-bio-input" className="block text-xs font-medium text-zinc-400">
+                      Bio (opcional)
+                    </label>
+                    <span className="text-[11px] font-mono text-zinc-600">{bio.length}/120</span>
+                  </div>
+                  <textarea
+                    id="modal-bio-input"
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value.slice(0, 120))}
+                    maxLength={120}
+                    rows={2}
+                    placeholder="Conte algo sobre você ou o que joga..."
+                    className="w-full px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
+                  />
                 </div>
-                <textarea
-                  id="modal-bio-input"
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value.slice(0, 120))}
-                  maxLength={120}
-                  rows={2}
-                  placeholder="Conte algo sobre você ou o que joga..."
-                  className="w-full px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
-                />
-              </div>
+
+                <div className="rounded-xl bg-zinc-950/90 border border-zinc-800/90 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-200">
+                      <Palette className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Cor e efeito do meu nome</span>
+                    </div>
+                    <span
+                      className={`text-xs font-semibold truncate max-w-[140px] ${
+                        draftEffect === 'rainbow' ? 'gang-rainbow-name' : ''
+                      }`}
+                      style={
+                        draftEffect === 'rainbow'
+                          ? undefined
+                          : colorEnabled
+                            ? {
+                                color: draftColor,
+                                textShadow:
+                                  draftEffect === 'glow' ? `0 0 10px ${draftColor}` : undefined,
+                              }
+                            : undefined
+                      }
+                    >
+                      {nick.trim() || 'Convidado'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {NAME_COLOR_SWATCHES.map((swatch) => {
+                        const active = colorEnabled && draftColor.toLowerCase() === swatch;
+                        return (
+                          <button
+                            key={swatch}
+                            type="button"
+                            onClick={() => {
+                              setDraftColor(swatch);
+                              setColorEnabled(true);
+                              if (draftEffect === 'rainbow') setDraftEffect('none');
+                            }}
+                            className={`w-5 h-5 rounded-md border transition-transform ${
+                              active
+                                ? 'scale-110 border-white ring-2 ring-white/40'
+                                : 'border-zinc-700 hover:scale-105'
+                            }`}
+                            style={{ backgroundColor: swatch }}
+                            title={`Usar cor ${swatch}`}
+                            aria-label={`Usar cor ${swatch}`}
+                          />
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isAppOwner && (
+                        <input
+                          type="color"
+                          value={draftColor}
+                          onChange={(e) => {
+                            setDraftColor(e.target.value);
+                            setColorEnabled(true);
+                          }}
+                          aria-label="Escolher qualquer cor para o nome"
+                          className="w-7 h-6 rounded border border-zinc-700 bg-transparent cursor-pointer"
+                        />
+                      )}
+                      {(colorEnabled || draftEffect !== 'none') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setColorEnabled(false);
+                            setDraftEffect('none');
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] font-medium text-zinc-300 hover:text-white transition-colors"
+                          title="Voltar para cor padrão"
+                          aria-label="Voltar para cor padrão"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Padrão</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#0D0E13] border border-zinc-800">
+                    {(
+                      [
+                        { id: 'none', label: 'Sólido' },
+                        { id: 'glow', label: 'Neon Glow' },
+                        { id: 'rainbow', label: 'Arco-íris' },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setDraftEffect(item.id)}
+                        className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors ${
+                          draftEffect === item.id
+                            ? 'bg-white text-black font-semibold'
+                            : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
             )}
 
             <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">

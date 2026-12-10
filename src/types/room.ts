@@ -10,7 +10,35 @@ export type AppTheme =
   | 'gang'
   | 'red'
   | 'orange'
-  | 'gtavi';
+  | 'gtavi'
+  | 'emerald'
+  | 'gold'
+  | 'violet'
+  | 'synthwave'
+  | 'matrix'
+  | 'arctic'
+  | 'sakura'
+  | 'minecraft'
+  | 'valorant'
+  | 'lol'
+  | 'fortnite'
+  | 'halloween'
+  | 'coffee'
+  | 'dracula'
+  | 'nord'
+  | 'matcha'
+  | 'lavender'
+  | 'royal'
+  | 'midnight'
+  | 'toxic'
+  | 'obsidian_rose'
+  | 'crimson_gold'
+  | 'oceanic'
+  | 'slate_mono'
+  | 'cobalt'
+  | 'sunset'
+  | 'cherry'
+  | 'aurora';
 
 export const ALL_APP_THEMES: AppTheme[] = [
   'dark',
@@ -25,6 +53,34 @@ export const ALL_APP_THEMES: AppTheme[] = [
   'red',
   'orange',
   'gtavi',
+  'emerald',
+  'gold',
+  'violet',
+  'synthwave',
+  'matrix',
+  'arctic',
+  'sakura',
+  'minecraft',
+  'valorant',
+  'lol',
+  'fortnite',
+  'halloween',
+  'coffee',
+  'dracula',
+  'nord',
+  'matcha',
+  'lavender',
+  'royal',
+  'midnight',
+  'toxic',
+  'obsidian_rose',
+  'crimson_gold',
+  'oceanic',
+  'slate_mono',
+  'cobalt',
+  'sunset',
+  'cherry',
+  'aurora',
 ];
 
 export type NameEffect = 'none' | 'glow' | 'rainbow';
@@ -38,20 +94,6 @@ export interface ScreenReaction {
   senderNick: string;
   targetOwnerId: string | null;
   createdAt: number;
-}
-
-export type MusicSourceType = 'preset' | 'url' | 'youtube';
-
-export interface RoomMusicState {
-  trackId: string;
-  title: string;
-  artist: string;
-  sourceType: MusicSourceType;
-  sourceValue: string;
-  isPlaying: boolean;
-  positionSec: number;
-  updatedAt: number;
-  updatedByNick: string;
 }
 
 export type ReportCategory = 'bug' | 'melhoria';
@@ -284,6 +326,8 @@ export type ClientToServerMessage =
         avatar: string | null;
         banner?: string | null;
         bio?: string | null;
+        nameColor?: string | null;
+        nameEffect?: NameEffect | null;
         appearOffline: boolean;
         isQuickAccount?: boolean;
         currentGame?: string | null;
@@ -350,6 +394,8 @@ export type ClientToServerMessage =
         avatar: string | null;
         banner?: string | null;
         bio?: string | null;
+        nameColor?: string | null;
+        nameEffect?: NameEffect | null;
         appearOffline: boolean;
         isQuickAccount?: boolean;
         currentGame?: string | null;
@@ -437,18 +483,6 @@ export type ClientToServerMessage =
       };
     }
   | {
-      type: 'music:update';
-      payload: {
-        action: 'set' | 'play' | 'pause' | 'seek' | 'stop';
-        trackId?: string;
-        title?: string;
-        artist?: string;
-        sourceType?: MusicSourceType;
-        sourceValue?: string;
-        positionSec?: number;
-      };
-    }
-  | {
       type: 'room:leave';
       payload: Record<string, never>;
     }
@@ -459,6 +493,8 @@ export type ClientToServerMessage =
         avatar: string | null;
         banner?: string | null;
         bio?: string | null;
+        nameColor?: string | null;
+        nameEffect?: NameEffect | null;
       };
     }
   | {
@@ -508,6 +544,8 @@ export type ServerToClientMessage =
       type: 'user:registered';
       payload: {
         userCode: string;
+        nameColor?: string | null;
+        nameEffect?: NameEffect | null;
       };
     }
   | {
@@ -602,7 +640,6 @@ export type ServerToClientMessage =
         isPublic: boolean;
         roomTitle: string | null;
         reactionsEnabled?: boolean;
-        music?: RoomMusicState | null;
         participants: Participant[];
         messages: ChatMessage[];
       };
@@ -664,12 +701,6 @@ export type ServerToClientMessage =
       type: 'room:screen-reaction';
       payload: {
         reaction: ScreenReaction;
-      };
-    }
-  | {
-      type: 'music:state';
-      payload: {
-        music: RoomMusicState | null;
       };
     }
   | {

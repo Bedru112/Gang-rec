@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AuthProvidersAvailability,
   LocalSavedAccountSlot,
+  NameEffect,
   OAuthProvider,
   SavedAccountProfile,
 } from '../types/room';
@@ -20,6 +21,8 @@ interface LocalSnapshot {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
   friendCodes: string[];
 }
 
@@ -51,6 +54,8 @@ function buildSnapshotHash(data: {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  nameColor?: string | null;
+  nameEffect?: NameEffect | null;
   friendCodes: string[];
 }) {
   return JSON.stringify({
@@ -60,6 +65,8 @@ function buildSnapshotHash(data: {
     bio: data.bio ? data.bio.trim() || null : null,
     appearOffline: data.appearOffline,
     isAppOwner: data.isAppOwner,
+    nameColor: data.nameColor ?? null,
+    nameEffect: data.nameEffect ?? 'none',
     friendCodes: data.friendCodes,
   });
 }
@@ -359,6 +366,8 @@ export function useAccountAuth({
             banner: snap.banner ?? null,
             bio: snap.bio ? snap.bio.trim() || null : null,
             appearOffline: snap.appearOffline,
+            nameColor: snap.nameColor ?? null,
+            nameEffect: snap.nameEffect ?? 'none',
             friendCodes: snap.friendCodes,
           }),
         });
@@ -915,6 +924,8 @@ export function useAccountAuth({
       bio: localSnapshot.bio ? localSnapshot.bio.trim() || null : null,
       appearOffline: localSnapshot.appearOffline,
       isAppOwner: localSnapshot.isAppOwner,
+      nameColor: localSnapshot.nameColor ?? null,
+      nameEffect: localSnapshot.nameEffect ?? 'none',
       friendCodes: localSnapshot.friendCodes,
       updatedAt: Date.now(),
     };
@@ -1093,6 +1104,8 @@ export function useAccountAuth({
           bio: snap.bio ? snap.bio.trim() || null : null,
           appearOffline: snap.appearOffline,
           isAppOwner: snap.isAppOwner,
+          nameColor: snap.nameColor ?? null,
+          nameEffect: snap.nameEffect ?? 'none',
           friendCodes: snap.friendCodes,
           updatedAt: Date.now(),
         };

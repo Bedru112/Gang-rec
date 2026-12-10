@@ -1005,3 +1005,1576 @@ html[data-theme="gtavi"] .text-zinc-400 { color: #f9a8d4 !important; }
 html[data-theme="gtavi"] .text-zinc-500,
 html[data-theme="gtavi"] .text-zinc-600 { color: #67e8f9 !important; }
 
+/* =========================================================
+   LIGHT CUSTOM THEMES (Ártico & Sakura)
+   ========================================================= */
+html[data-theme="arctic"],
+html[data-theme="sakura"] {
+  color-scheme: light;
+}
+
+html[data-theme="arctic"] {
+  --tl-bg: #eaf4fb;
+  --tl-surface: #ffffff;
+  --tl-zinc-900: #d9ebf8;
+  --tl-zinc-800: #c5e0f4;
+  --tl-hover: #b2d5ef;
+  --tl-border: #b6d8ee;
+  --tl-text: #0c2438;
+  --tl-muted: #2c4c69;
+  --tl-subtle: #4c6c8a;
+  --tl-cta: #0369a1;
+  --tl-cta-hover: #0284c7;
+  --tl-cta-ink: #ffffff;
+  --tl-red: #dc2626;
+}
+
+html[data-theme="sakura"] {
+  --tl-bg: #fdf2f7;
+  --tl-surface: #ffffff;
+  --tl-zinc-900: #fae3ee;
+  --tl-zinc-800: #f6cee1;
+  --tl-hover: #efbad3;
+  --tl-border: #efc1d8;
+  --tl-text: #3b0a22;
+  --tl-muted: #6e2a4b;
+  --tl-subtle: #8c4868;
+  --tl-cta: #be185d;
+  --tl-cta-hover: #db2777;
+  --tl-cta-ink: #ffffff;
+  --tl-red: #dc2626;
+}
+
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) body {
+  background-color: var(--tl-bg);
+  color: var(--tl-text);
+}
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-\[\#070709\],
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-\[\#090A0D\] {
+  background-color: var(--tl-bg) !important;
+}
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-\[\#0A0B0F\],
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-\[\#0B0C10\],
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-\[\#0D0E13\],
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-\[\#0E1016\],
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-\[\#101116\],
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-\[\#12131A\],
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-\[\#13141D\] {
+  background-color: var(--tl-surface) !important;
+}
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-zinc-950,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-zinc-950\/70,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-zinc-900,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-zinc-900\/90,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-zinc-900\/80,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-zinc-900\/70 {
+  background-color: var(--tl-zinc-900) !important;
+}
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-zinc-800 {
+  background-color: var(--tl-zinc-800) !important;
+}
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .hover\:bg-zinc-900:hover,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .hover\:bg-zinc-900\/50:hover,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .hover\:bg-zinc-900\/70:hover,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .hover\:bg-zinc-800:hover,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .hover\:bg-zinc-800\/70:hover,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .hover\:bg-zinc-800\/80:hover,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .hover\:bg-zinc-700:hover {
+  background-color: var(--tl-hover) !important;
+}
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-black:not(.gang-video-stage):not(video):not(.gang-keep-black) {
+  background-color: var(--tl-surface) !important;
+}
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .border-zinc-900,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .border-zinc-800,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .border-zinc-800\/90,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .border-zinc-800\/80,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .border-zinc-800\/60,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .border-zinc-800\/50,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .border-zinc-700,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .border-zinc-700\/80,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .border-zinc-700\/90,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .divide-zinc-800\/60 > :not(:last-child) {
+  border-color: var(--tl-border) !important;
+}
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-white,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-zinc-100,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-zinc-200,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .hover\:text-white:hover,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .hover\:text-zinc-200:hover {
+  color: var(--tl-text) !important;
+}
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-white.text-black {
+  background-color: var(--tl-cta) !important;
+  color: var(--tl-cta-ink) !important;
+}
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-white.text-black:hover {
+  background-color: var(--tl-cta-hover) !important;
+}
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .border-white { border-color: var(--tl-cta) !important; }
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .ring-white { --tw-ring-color: var(--tl-cta) !important; }
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .accent-white { accent-color: var(--tl-cta); }
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-zinc-300 { color: var(--tl-muted) !important; }
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-zinc-400,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-zinc-500,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-zinc-600 { color: var(--tl-subtle) !important; }
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .gang-red-name { color: var(--tl-red) !important; }
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-emerald-400,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-emerald-300 { color: #047857 !important; }
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-red-400,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-red-300 { color: #dc2626 !important; }
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-amber-300,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .text-amber-200 { color: #b45309 !important; }
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-\[\#5865F2\],
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-\[\#5865F2\] *,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-red-600,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .bg-red-600 *,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .gang-video-overlay,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .gang-video-overlay .text-white,
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .gang-keep-white {
+  color: #ffffff !important;
+}
+:is(html[data-theme="arctic"], html[data-theme="sakura"]) .gang-video-stage .gang-stage-controls {
+  background-color: var(--tl-surface) !important;
+  border-top-color: var(--tl-border) !important;
+}
+
+/* =========================================================
+   DARK CUSTOM THEME PACKS (Shared CSS Variables Engine)
+   ========================================================= */
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"]
+) {
+  color-scheme: dark;
+}
+
+html[data-theme="emerald"] {
+  --t-bg: #04120c;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(16, 185, 129, 0.14), transparent 44%), radial-gradient(circle at 86% 20%, rgba(5, 150, 105, 0.12), transparent 46%);
+  --t-surface: #0a2117;
+  --t-950: #061810;
+  --t-900: #0f3022;
+  --t-800: #164430;
+  --t-hover: #1e5940;
+  --t-border: rgba(16, 185, 129, 0.28);
+  --t-cta: #10b981;
+  --t-cta-hover: #34d399;
+  --t-cta-ink: #031710;
+  --t-text: #ecfdf5;
+  --t-muted: #a7f3d0;
+  --t-subtle: #6ee7b7;
+}
+
+html[data-theme="gold"] {
+  --t-bg: #0f0c05;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(234, 179, 8, 0.14), transparent 44%), radial-gradient(circle at 86% 20%, rgba(202, 138, 4, 0.1), transparent 46%);
+  --t-surface: #1c1609;
+  --t-950: #141007;
+  --t-900: #29200e;
+  --t-800: #3a2d13;
+  --t-hover: #4d3c1a;
+  --t-border: rgba(234, 179, 8, 0.3);
+  --t-cta: #eab308;
+  --t-cta-hover: #facc15;
+  --t-cta-ink: #171102;
+  --t-text: #fefce8;
+  --t-muted: #fde047;
+  --t-subtle: #eab308;
+}
+
+html[data-theme="violet"] {
+  --t-bg: #0c0716;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(139, 92, 246, 0.16), transparent 44%), radial-gradient(circle at 86% 20%, rgba(124, 58, 237, 0.12), transparent 46%);
+  --t-surface: #171029;
+  --t-950: #110b1f;
+  --t-900: #22173d;
+  --t-800: #2f2054;
+  --t-hover: #3d2a6e;
+  --t-border: rgba(139, 92, 246, 0.34);
+  --t-cta: #8b5cf6;
+  --t-cta-hover: #a78bfa;
+  --t-cta-ink: #ffffff;
+  --t-text: #f5f3ff;
+  --t-muted: #ddd6fe;
+  --t-subtle: #a78bfa;
+}
+
+html[data-theme="synthwave"] {
+  --t-bg: #13071d;
+  --t-bg-img: radial-gradient(circle at 12% 10%, rgba(236, 72, 153, 0.18), transparent 44%), radial-gradient(circle at 88% 18%, rgba(34, 211, 238, 0.14), transparent 44%);
+  --t-surface: #220d33;
+  --t-950: #190926;
+  --t-900: #31124a;
+  --t-800: #421963;
+  --t-hover: #562180;
+  --t-border: rgba(236, 72, 153, 0.34);
+  --t-cta: #ec4899;
+  --t-cta-hover: #f472b6;
+  --t-cta-ink: #ffffff;
+  --t-text: #fdf4ff;
+  --t-muted: #f5d0fe;
+  --t-subtle: #67e8f9;
+}
+
+html[data-theme="matrix"] {
+  --t-bg: #030d06;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(34, 197, 94, 0.12), transparent 42%), linear-gradient(rgba(34, 197, 94, 0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(34, 197, 94, 0.03) 1px, transparent 1px);
+  --t-bg-size: 100% 100%, 32px 32px, 32px 32px;
+  --t-surface: #081a0d;
+  --t-950: #051209;
+  --t-900: #0d2915;
+  --t-800: #133b1e;
+  --t-hover: #194f28;
+  --t-border: rgba(34, 197, 94, 0.3);
+  --t-cta: #22c55e;
+  --t-cta-hover: #4ade80;
+  --t-cta-ink: #021408;
+  --t-text: #dcfce7;
+  --t-muted: #86efac;
+  --t-subtle: #4ade80;
+}
+
+html[data-theme="minecraft"] {
+  --t-bg: #0a1209;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(74, 222, 128, 0.14), transparent 44%), radial-gradient(circle at 86% 20%, rgba(120, 113, 108, 0.16), transparent 46%);
+  --t-surface: #142212;
+  --t-950: #0e180d;
+  --t-900: #1d301a;
+  --t-800: #274223;
+  --t-hover: #32542d;
+  --t-border: rgba(74, 222, 128, 0.28);
+  --t-cta: #4ade80;
+  --t-cta-hover: #86efac;
+  --t-cta-ink: #071406;
+  --t-text: #f0fdf4;
+  --t-muted: #bbf7d0;
+  --t-subtle: #86efac;
+}
+
+html[data-theme="valorant"] {
+  --t-bg: #0f1923;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(255, 70, 85, 0.16), transparent 44%), radial-gradient(circle at 86% 20%, rgba(56, 189, 248, 0.08), transparent 46%);
+  --t-surface: #172534;
+  --t-950: #121d29;
+  --t-900: #203347;
+  --t-800: #2a435e;
+  --t-hover: #355475;
+  --t-border: rgba(255, 70, 85, 0.34);
+  --t-cta: #ff4655;
+  --t-cta-hover: #ff6673;
+  --t-cta-ink: #ffffff;
+  --t-text: #f8fafc;
+  --t-muted: #cbd5e1;
+  --t-subtle: #fda4af;
+}
+
+html[data-theme="lol"] {
+  --t-bg: #06101c;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(10, 200, 185, 0.14), transparent 44%), radial-gradient(circle at 86% 20%, rgba(212, 175, 55, 0.12), transparent 46%);
+  --t-surface: #0d1d33;
+  --t-950: #091526;
+  --t-900: #142c4d;
+  --t-800: #1b3b66;
+  --t-hover: #234b80;
+  --t-border: rgba(10, 200, 185, 0.32);
+  --t-cta: #d4af37;
+  --t-cta-hover: #e6c656;
+  --t-cta-ink: #120d02;
+  --t-text: #f0f7ff;
+  --t-muted: #a5f3fc;
+  --t-subtle: #67e8f9;
+}
+
+html[data-theme="fortnite"] {
+  --t-bg: #0b102b;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(56, 189, 248, 0.16), transparent 44%), radial-gradient(circle at 86% 20%, rgba(168, 85, 247, 0.15), transparent 46%);
+  --t-surface: #141c47;
+  --t-950: #0e1436;
+  --t-900: #1d2966;
+  --t-800: #273785;
+  --t-hover: #3247a8;
+  --t-border: rgba(56, 189, 248, 0.34);
+  --t-cta: #fde047;
+  --t-cta-hover: #fef08a;
+  --t-cta-ink: #071124;
+  --t-text: #f0f9ff;
+  --t-muted: #bae6fd;
+  --t-subtle: #7dd3fc;
+}
+
+html[data-theme="halloween"] {
+  --t-bg: #110805;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(251, 146, 60, 0.16), transparent 44%), radial-gradient(circle at 86% 20%, rgba(147, 51, 234, 0.14), transparent 46%);
+  --t-surface: #1f0e08;
+  --t-950: #160a06;
+  --t-900: #2e150c;
+  --t-800: #401d10;
+  --t-hover: #542716;
+  --t-border: rgba(251, 146, 60, 0.34);
+  --t-cta: #fb923c;
+  --t-cta-hover: #fdba74;
+  --t-cta-ink: #1a0a02;
+  --t-text: #fff7ed;
+  --t-muted: #fed7aa;
+  --t-subtle: #fdba74;
+}
+
+html[data-theme="coffee"] {
+  --t-bg: #120c08;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(245, 158, 11, 0.12), transparent 44%), radial-gradient(circle at 86% 20%, rgba(180, 83, 9, 0.12), transparent 46%);
+  --t-surface: #21160f;
+  --t-950: #18100a;
+  --t-900: #302016;
+  --t-800: #422c1e;
+  --t-hover: #573a28;
+  --t-border: rgba(245, 158, 11, 0.28);
+  --t-cta: #f59e0b;
+  --t-cta-hover: #fbbf24;
+  --t-cta-ink: #1c0f03;
+  --t-text: #fef3c7;
+  --t-muted: #fde68a;
+  --t-subtle: #fbbf24;
+}
+
+html[data-theme="dracula"] {
+  --t-bg: #161722;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(255, 121, 198, 0.14), transparent 44%), radial-gradient(circle at 86% 20%, rgba(189, 147, 249, 0.14), transparent 46%);
+  --t-surface: #212333;
+  --t-950: #1b1c29;
+  --t-900: #2b2e42;
+  --t-800: #383c57;
+  --t-hover: #474c6e;
+  --t-border: rgba(189, 147, 249, 0.32);
+  --t-cta: #ff79c6;
+  --t-cta-hover: #ff92d0;
+  --t-cta-ink: #1b0714;
+  --t-text: #f8f8f2;
+  --t-muted: #d6c2ff;
+  --t-subtle: #bd93f9;
+}
+
+html[data-theme="nord"] {
+  --t-bg: #151a22;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(136, 192, 208, 0.12), transparent 44%), radial-gradient(circle at 86% 20%, rgba(94, 129, 172, 0.14), transparent 46%);
+  --t-surface: #1f2633;
+  --t-950: #191f29;
+  --t-900: #2a3445;
+  --t-800: #364359;
+  --t-hover: #43536e;
+  --t-border: rgba(136, 192, 208, 0.28);
+  --t-cta: #88c0d0;
+  --t-cta-hover: #a3d1de;
+  --t-cta-ink: #0c151c;
+  --t-text: #eceff4;
+  --t-muted: #d8dee9;
+  --t-subtle: #88c0d0;
+}
+
+html[data-theme="matcha"] {
+  --t-bg: #0b1209;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(163, 230, 53, 0.12), transparent 44%), radial-gradient(circle at 86% 20%, rgba(101, 163, 13, 0.12), transparent 46%);
+  --t-surface: #152112;
+  --t-950: #0f180d;
+  --t-900: #20331c;
+  --t-800: #2b4526;
+  --t-hover: #375931;
+  --t-border: rgba(163, 230, 53, 0.28);
+  --t-cta: #a3e635;
+  --t-cta-hover: #bef264;
+  --t-cta-ink: #0e1705;
+  --t-text: #f7fee7;
+  --t-muted: #d9f99d;
+  --t-subtle: #bef264;
+}
+
+html[data-theme="lavender"] {
+  --t-bg: #100d1c;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(196, 181, 253, 0.14), transparent 44%), radial-gradient(circle at 86% 20%, rgba(139, 92, 246, 0.12), transparent 46%);
+  --t-surface: #1b162e;
+  --t-950: #141024;
+  --t-900: #272042;
+  --t-800: #352c59;
+  --t-hover: #443873;
+  --t-border: rgba(196, 181, 253, 0.32);
+  --t-cta: #c4b5fd;
+  --t-cta-hover: #ddd6fe;
+  --t-cta-ink: #150d26;
+  --t-text: #f5f3ff;
+  --t-muted: #ddd6fe;
+  --t-subtle: #c4b5fd;
+}
+
+html[data-theme="royal"] {
+  --t-bg: #14060d;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(251, 191, 36, 0.12), transparent 44%), radial-gradient(circle at 86% 20%, rgba(190, 24, 93, 0.16), transparent 46%);
+  --t-surface: #240b18;
+  --t-950: #1b0812;
+  --t-900: #361024;
+  --t-800: #4a1631;
+  --t-hover: #5e1c3f;
+  --t-border: rgba(251, 191, 36, 0.3);
+  --t-cta: #fbbf24;
+  --t-cta-hover: #fcd34d;
+  --t-cta-ink: #1c0b04;
+  --t-text: #fff1f2;
+  --t-muted: #fecdd3;
+  --t-subtle: #fda4af;
+}
+
+html[data-theme="midnight"] {
+  --t-bg: #050816;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(96, 165, 250, 0.14), transparent 44%), radial-gradient(circle at 86% 20%, rgba(79, 70, 229, 0.14), transparent 46%);
+  --t-surface: #0b112b;
+  --t-950: #070b1e;
+  --t-900: #121c45;
+  --t-800: #19275e;
+  --t-hover: #21347d;
+  --t-border: rgba(96, 165, 250, 0.3);
+  --t-cta: #60a5fa;
+  --t-cta-hover: #93c5fd;
+  --t-cta-ink: #061224;
+  --t-text: #eff6ff;
+  --t-muted: #bfdbfe;
+  --t-subtle: #93c5fd;
+}
+
+html[data-theme="toxic"] {
+  --t-bg: #070a05;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(132, 204, 22, 0.16), transparent 44%), radial-gradient(circle at 86% 20%, rgba(163, 230, 53, 0.1), transparent 46%);
+  --t-surface: #10180c;
+  --t-950: #0a1007;
+  --t-900: #192612;
+  --t-800: #233619;
+  --t-hover: #2e4721;
+  --t-border: rgba(132, 204, 22, 0.32);
+  --t-cta: #84cc16;
+  --t-cta-hover: #a3e635;
+  --t-cta-ink: #0d1402;
+  --t-text: #ecfccb;
+  --t-muted: #d9f99d;
+  --t-subtle: #a3e635;
+}
+
+html[data-theme="obsidian_rose"] {
+  --t-bg: #0b090c;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(244, 63, 94, 0.16), transparent 44%), radial-gradient(circle at 86% 20%, rgba(251, 113, 133, 0.1), transparent 46%);
+  --t-surface: #161119;
+  --t-950: #100c12;
+  --t-900: #211926;
+  --t-800: #2e2236;
+  --t-hover: #3b2c45;
+  --t-border: rgba(244, 63, 94, 0.36);
+  --t-cta: #f43f5e;
+  --t-cta-hover: #fb7185;
+  --t-cta-ink: #ffffff;
+  --t-text: #fff1f2;
+  --t-muted: #fecdd3;
+  --t-subtle: #fda4af;
+}
+
+html[data-theme="crimson_gold"] {
+  --t-bg: #110608;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(251, 191, 36, 0.13), transparent 44%), radial-gradient(circle at 86% 20%, rgba(220, 38, 38, 0.18), transparent 46%);
+  --t-surface: #1f0a0e;
+  --t-950: #16070a;
+  --t-900: #2e0f15;
+  --t-800: #42151e;
+  --t-hover: #571c27;
+  --t-border: rgba(251, 191, 36, 0.34);
+  --t-cta: #fbbf24;
+  --t-cta-hover: #fcd34d;
+  --t-cta-ink: #1a0a02;
+  --t-text: #fffbeb;
+  --t-muted: #fde68a;
+  --t-subtle: #fcd34d;
+}
+
+html[data-theme="oceanic"] {
+  --t-bg: #041014;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(20, 184, 166, 0.16), transparent 44%), radial-gradient(circle at 86% 20%, rgba(14, 116, 144, 0.16), transparent 46%);
+  --t-surface: #081e26;
+  --t-950: #05151b;
+  --t-900: #0d2e3a;
+  --t-800: #123e4f;
+  --t-hover: #175066;
+  --t-border: rgba(20, 184, 166, 0.36);
+  --t-cta: #14b8a6;
+  --t-cta-hover: #2dd4bf;
+  --t-cta-ink: #031513;
+  --t-text: #f0fdfa;
+  --t-muted: #99f6e4;
+  --t-subtle: #5eead4;
+}
+
+html[data-theme="slate_mono"] {
+  --t-bg: #0c0d10;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(228, 228, 231, 0.08), transparent 44%), radial-gradient(circle at 86% 20%, rgba(161, 161, 170, 0.07), transparent 46%);
+  --t-surface: #16181d;
+  --t-950: #101216;
+  --t-900: #22252d;
+  --t-800: #2f333e;
+  --t-hover: #3d4250;
+  --t-border: rgba(212, 212, 216, 0.28);
+  --t-cta: #e4e4e7;
+  --t-cta-hover: #ffffff;
+  --t-cta-ink: #09090b;
+  --t-text: #fafafa;
+  --t-muted: #d4d4d8;
+  --t-subtle: #a1a1aa;
+}
+
+html[data-theme="cobalt"] {
+  --t-bg: #060b19;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(59, 130, 246, 0.18), transparent 44%), radial-gradient(circle at 86% 20%, rgba(37, 99, 235, 0.14), transparent 46%);
+  --t-surface: #0c1733;
+  --t-950: #081024;
+  --t-900: #13244f;
+  --t-800: #1b326b;
+  --t-hover: #24418a;
+  --t-border: rgba(59, 130, 246, 0.38);
+  --t-cta: #3b82f6;
+  --t-cta-hover: #60a5fa;
+  --t-cta-ink: #ffffff;
+  --t-text: #eff6ff;
+  --t-muted: #bfdbfe;
+  --t-subtle: #93c5fd;
+}
+
+html[data-theme="sunset"] {
+  --t-bg: #140914;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(251, 113, 133, 0.16), transparent 44%), radial-gradient(circle at 86% 20%, rgba(168, 85, 247, 0.14), transparent 46%);
+  --t-surface: #241022;
+  --t-950: #1a0c19;
+  --t-900: #361833;
+  --t-800: #4a2146;
+  --t-hover: #5e2a59;
+  --t-border: rgba(251, 113, 133, 0.38);
+  --t-cta: #fb7185;
+  --t-cta-hover: #fda4af;
+  --t-cta-ink: #1b050b;
+  --t-text: #fff1f2;
+  --t-muted: #fecdd3;
+  --t-subtle: #fda4af;
+}
+
+html[data-theme="cherry"] {
+  --t-bg: #13050a;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(244, 63, 94, 0.16), transparent 44%), radial-gradient(circle at 86% 20%, rgba(190, 18, 60, 0.16), transparent 46%);
+  --t-surface: #230a13;
+  --t-950: #19070d;
+  --t-900: #360f1d;
+  --t-800: #4a1528;
+  --t-hover: #611c34;
+  --t-border: rgba(244, 63, 94, 0.38);
+  --t-cta: #fb7185;
+  --t-cta-hover: #fda4af;
+  --t-cta-ink: #1b0409;
+  --t-text: #ffe4e6;
+  --t-muted: #fecdd3;
+  --t-subtle: #fda4af;
+}
+
+html[data-theme="aurora"] {
+  --t-bg: #040f13;
+  --t-bg-img: radial-gradient(circle at 14% 12%, rgba(52, 211, 153, 0.16), transparent 44%), radial-gradient(circle at 86% 20%, rgba(56, 189, 248, 0.14), transparent 46%);
+  --t-surface: #091d24;
+  --t-950: #061419;
+  --t-900: #0f2c36;
+  --t-800: #153c4a;
+  --t-hover: #1c4e61;
+  --t-border: rgba(52, 211, 153, 0.36);
+  --t-cta: #34d399;
+  --t-cta-hover: #6ee7b7;
+  --t-cta-ink: #031710;
+  --t-text: #ecfdf5;
+  --t-muted: #a7f3d0;
+  --t-subtle: #6ee7b7;
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) body {
+  background-color: var(--t-bg);
+  background-image: var(--t-bg-img);
+  background-size: var(--t-bg-size, 100% 100%, 100% 100%);
+  color: var(--t-text);
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-\[\#070709\],
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-\[\#090A0D\] {
+  background-color: var(--t-bg) !important;
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-\[\#0A0B0F\],
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-\[\#0B0C10\],
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-\[\#0D0E13\],
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-\[\#0E1016\],
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-\[\#101116\],
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-\[\#12131A\],
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-\[\#13141D\] {
+  background-color: var(--t-surface) !important;
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-zinc-950,
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-zinc-950\/70 {
+  background-color: var(--t-950) !important;
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-zinc-900,
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-zinc-900\/90,
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-zinc-900\/80,
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-zinc-900\/70 {
+  background-color: var(--t-900) !important;
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-zinc-800 {
+  background-color: var(--t-800) !important;
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .hover\:bg-zinc-800:hover,
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .hover\:bg-zinc-700:hover {
+  background-color: var(--t-hover) !important;
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .border-zinc-900,
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .border-zinc-800,
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .border-zinc-800\/90,
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .border-zinc-800\/80,
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .border-zinc-800\/60,
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .border-zinc-800\/50,
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .border-zinc-700 {
+  border-color: var(--t-border) !important;
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-white.text-black {
+  background-color: var(--t-cta) !important;
+  color: var(--t-cta-ink) !important;
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .bg-white.text-black:hover {
+  background-color: var(--t-cta-hover) !important;
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .border-white {
+  border-color: var(--t-cta) !important;
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .accent-white {
+  accent-color: var(--t-cta);
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .text-zinc-400 {
+  color: var(--t-muted) !important;
+}
+
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .text-zinc-500,
+:is(
+  html[data-theme="emerald"],
+  html[data-theme="gold"],
+  html[data-theme="violet"],
+  html[data-theme="synthwave"],
+  html[data-theme="matrix"],
+  html[data-theme="minecraft"],
+  html[data-theme="valorant"],
+  html[data-theme="lol"],
+  html[data-theme="fortnite"],
+  html[data-theme="halloween"],
+  html[data-theme="coffee"],
+  html[data-theme="dracula"],
+  html[data-theme="nord"],
+  html[data-theme="matcha"],
+  html[data-theme="lavender"],
+  html[data-theme="royal"],
+  html[data-theme="midnight"],
+  html[data-theme="toxic"],
+  html[data-theme="obsidian_rose"],
+  html[data-theme="crimson_gold"],
+  html[data-theme="oceanic"],
+  html[data-theme="slate_mono"],
+  html[data-theme="cobalt"],
+  html[data-theme="sunset"],
+  html[data-theme="cherry"],
+  html[data-theme="aurora"]
+) .text-zinc-600 {
+  color: var(--t-subtle) !important;
+}
+

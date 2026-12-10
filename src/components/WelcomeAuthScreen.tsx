@@ -398,7 +398,7 @@ export function WelcomeAuthScreen({
               theme={theme}
               onChangeTheme={onChangeTheme}
               onOpenThemesStore={onOpenThemesStore}
-              compact
+              compact={false}
             />
           </div>
         </div>

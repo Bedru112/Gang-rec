@@ -15,8 +15,11 @@ import {
   Loader2,
   Lock,
   MonitorUp,
+  Palette,
+  PhoneOff,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
   Trash2,
   Users,
@@ -40,8 +43,11 @@ import {
   extractRoomCode,
   generateRoomCode,
   getBannerStyle,
+  NAME_COLOR_SWATCHES,
   resizeBannerToDataUrl,
   resizeImageToDataUrl,
+  sanitizeHexColor,
+  sanitizePublicNameColor,
 } from '../utils/avatar';
 import { AccountSyncSection } from './AccountSyncSection';
 import { Avatar } from './Avatar';
@@ -99,7 +105,9 @@ interface LobbyViewProps {
     nick: string,
     avatar: string | null,
     bio?: string | null,
-    banner?: string | null
+    banner?: string | null,
+    nameColor?: string | null,
+    nameEffect?: NameEffect | null
   ) => void;
   onToggleAppearOffline: (next: boolean) => void;
   onEnterRoom: (
@@ -122,6 +130,9 @@ interface LobbyViewProps {
   onReopenCookieBanner: () => void;
   onOpenThemesStore?: () => void;
   onOpenFeedback?: () => void;
+  activeCallRoomId?: string | null;
+  onReturnToCall?: () => void;
+  onLeaveActiveCall?: () => void;
 }
 
 export function LobbyView({
@@ -152,6 +163,9 @@ export function LobbyView({
   onUpdateProfile,
   onToggleAppearOffline,
   onEnterRoom,
+  activeCallRoomId = null,
+  onReturnToCall,
+  onLeaveActiveCall,
   onCancelPendingJoin,
   onClearInvite,
   onAddFriend,
@@ -520,10 +534,55 @@ export function LobbyView({
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-10 md:py-14 space-y-12">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-5 sm:px-6 py-8 md:py-12 space-y-10">
+        {activeCallRoomId && (
+          <section
+            aria-label="Chamada em andamento"
+            className="rounded-2xl bg-emerald-950/35 border border-emerald-500/40 px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-lg"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="relative flex h-2.5 w-2.5 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-white">
+                  Você está em uma call ativa na sala{' '}
+                  <span className="font-mono text-emerald-300">{activeCallRoomId}</span>
+                </p>
+                <p className="text-xs text-zinc-300">
+                  Seu áudio e compartilhamento continuam ativos em segundo plano.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {onReturnToCall && (
+                <button
+                  type="button"
+                  onClick={onReturnToCall}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-black text-xs sm:text-sm font-semibold hover:bg-zinc-200 transition-colors"
+                >
+                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>Voltar para a call</span>
+                </button>
+              )}
+              {onLeaveActiveCall && (
+                <button
+                  type="button"
+                  onClick={onLeaveActiveCall}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-500 transition-colors"
+                >
+                  <PhoneOff className="w-3.5 h-3.5" />
+                  <span>Sair da call</span>
+                </button>
+              )}
+            </div>
+          </section>
+        )}
+
         <section className="max-w-2xl space-y-3">
           <h1
-            className="text-3xl sm:text-4xl md:text-5xl font-display font-bold tracking-tight text-white leading-[1.12]"
+            className="text-3xl sm:text-4xl md:text-5xl font-display font-bold tracking-tight text-white leading-[1.1]"
             style={{ textWrap: 'balance' }}
           >
             Compartilhe a tela do seu PC online com amigos.
@@ -728,24 +787,51 @@ export function LobbyView({
                       >
                         Seu nick
                       </label>
-                      <input
-                        id="lobby-nick"
-                        type="text"
-                        value={nick}
-                        onChange={(e) => {
-                          setFormError(null);
-                          setLiveNickError(null);
-                          onClearNickError?.();
-                          onUpdateProfile(e.target.value, avatar, bio, banner);
-                        }}
-                        maxLength={24}
-                        placeholder="Digite seu nick"
-                        className={`w-full px-4 py-3 rounded-xl bg-[#070709] border text-sm placeholder:text-zinc-600 focus:outline-none transition-colors ${
-                          liveNickError || nickError
-                            ? 'border-red-500/80 focus:border-red-400'
-                            : 'border-zinc-800 focus:border-zinc-500'
-                        } ${isAppOwner ? 'text-purple-400 font-semibold' : hasRedName ? 'gang-red-name' : 'text-white'}`}
-                      />
+                      {(() => {
+                        const resolvedHex =
+                          (isAppOwner
+                            ? sanitizeHexColor(nameColor)
+                            : sanitizePublicNameColor(nameColor)) ??
+                          (hasRedName ? '#f87171' : isAppOwner ? '#c084fc' : null);
+                        const isRainbow = nameEffect === 'rainbow';
+                        return (
+                          <input
+                            id="lobby-nick"
+                            type="text"
+                            value={nick}
+                            onChange={(e) => {
+                              setFormError(null);
+                              setLiveNickError(null);
+                              onClearNickError?.();
+                              onUpdateProfile(e.target.value, avatar, bio, banner);
+                            }}
+                            maxLength={24}
+                            placeholder="Digite seu nick"
+                            className={`w-full px-4 py-3 rounded-xl bg-[#070709] border text-sm placeholder:text-zinc-600 focus:outline-none transition-colors ${
+                              liveNickError || nickError
+                                ? 'border-red-500/80 focus:border-red-400'
+                                : 'border-zinc-800 focus:border-zinc-500'
+                            } ${
+                              isRainbow
+                                ? 'gang-rainbow-name font-semibold'
+                                : resolvedHex
+                                  ? 'font-semibold'
+                                  : 'text-white'
+                            }`}
+                            style={
+                              !isRainbow && resolvedHex
+                                ? {
+                                    color: resolvedHex,
+                                    textShadow:
+                                      nameEffect === 'glow'
+                                        ? `0 0 10px ${resolvedHex}`
+                                        : undefined,
+                                  }
+                                : undefined
+                            }
+                          />
+                        );
+                      })()}
                       {(liveNickError || nickError) && (
                         <p className="mt-1.5 text-xs text-red-400 font-medium">
                           {liveNickError || nickError}
@@ -778,6 +864,124 @@ export function LobbyView({
                         className="w-full px-4 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
                       />
                     </div>
+
+                    {(() => {
+                      const activeHex = isAppOwner
+                        ? sanitizeHexColor(nameColor)
+                        : sanitizePublicNameColor(nameColor);
+                      const activeEffect: NameEffect =
+                        nameEffect === 'rainbow'
+                          ? 'rainbow'
+                          : nameEffect === 'glow'
+                            ? 'glow'
+                            : 'none';
+                      const hasCustomStyle = Boolean(activeHex) || activeEffect !== 'none';
+                      return (
+                        <div className="rounded-xl bg-[#070709] border border-zinc-800/80 p-3 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                              <Palette className="w-3.5 h-3.5 text-zinc-400" />
+                              <span>{isAppOwner ? 'Cor do meu nome (livre)' : 'Cor do meu nome'}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {isAppOwner && (
+                                <input
+                                  type="color"
+                                  value={activeHex ?? '#f87171'}
+                                  onChange={(e) =>
+                                    onUpdateProfile(
+                                      nick,
+                                      avatar,
+                                      bio,
+                                      banner,
+                                      e.target.value.toLowerCase(),
+                                      activeEffect
+                                    )
+                                  }
+                                  aria-label="Escolher qualquer cor para o seu nome"
+                                  className="w-7 h-5 rounded border border-zinc-700 bg-transparent cursor-pointer"
+                                />
+                              )}
+                              {hasCustomStyle && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onUpdateProfile(nick, avatar, bio, banner, null, 'none')
+                                  }
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-medium text-zinc-300 hover:text-white transition-colors"
+                                  title="Voltar para cor padrão"
+                                >
+                                  <RotateCcw className="w-2.5 h-2.5" />
+                                  <span>Padrão</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {NAME_COLOR_SWATCHES.map((swatch) => {
+                              const isSelected = activeHex === swatch;
+                              return (
+                                <button
+                                  key={swatch}
+                                  type="button"
+                                  onClick={() =>
+                                    onUpdateProfile(
+                                      nick,
+                                      avatar,
+                                      bio,
+                                      banner,
+                                      swatch,
+                                      activeEffect === 'rainbow' ? 'none' : activeEffect
+                                    )
+                                  }
+                                  className={`w-5 h-5 rounded-md border transition-transform ${
+                                    isSelected
+                                      ? 'scale-110 border-white ring-2 ring-white/40'
+                                      : 'border-zinc-700 hover:scale-105'
+                                  }`}
+                                  style={{ backgroundColor: swatch }}
+                                  title={`Cor ${swatch}`}
+                                  aria-label={`Cor ${swatch}`}
+                                />
+                              );
+                            })}
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#0D0E13] border border-zinc-800">
+                            {(
+                              [
+                                { id: 'none', label: 'Sólido' },
+                                { id: 'glow', label: 'Neon Glow' },
+                                { id: 'rainbow', label: 'Arco-íris' },
+                              ] as const
+                            ).map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateProfile(
+                                    nick,
+                                    avatar,
+                                    bio,
+                                    banner,
+                                    activeHex,
+                                    item.id
+                                  )
+                                }
+                                className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors ${
+                                  activeEffect === item.id
+                                    ? 'bg-white text-black font-semibold'
+                                    : 'text-zinc-400 hover:text-white'
+                                }`}
+                              >
+                                {item.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800/80">
                       <div className="flex items-center gap-2 min-w-0">

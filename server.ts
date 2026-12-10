@@ -11,7 +11,6 @@ import {
   QUICK_ACCOUNT_NICK,
   SCREEN_REACTION_EMOJIS,
   type BugReportItem,
-  type MusicSourceType,
   type NameEffect,
   type Participant,
   type ChatMessage,
@@ -20,7 +19,6 @@ import {
   type IncomingJoinRequest,
   type ClientToServerMessage,
   type ReportCategory,
-  type RoomMusicState,
   type ServerToClientMessage,
   type OAuthProvider,
   type LinkedProviderSummary,
@@ -122,7 +120,6 @@ interface RoomState {
   hostId: string | null;
   maxParticipants: number | null;
   reactionsEnabled: boolean;
-  music: RoomMusicState | null;
   clients: Map<string, ConnectedClient>;
   invitedUserCodes: Set<string>;
   pendingRequests: Map<string, PendingJoinEntry>;
@@ -134,12 +131,17 @@ const MAX_CHAT_HISTORY = 80;
 const MAX_AVATAR_BYTES = 300_000;
 const MAX_BANNER_BYTES = 450_000;
 const MAX_REPORTS_STORED = 300;
-const VALID_MUSIC_PRESET_IDS = new Set([
-  'gang-lofi',
-  'cyber-synth',
-  'cs2-clutch',
-  'phonk-drift',
-  'natal-chill',
+const PUBLIC_NAME_COLORS = new Set([
+  '#f87171',
+  '#fb923c',
+  '#facc15',
+  '#4ade80',
+  '#22d3ee',
+  '#60a5fa',
+  '#c084fc',
+  '#f472b6',
+  '#ffffff',
+  '#fbbf24',
 ]);
 const DATA_DIR = process.env.DATA_DIR?.trim()
   ? path.resolve(process.env.DATA_DIR.trim())
@@ -532,10 +534,26 @@ function sanitizeHexColor(raw: unknown): string | null {
   return null;
 }
 
+function sanitizePublicNameColor(raw: unknown): string | null {
+  const hex = sanitizeHexColor(raw);
+  if (!hex) return null;
+  return PUBLIC_NAME_COLORS.has(hex) ? hex : null;
+}
+
+function sanitizeClientNameColor(raw: unknown, isAppOwner: boolean, isQuick: boolean): string | null {
+  if (isQuick) return null;
+  return isAppOwner ? sanitizeHexColor(raw) : sanitizePublicNameColor(raw);
+}
+
 function sanitizeNameEffect(raw: unknown): NameEffect | null {
   if (raw === 'glow' || raw === 'rainbow') return raw;
   if (raw === 'none') return 'none';
   return null;
+}
+
+function sanitizeClientNameEffect(raw: unknown, isQuick: boolean): NameEffect | null {
+  if (isQuick) return null;
+  return sanitizeNameEffect(raw);
 }
 
 function sanitizeNameTag(raw: unknown): string | null {
@@ -553,35 +571,6 @@ function sanitizeGame(raw: string | null | undefined): string | null {
   const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 40);
   if (!cleaned) return null;
   return findCanonicalKnownGame(cleaned) ?? matchDetectedWindowToKnownGame(cleaned);
-}
-
-function isSafePublicHttpsMusicUrl(raw: string): boolean {
-  if (!raw || raw.length > 500) return false;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
-    if (
-      !host ||
-      host === 'localhost' ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      host === '0.0.0.0' ||
-      host === '[::1]' ||
-      host === '::1' ||
-      /^127\./.test(host) ||
-      /^10\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^169\.254\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-      /^\[?(fc|fd|fe80)/i.test(host)
-    ) {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function sanitizeRoomTitle(raw: string | null | undefined): string | null {
@@ -1563,7 +1552,6 @@ function admitClientToRoom(client: ConnectedClient, room: RoomState) {
       isPublic: room.isPublic,
       roomTitle: room.title,
       reactionsEnabled: room.reactionsEnabled,
-      music: room.music,
       participants,
       messages: room.messages,
     },
@@ -1626,7 +1614,6 @@ function leaveCurrentRoom(client: ConnectedClient) {
     }
     room.pendingRequests.clear();
     room.messages = [];
-    room.music = null;
     rooms.delete(room.id);
     if (wasPublic) {
       broadcastPublicRoomsToLobby();
@@ -2359,6 +2346,8 @@ async function startServer() {
       avatar?: unknown;
       banner?: unknown;
       bio?: unknown;
+      nameColor?: unknown;
+      nameEffect?: unknown;
       appearOffline?: unknown;
       friendCodes?: unknown;
     };
@@ -2390,6 +2379,13 @@ async function startServer() {
     if (body.bio === null || typeof body.bio === 'string') {
       account.bio = sanitizeBio(body.bio);
     }
+    if (body.nameColor !== undefined) {
+      account.nameColor = sanitizeClientNameColor(body.nameColor, account.isAppOwner, false);
+      account.hasRedName = account.nameColor === '#f87171';
+    }
+    if (body.nameEffect !== undefined) {
+      account.nameEffect = sanitizeClientNameEffect(body.nameEffect, false);
+    }
     if (typeof body.appearOffline === 'boolean') {
       account.appearOffline = body.appearOffline;
     }
@@ -2420,6 +2416,39 @@ async function startServer() {
       nameTag: account.nameTag ?? null,
       lastSeen: Date.now(),
     });
+    const onlinePeers = onlineByUserCode.get(account.userCode);
+    if (onlinePeers) {
+      for (const peer of onlinePeers) {
+        if (peer.isQuickAccount) continue;
+        peer.nick = account.nick;
+        peer.avatar = account.avatar;
+        peer.banner = account.banner ?? null;
+        peer.bio = account.bio;
+        peer.appearOffline = account.appearOffline;
+        peer.hasRedName = Boolean(account.hasRedName);
+        peer.nameColor = account.nameColor ?? null;
+        peer.nameEffect = account.nameEffect ?? null;
+        if (peer.roomId && peer.participant) {
+          const peerRoom = rooms.get(peer.roomId);
+          if (peerRoom) {
+            peer.participant = {
+              ...peer.participant,
+              nick: account.nick,
+              avatar: account.avatar,
+              banner: account.banner ?? null,
+              bio: account.bio,
+              hasRedName: Boolean(account.hasRedName),
+              nameColor: account.nameColor ?? null,
+              nameEffect: account.nameEffect ?? null,
+            };
+            broadcastToRoom(peerRoom, {
+              type: 'user:updated',
+              payload: { participant: peer.participant },
+            });
+          }
+        }
+      }
+    }
     scheduleSaveUsersToDisk();
     if (body.avatar !== undefined || body.banner !== undefined) {
       writeAccountsImmediately();
@@ -2868,9 +2897,32 @@ async function startServer() {
         const bio = isQuick ? null : sanitizeBio(parsed.payload.bio);
         const appearOffline = Boolean(parsed.payload.appearOffline);
         const isAppOwner = resolveServerOwnerFlag(userCode, isQuick);
-        const hasRedName = resolveServerRedNameFlag(userCode, isQuick);
-        const nameColor = resolveServerNameColor(userCode, isQuick);
-        const nameEffect = resolveServerNameEffect(userCode, isQuick);
+        const serverNameColor = resolveServerNameColor(userCode, isQuick);
+        const rawClientNameColor = (parsed.payload as { nameColor?: unknown }).nameColor;
+        const sanitizedClientNameColor =
+          rawClientNameColor !== undefined
+            ? sanitizeClientNameColor(rawClientNameColor, isAppOwner, isQuick)
+            : undefined;
+        const preserveOwnerAssignedCustomColor =
+          !isQuick &&
+          !isAppOwner &&
+          serverNameColor !== null &&
+          !PUBLIC_NAME_COLORS.has(serverNameColor) &&
+          !sanitizedClientNameColor;
+        const nameColor = isQuick
+          ? null
+          : preserveOwnerAssignedCustomColor
+            ? serverNameColor
+            : sanitizedClientNameColor !== undefined
+              ? sanitizedClientNameColor
+              : serverNameColor;
+        const hasRedName = !isQuick && (nameColor === '#f87171' || resolveServerRedNameFlag(userCode, isQuick));
+        const rawClientNameEffect = (parsed.payload as { nameEffect?: unknown }).nameEffect;
+        const nameEffect = isQuick
+          ? null
+          : rawClientNameEffect !== undefined
+            ? sanitizeClientNameEffect(rawClientNameEffect, isQuick)
+            : resolveServerNameEffect(userCode, isQuick);
         const nameTag = resolveServerNameTag(userCode, isQuick);
         const hasDiscord = resolveServerDiscordFlag(userCode, isQuick);
         const currentGame = sanitizeGame(parsed.payload.currentGame);
@@ -2901,7 +2953,11 @@ async function startServer() {
         );
         sendJson(ws, {
           type: 'user:registered',
-          payload: { userCode: client.userCode || userCode },
+          payload: {
+            userCode: client.userCode || userCode,
+            nameColor: client.nameColor,
+            nameEffect: client.nameEffect,
+          },
         });
         if (isQuick) {
           sendJson(ws, {
@@ -3394,9 +3450,33 @@ async function startServer() {
         const bio = isQuick ? null : sanitizeBio(parsed.payload.bio);
         const appearOffline = Boolean(parsed.payload.appearOffline);
         const isAppOwner = resolveServerOwnerFlag(effectiveUserCode || '', isQuick);
-        const hasRedName = resolveServerRedNameFlag(effectiveUserCode || '', isQuick);
-        const nameColor = resolveServerNameColor(effectiveUserCode || '', isQuick);
-        const nameEffect = resolveServerNameEffect(effectiveUserCode || '', isQuick);
+        const serverNameColor = resolveServerNameColor(effectiveUserCode || '', isQuick);
+        const rawClientNameColor = (parsed.payload as { nameColor?: unknown }).nameColor;
+        const sanitizedClientNameColor =
+          rawClientNameColor !== undefined
+            ? sanitizeClientNameColor(rawClientNameColor, isAppOwner, isQuick)
+            : undefined;
+        const preserveOwnerAssignedCustomColor =
+          !isQuick &&
+          !isAppOwner &&
+          serverNameColor !== null &&
+          !PUBLIC_NAME_COLORS.has(serverNameColor) &&
+          !sanitizedClientNameColor;
+        const nameColor = isQuick
+          ? null
+          : preserveOwnerAssignedCustomColor
+            ? serverNameColor
+            : sanitizedClientNameColor !== undefined
+              ? sanitizedClientNameColor
+              : serverNameColor;
+        const hasRedName =
+          !isQuick && (nameColor === '#f87171' || resolveServerRedNameFlag(effectiveUserCode || '', isQuick));
+        const rawClientNameEffect = (parsed.payload as { nameEffect?: unknown }).nameEffect;
+        const nameEffect = isQuick
+          ? null
+          : rawClientNameEffect !== undefined
+            ? sanitizeClientNameEffect(rawClientNameEffect, isQuick)
+            : resolveServerNameEffect(effectiveUserCode || '', isQuick);
         const nameTag = resolveServerNameTag(effectiveUserCode || '', isQuick);
         const hasDiscord = resolveServerDiscordFlag(effectiveUserCode || '', isQuick);
         const currentGame = sanitizeGame(parsed.payload.currentGame);
@@ -3497,7 +3577,6 @@ async function startServer() {
             hostId: null,
             maxParticipants: null,
             reactionsEnabled: true,
-            music: null,
             clients: new Map(),
             invitedUserCodes: new Set(),
             pendingRequests: new Map(),
@@ -3804,7 +3883,8 @@ async function startServer() {
 
       if (parsed.type === 'room:set-red-name' || parsed.type === 'room:set-name-style') {
         if (!client.roomId || !client.participant) return;
-        if (!client.isAppOwner || client.isQuickAccount) return;
+        if (client.isQuickAccount) return;
+        if (parsed.type === 'room:set-red-name' && !client.isAppOwner) return;
         const room = rooms.get(client.roomId);
         if (!room || !room.clients.has(client.id)) return;
 
@@ -3814,14 +3894,18 @@ async function startServer() {
         const isSelfTarget =
           target.id === client.id ||
           Boolean(client.userCode && target.userCode === client.userCode);
+        if (!isSelfTarget && !client.isAppOwner) return;
         if (!isSelfTarget && target.isAppOwner) return;
+        if (target.isQuickAccount) return;
 
         const nextColor: string | null =
           parsed.type === 'room:set-red-name'
             ? parsed.payload.enabled
               ? '#f87171'
               : null
-            : sanitizeHexColor(parsed.payload.nameColor);
+            : client.isAppOwner
+              ? sanitizeHexColor(parsed.payload.nameColor)
+              : sanitizePublicNameColor(parsed.payload.nameColor);
         const nextEffect: NameEffect | null =
           parsed.type === 'room:set-red-name'
             ? target.nameEffect ?? null
@@ -3829,7 +3913,9 @@ async function startServer() {
         const nextTag: string | null =
           parsed.type === 'room:set-red-name'
             ? target.nameTag ?? null
-            : sanitizeNameTag(parsed.payload.nameTag);
+            : client.isAppOwner
+              ? sanitizeNameTag(parsed.payload.nameTag)
+              : target.nameTag ?? null;
         const nextHasRed = nextColor === '#f87171';
 
         target.hasRedName = nextHasRed;
@@ -3988,117 +4074,6 @@ async function startServer() {
         return;
       }
 
-      if (parsed.type === 'music:update') {
-        if (!client.roomId || !client.participant) return;
-        const room = rooms.get(client.roomId);
-        if (!room || !room.clients.has(client.id)) return;
-        if (!checkRateLimit(`music:${client.id}`, 12, 10_000)) return;
-
-        const action = parsed.payload.action;
-        const now = Date.now();
-
-        if (action === 'stop') {
-          room.music = null;
-          broadcastToRoom(room, { type: 'music:state', payload: { music: null } });
-          addSystemMessage(room, `${client.participant.nick} encerrou a música da sala.`);
-          return;
-        }
-
-        if (action === 'pause') {
-          if (!room.music) return;
-          const elapsed = room.music.isPlaying
-            ? Math.max(0, Math.min(36000, room.music.positionSec + (now - room.music.updatedAt) / 1000))
-            : room.music.positionSec;
-          room.music = {
-            ...room.music,
-            isPlaying: false,
-            positionSec: elapsed,
-            updatedAt: now,
-            updatedByNick: client.participant.nick,
-          };
-          broadcastToRoom(room, { type: 'music:state', payload: { music: room.music } });
-          return;
-        }
-
-        if (action === 'play') {
-          if (!room.music) return;
-          room.music = {
-            ...room.music,
-            isPlaying: true,
-            updatedAt: now,
-            updatedByNick: client.participant.nick,
-          };
-          broadcastToRoom(room, { type: 'music:state', payload: { music: room.music } });
-          return;
-        }
-
-        if (action === 'seek') {
-          if (!room.music) return;
-          const pos = Number(parsed.payload.positionSec);
-          const safePos = Number.isFinite(pos) ? Math.max(0, Math.min(36000, pos)) : 0;
-          room.music = {
-            ...room.music,
-            positionSec: safePos,
-            updatedAt: now,
-            updatedByNick: client.participant.nick,
-          };
-          broadcastToRoom(room, { type: 'music:state', payload: { music: room.music } });
-          return;
-        }
-
-        if (action === 'set') {
-          const sourceType: MusicSourceType | null =
-            parsed.payload.sourceType === 'preset' ||
-            parsed.payload.sourceType === 'youtube' ||
-            parsed.payload.sourceType === 'url'
-              ? parsed.payload.sourceType
-              : null;
-          const sourceValue =
-            typeof parsed.payload.sourceValue === 'string'
-              ? parsed.payload.sourceValue.trim()
-              : '';
-          if (!sourceType || !sourceValue) return;
-
-          if (sourceType === 'preset' && !VALID_MUSIC_PRESET_IDS.has(sourceValue)) return;
-          if (sourceType === 'youtube' && !/^[A-Za-z0-9_-]{11}$/.test(sourceValue)) return;
-          if (sourceType === 'url' && !isSafePublicHttpsMusicUrl(sourceValue)) return;
-
-          const title =
-            typeof parsed.payload.title === 'string' && parsed.payload.title.trim()
-              ? parsed.payload.title.trim().replace(/\s+/g, ' ').slice(0, 60)
-              : 'Música da sala';
-          const artist =
-            typeof parsed.payload.artist === 'string' && parsed.payload.artist.trim()
-              ? parsed.payload.artist.trim().replace(/\s+/g, ' ').slice(0, 48)
-              : 'gang rec';
-          const trackId =
-            typeof parsed.payload.trackId === 'string' && parsed.payload.trackId.trim()
-              ? parsed.payload.trackId.trim().slice(0, 64)
-              : `${sourceType}-${now}`;
-          const pos = Number(parsed.payload.positionSec ?? 0);
-          const safePos = Number.isFinite(pos) ? Math.max(0, Math.min(36000, pos)) : 0;
-
-          room.music = {
-            trackId,
-            title,
-            artist,
-            sourceType,
-            sourceValue,
-            isPlaying: true,
-            positionSec: safePos,
-            updatedAt: now,
-            updatedByNick: client.participant.nick,
-          };
-          broadcastToRoom(room, { type: 'music:state', payload: { music: room.music } });
-          addSystemMessage(
-            room,
-            `${client.participant.nick} colocou "${room.music.title}" para tocar juntos.`
-          );
-          return;
-        }
-        return;
-      }
-
       if (parsed.type === 'room:leave') {
         leaveCurrentRoom(client);
         return;
@@ -4130,9 +4105,17 @@ async function startServer() {
             ? sanitizeBio(parsed.payload.bio)
             : client.bio;
         const nextOwner = resolveServerOwnerFlag(client.userCode || '', client.isQuickAccount);
-        const nextRedName = resolveServerRedNameFlag(client.userCode || '', client.isQuickAccount);
-        const nextNameColor = resolveServerNameColor(client.userCode || '', client.isQuickAccount);
-        const nextNameEffect = resolveServerNameEffect(client.userCode || '', client.isQuickAccount);
+        const rawNextNameColor = (parsed.payload as { nameColor?: unknown }).nameColor;
+        const rawNextNameEffect = (parsed.payload as { nameEffect?: unknown }).nameEffect;
+        const nextNameColor =
+          rawNextNameColor !== undefined
+            ? sanitizeClientNameColor(rawNextNameColor, nextOwner, false)
+            : resolveServerNameColor(client.userCode || '', client.isQuickAccount);
+        const nextNameEffect =
+          rawNextNameEffect !== undefined
+            ? sanitizeClientNameEffect(rawNextNameEffect, false)
+            : resolveServerNameEffect(client.userCode || '', client.isQuickAccount);
+        const nextRedName = nextNameColor === '#f87171';
         const nextNameTag = resolveServerNameTag(client.userCode || '', client.isQuickAccount);
         const nextDiscord = resolveServerDiscordFlag(client.userCode || '', client.isQuickAccount);
 
@@ -4169,6 +4152,9 @@ async function startServer() {
             acc.avatar = nextAvatar;
             acc.banner = nextBanner;
             acc.bio = nextBio;
+            acc.hasRedName = nextRedName;
+            acc.nameColor = nextNameColor;
+            acc.nameEffect = nextNameEffect;
             acc.updatedAt = Date.now();
             scheduleSaveAccountsToDisk();
           }

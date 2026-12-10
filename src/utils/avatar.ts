@@ -147,6 +147,27 @@ export function sanitizeHexColor(value: string | null | undefined): string | nul
   return null;
 }
 
+export const NAME_COLOR_SWATCHES = [
+  '#f87171', // vermelho
+  '#fb923c', // laranja
+  '#facc15', // amarelo
+  '#4ade80', // verde
+  '#22d3ee', // ciano
+  '#60a5fa', // azul
+  '#c084fc', // roxo
+  '#f472b6', // rosa
+  '#ffffff', // branco
+  '#fbbf24', // dourado
+];
+
+const PUBLIC_NAME_COLOR_SET = new Set(NAME_COLOR_SWATCHES);
+
+export function sanitizePublicNameColor(value: string | null | undefined): string | null {
+  const hex = sanitizeHexColor(value);
+  if (!hex) return null;
+  return PUBLIC_NAME_COLOR_SET.has(hex) ? hex : null;
+}
+
 export function getBannerStyle(banner: string | null | undefined): {
   background?: string;
   backgroundImage?: string;

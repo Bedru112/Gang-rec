@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Bug,
   Check,
   Copy,
   Crown,
@@ -13,22 +12,18 @@ import {
   Headphones,
   Link2,
   Lock,
-  LogOut,
   MessageSquare,
   Mic,
   MicOff,
   MonitorOff,
   MonitorUp,
-  Music2,
   Palette,
   PanelRightClose,
   PanelRightOpen,
-  Pause,
-  Play,
+  PhoneOff,
   ScanSearch,
   Send,
   ShieldCheck,
-  UserPlus,
   Users,
   UserX,
   Video,
@@ -41,17 +36,12 @@ import { matchKnownGames } from '../data/gamesCatalog';
 import type { ConnectionStatus } from '../hooks/useGangRoom';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import type {
-  AppTheme,
   ChatMessage,
-  FriendProfile,
   IncomingJoinRequest,
-  JoinSource,
   LocalSavedAccountSlot,
-  MusicSourceType,
   NameEffect,
   OAuthProvider,
   Participant,
-  RoomMusicState,
   SavedAccountProfile,
   ScreenQualityPreset,
   ScreenReaction,
@@ -72,9 +62,6 @@ import {
 } from './MediaStage';
 import { OwnerName } from './OwnerName';
 import { ProfileModal } from './ProfileModal';
-import { RoomMusicModal, useSyncedRoomMusicPlayback } from './RoomMusicModal';
-import { ThemeSwitcher } from './ThemeSwitcher';
-import { TopLeftFriendBar } from './TopLeftFriendBar';
 import { UserProfileModal } from './UserProfileModal';
 
 interface RoomViewProps {
@@ -91,8 +78,6 @@ interface RoomViewProps {
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
   hasDiscord?: boolean;
-  theme: AppTheme;
-  onChangeTheme: (theme: AppTheme) => void;
   isQuickAccount?: boolean;
   currentGame: string | null;
   serverAppUrl: string;
@@ -106,9 +91,6 @@ interface RoomViewProps {
   messages: ChatMessage[];
   incomingJoinRequests: IncomingJoinRequest[];
   screenBlockedByIframe: boolean;
-  friends: FriendProfile[];
-  sentFriendRequestCodes?: string[];
-  friendFeedback: { type: 'error' | 'success'; text: string } | null;
   localScreenStream: MediaStream | null;
   hasLocalScreenAudio: boolean;
   localCameraStream: MediaStream | null;
@@ -122,24 +104,12 @@ interface RoomViewProps {
   reactionCooldownUntil: number;
   onSendScreenReaction: (emoji: string, targetOwnerId?: string | null) => void;
   onToggleReactionsEnabled: (enabled: boolean) => void;
-  musicState: RoomMusicState | null;
-  onUpdateRoomMusic: (payload: {
-    action: 'set' | 'play' | 'pause' | 'seek' | 'stop';
-    trackId?: string;
-    title?: string;
-    artist?: string;
-    sourceType?: MusicSourceType;
-    sourceValue?: string;
-    positionSec?: number;
-  }) => void;
   onSetParticipantRedName: (targetParticipantId: string, enabled: boolean) => void;
   onSetParticipantNameStyle: (
     targetParticipantId: string,
     style: { nameColor: string | null; nameEffect: NameEffect; nameTag: string | null }
   ) => void;
   onRequestPeerMediaSync?: (peerId: string) => void;
-  onOpenThemesStore?: () => void;
-  onOpenFeedback?: () => void;
   startScreenShare: (preset?: ScreenQualityPreset) => Promise<boolean>;
   stopScreenShare: () => void;
   detectOpenGame: () => Promise<void>;
@@ -150,14 +120,13 @@ interface RoomViewProps {
     nick: string,
     avatar: string | null,
     bio?: string | null,
-    banner?: string | null
+    banner?: string | null,
+    nameColor?: string | null,
+    nameEffect?: NameEffect | null
   ) => void;
   onToggleAppearOffline: (next: boolean) => void;
   onUpdateGame: (game: string | null) => void;
   sendChatMessage: (text: string) => void;
-  addFriendByCode: (code: string) => void;
-  removeFriend: (code: string) => void;
-  inviteFriendToRoom: (friendCode: string, roomId: string) => void;
   onRequestFriendScreen: (friendCode: string) => void;
   screenRequestCooldowns?: Record<string, number>;
   respondToJoinRequest: (requestId: string, accept: boolean) => void;
@@ -166,14 +135,15 @@ interface RoomViewProps {
   transferHost: (targetParticipantId: string) => void;
   muteParticipant: (targetParticipantId: string) => void;
   kickParticipant: (targetParticipantId: string) => void;
-  clearFriendFeedback: () => void;
   onSaveProfile: (
     nick: string,
     avatar: string | null,
     bio?: string | null,
-    banner?: string | null
+    banner?: string | null,
+    nameColor?: string | null,
+    nameEffect?: NameEffect | null
   ) => void;
-  onSwitchRoom: (newRoomId: string, source?: JoinSource) => void;
+  onMinimizeRoom: () => void;
   onLeaveRoom: () => void;
   accountAuth?: {
     account: SavedAccountProfile | null;
@@ -209,8 +179,6 @@ export function RoomView({
   nameEffect = 'none',
   nameTag = null,
   hasDiscord = false,
-  theme,
-  onChangeTheme,
   isQuickAccount = false,
   currentGame,
   serverAppUrl,
@@ -224,9 +192,6 @@ export function RoomView({
   messages,
   incomingJoinRequests,
   screenBlockedByIframe,
-  friends,
-  sentFriendRequestCodes = [],
-  friendFeedback,
   localScreenStream,
   hasLocalScreenAudio,
   localCameraStream,
@@ -240,13 +205,9 @@ export function RoomView({
   reactionCooldownUntil,
   onSendScreenReaction,
   onToggleReactionsEnabled,
-  musicState,
-  onUpdateRoomMusic,
   onSetParticipantRedName: _onSetParticipantRedName,
   onSetParticipantNameStyle,
   onRequestPeerMediaSync,
-  onOpenThemesStore,
-  onOpenFeedback,
   startScreenShare,
   stopScreenShare,
   detectOpenGame,
@@ -257,9 +218,6 @@ export function RoomView({
   onToggleAppearOffline,
   onUpdateGame,
   sendChatMessage,
-  addFriendByCode,
-  removeFriend,
-  inviteFriendToRoom,
   onRequestFriendScreen,
   screenRequestCooldowns,
   respondToJoinRequest,
@@ -268,9 +226,8 @@ export function RoomView({
   transferHost,
   muteParticipant,
   kickParticipant,
-  clearFriendFeedback,
   onSaveProfile,
-  onSwitchRoom,
+  onMinimizeRoom,
   onLeaveRoom,
   accountAuth,
 }: RoomViewProps) {
@@ -286,10 +243,6 @@ export function RoomView({
   const [copiedRoomCode, setCopiedRoomCode] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [selectedProfileParticipantId, setSelectedProfileParticipantId] = useState<string | null>(null);
-  const [musicModalOpen, setMusicModalOpen] = useState(false);
-  const [musicVolume, setMusicVolume] = useState(0.35);
-  const [musicMuted, setMusicMuted] = useState(false);
-  const [confirmGoHomeOpen, setConfirmGoHomeOpen] = useState(false);
   const [mutedPeerMics, setMutedPeerMics] = useState<Record<string, boolean>>({});
   const [peerVolumes, setPeerVolumes] = useState<Record<string, number>>({});
   const [unreadCount, setUnreadCount] = useState(0);
@@ -305,14 +258,12 @@ export function RoomView({
   const lastMessageCountRef = useRef(messages.length);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
 
-  useSyncedRoomMusicPlayback(musicState, musicVolume, musicMuted, isDeafened);
-
   useEffect(() => {
     setGameDraft(currentGame ?? '');
     setGameFeedback(null);
   }, [currentGame]);
 
-  const gameMatch = useMemo(() => matchKnownGames(gameDraft, 6), [gameDraft]);
+  const gameMatch = useMemo(() => matchKnownGames(gameDraft, 12), [gameDraft]);
 
   const commitGameInput = (raw: string, showInvalidMessage = true) => {
     const trimmed = raw.trim();
@@ -325,7 +276,7 @@ export function RoomView({
       return;
     }
 
-    const res = matchKnownGames(trimmed, 5);
+    const res = matchKnownGames(trimmed, 6);
     if (res.isExactRealGame && res.exactCanonical) {
       setGameFeedback(null);
       setGameDraft(res.exactCanonical);
@@ -504,11 +455,13 @@ export function RoomView({
     nextNick: string,
     nextAvatar: string | null,
     nextBio: string | null,
-    nextBanner?: string | null
+    nextBanner?: string | null,
+    nextNameColor?: string | null,
+    nextNameEffect?: NameEffect | null
   ) => {
     const resolvedBanner = nextBanner !== undefined ? nextBanner : banner;
-    onSaveProfile(nextNick, nextAvatar, nextBio, resolvedBanner);
-    updateProfile(nextNick, nextAvatar, nextBio, resolvedBanner);
+    onSaveProfile(nextNick, nextAvatar, nextBio, resolvedBanner, nextNameColor, nextNameEffect);
+    updateProfile(nextNick, nextAvatar, nextBio, resolvedBanner, nextNameColor, nextNameEffect);
   };
 
   const handleSendChat = (e: React.FormEvent) => {
@@ -539,16 +492,6 @@ export function RoomView({
     }
   };
 
-  const friendCodeSet = useMemo(
-    () => new Set(friends.map((f) => normalizeUserCode(f.userCode))),
-    [friends]
-  );
-
-  const sentFriendRequestSet = useMemo(
-    () => new Set(sentFriendRequestCodes.map(normalizeUserCode)),
-    [sentFriendRequestCodes]
-  );
-
   const playingEntries = useMemo(() => {
     const map = new Map<
       string,
@@ -564,18 +507,8 @@ export function RoomView({
         });
       }
     }
-    for (const f of friends) {
-      if (f.online && f.currentGame && !map.has(f.userCode)) {
-        map.set(f.userCode, {
-          userCode: f.userCode,
-          nick: f.nick,
-          game: f.currentGame,
-          isSharing: Boolean(f.isSharingScreen),
-        });
-      }
-    }
     return Array.from(map.values());
-  }, [participants, selfId, friends]);
+  }, [participants, selfId]);
 
   const isSharing = Boolean(localScreenStream);
   const isCameraOn = Boolean(localCameraStream);
@@ -592,15 +525,15 @@ export function RoomView({
         />
       ))}
 
-      {/* Room Top Bar: Top-Left has logo + Add Friend by Code + Room Info */}
-      <header className="min-h-14 py-1.5 shrink-0 border-b border-zinc-800/80 bg-[#0A0B0F] px-3 sm:px-4 flex flex-wrap items-center justify-between gap-3 z-30">
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
+      {/* Room Top Bar */}
+      <header className="h-14 shrink-0 border-b border-zinc-800/80 bg-[#0A0B0F] px-3 sm:px-5 flex items-center justify-between gap-3 z-30">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <button
             type="button"
-            onClick={() => setConfirmGoHomeOpen(true)}
-            title="Voltar para a tela inicial"
-            aria-label="Voltar para a tela inicial do gang rec"
-            className="flex items-center gap-2 shrink-0 hover:opacity-85 transition-opacity"
+            onClick={onMinimizeRoom}
+            title="Voltar para a tela inicial sem fechar a call"
+            aria-label="Voltar para a tela inicial mantendo a call ativa"
+            className="flex items-center gap-2 shrink-0 rounded-xl px-1.5 py-1 hover:bg-zinc-900/80 transition-colors"
           >
             <img
               src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
@@ -611,27 +544,12 @@ export function RoomView({
               referrerPolicy="no-referrer"
               className="h-8 w-8 rounded-full object-cover shrink-0"
             />
-            <span className="font-display font-bold text-white tracking-tight hidden lg:inline">
+            <span className="font-display font-bold text-white tracking-tight hidden sm:inline">
               gang rec
             </span>
           </button>
 
-          <TopLeftFriendBar
-            userCode={userCode}
-            friends={friends}
-            friendFeedback={friendFeedback}
-            activeRoomId={roomId}
-            isQuickAccount={isQuickAccount}
-            onAddFriend={addFriendByCode}
-            onRemoveFriend={removeFriend}
-            onInviteFriend={inviteFriendToRoom}
-            onJoinFriendRoom={(targetRoomId) => onSwitchRoom(targetRoomId, 'friends')}
-            onRequestFriendScreen={onRequestFriendScreen}
-            screenRequestCooldowns={screenRequestCooldowns}
-            onClearFeedback={clearFriendFeedback}
-          />
-
-          <span className="text-zinc-700 hidden md:inline" aria-hidden="true">
+          <span className="text-zinc-700 hidden sm:inline" aria-hidden="true">
             /
           </span>
 
@@ -660,7 +578,7 @@ export function RoomView({
               {isRoomPublic ? (
                 <>
                   <Globe className="w-3 h-3" />
-                  <span>{roomTitle || 'Pública'}</span>
+                  <span className="max-w-[140px] truncate">{roomTitle || 'Pública'}</span>
                 </>
               ) : (
                 <>
@@ -669,7 +587,7 @@ export function RoomView({
                 </>
               )}
             </span>
-            <span className="text-zinc-700" aria-hidden="true">
+            <span className="text-zinc-700 hidden sm:inline" aria-hidden="true">
               ·
             </span>
             <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
@@ -692,39 +610,6 @@ export function RoomView({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <ThemeSwitcher
-            theme={theme}
-            onChangeTheme={onChangeTheme}
-            onOpenThemesStore={onOpenThemesStore}
-            compact
-          />
-          <button
-            type="button"
-            onClick={() => setMusicModalOpen(true)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
-              musicState?.isPlaying
-                ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300 hover:bg-emerald-900/60'
-                : 'bg-zinc-900 border-zinc-800 text-zinc-200 hover:bg-zinc-800'
-            }`}
-            title="Ouvir músicas juntos na call"
-            aria-label="Abrir player de música da sala"
-          >
-            <Music2 className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden md:inline max-w-[110px] truncate">
-              {musicState ? musicState.title : 'Música'}
-            </span>
-          </button>
-          {onOpenFeedback && (
-            <button
-              type="button"
-              onClick={onOpenFeedback}
-              className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-amber-300 hover:bg-zinc-800 transition-colors shrink-0"
-              title="Reportar bug ou sugerir melhoria"
-              aria-label="Reportar bug ou sugerir melhoria"
-            >
-              <Bug className="w-3.5 h-3.5" />
-            </button>
-          )}
           <button
             type="button"
             onClick={handleCopyInvite}
@@ -751,17 +636,7 @@ export function RoomView({
             title="Editar nick e foto"
           >
             <Users className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Perfil</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onLeaveRoom}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 text-xs font-medium hover:text-red-400 hover:border-red-900/50 transition-colors whitespace-nowrap"
-            title="Sair da call"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Sair</span>
+            <span className="hidden sm:inline">Perfil</span>
           </button>
         </div>
       </header>
@@ -790,7 +665,7 @@ export function RoomView({
             onToggleReactionsEnabled={onToggleReactionsEnabled}
           />
 
-          {/* Compact Corner Game Presence, Autocomplete Suggestions & Music Strip */}
+          {/* Compact Corner Game Presence & Autocomplete Suggestions */}
           <div className="shrink-0 flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B0C10] border border-zinc-800/80 text-xs relative">
               <form
@@ -818,7 +693,7 @@ export function RoomView({
                         setGameFeedback(null);
                         return;
                       }
-                      const res = matchKnownGames(gameDraft, 5);
+                      const res = matchKnownGames(gameDraft, 6);
                       if (res.isExactRealGame && res.exactCanonical) {
                         setGameFeedback(null);
                         setGameDraft(res.exactCanonical);
@@ -843,7 +718,7 @@ export function RoomView({
                     <div
                       role="listbox"
                       aria-label="Sugestões de jogos reais"
-                      className="absolute left-0 bottom-full mb-1.5 w-64 max-h-52 overflow-y-auto rounded-xl bg-[#0D0E13] border border-zinc-700/90 shadow-2xl p-1.5 z-40 space-y-0.5"
+                      className="absolute left-0 bottom-full mb-1.5 w-72 max-h-60 overflow-y-auto rounded-xl bg-[#0D0E13] border border-zinc-700/90 shadow-2xl p-1.5 z-40 space-y-0.5"
                     >
                       <div className="px-2 py-1 text-[10px] font-medium text-zinc-400">
                         {gameMatch.isLikelyFakeSequel
@@ -898,46 +773,6 @@ export function RoomView({
               </form>
 
               <div className="flex items-center gap-2 overflow-x-auto max-w-full">
-                {musicState && (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#070709] border border-emerald-700/40 shrink-0">
-                    <Music2 className="w-3 h-3 text-emerald-400 shrink-0" />
-                    <button
-                      type="button"
-                      onClick={() => setMusicModalOpen(true)}
-                      className="text-zinc-200 font-medium truncate max-w-[130px] hover:text-white"
-                      title="Abrir player da sala"
-                    >
-                      {musicState.title}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateRoomMusic({ action: musicState.isPlaying ? 'pause' : 'play' })
-                      }
-                      className="p-0.5 rounded text-zinc-300 hover:text-white"
-                      aria-label={musicState.isPlaying ? 'Pausar música' : 'Tocar música'}
-                    >
-                      {musicState.isPlaying ? (
-                        <Pause className="w-3 h-3" />
-                      ) : (
-                        <Play className="w-3 h-3" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMusicMuted((m) => !m)}
-                      className="p-0.5 rounded text-zinc-400 hover:text-white"
-                      aria-label={musicMuted ? 'Ativar música para mim' : 'Mutar música para mim'}
-                    >
-                      {musicMuted || isDeafened ? (
-                        <VolumeX className="w-3 h-3 text-red-400" />
-                      ) : (
-                        <Volume2 className="w-3 h-3 text-emerald-400" />
-                      )}
-                    </button>
-                  </div>
-                )}
-
                 {playingEntries.map((entry) => (
                   <div
                     key={entry.userCode}
@@ -957,7 +792,7 @@ export function RoomView({
                           type="button"
                           disabled={cooldownSec > 0}
                           onClick={() => onRequestFriendScreen(entry.userCode)}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors tabular-nums ${
                             cooldownSec > 0
                               ? 'bg-zinc-800 text-zinc-400 cursor-not-allowed'
                               : 'bg-white text-black hover:bg-zinc-200'
@@ -981,7 +816,7 @@ export function RoomView({
             {gameFeedback && (
               <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-950/40 border border-amber-500/35 text-[11px] text-amber-200">
                 <span>{gameFeedback}</span>
-                {gameMatch.suggestions.slice(0, 4).map((suggestion) => (
+                {gameMatch.suggestions.slice(0, 6).map((suggestion) => (
                   <button
                     key={suggestion}
                     type="button"
@@ -1187,22 +1022,32 @@ export function RoomView({
                 type="button"
                 onClick={() => setSidebarOpen((open) => !open)}
                 className="relative inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
-                title={sidebarOpen ? 'Recolher painel' : 'Abrir call, amigos e minichat'}
+                title={sidebarOpen ? 'Recolher painel' : 'Abrir call e minichat'}
               >
                 {sidebarOpen ? (
                   <PanelRightClose className="w-4 h-4" />
                 ) : (
                   <PanelRightOpen className="w-4 h-4" />
                 )}
-                <span className="hidden md:inline font-mono">
+                <span className="hidden md:inline font-mono tabular-nums">
                   {participants.length}
                   {maxParticipants !== null ? `/${maxParticipants}` : ''} na call
                 </span>
                 {!sidebarOpen && (unreadCount > 0 || incomingJoinRequests.length > 0) && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-white text-black text-[10px] font-mono font-bold">
+                  <span className="px-1.5 py-0.5 rounded-md bg-white text-black text-[10px] font-mono font-bold tabular-nums">
                     {unreadCount + incomingJoinRequests.length}
                   </span>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onLeaveRoom}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-500 transition-colors whitespace-nowrap shadow-sm"
+                title="Encerrar e sair da call"
+              >
+                <PhoneOff className="w-4 h-4 shrink-0" />
+                <span>Sair da call</span>
               </button>
             </div>
           </div>
@@ -1383,9 +1228,8 @@ export function RoomView({
                     const peerVol = peerVolumes[p.id] ?? 1;
                     const effectivePercent = peerMuted ? 0 : Math.round(peerVol * 100);
                     const normalizedCode = normalizeUserCode(p.userCode);
-                    const isAlreadyFriend = friendCodeSet.has(normalizedCode);
-                    const isFriendRequestSent = sentFriendRequestSet.has(normalizedCode);
-                    const canOwnerStyle = isAppOwner && !isQuickAccount && (isSelf || !p.isAppOwner);
+                    const canStyleParticipant =
+                      !isQuickAccount && (isSelf || (isAppOwner && !p.isAppOwner));
 
                     return (
                       <div
@@ -1450,27 +1294,6 @@ export function RoomView({
                           </button>
 
                           <div className="flex items-center gap-1 shrink-0">
-                            {!isQuickAccount && !isSelf && !isAlreadyFriend && p.userCode && (
-                              isFriendRequestSent ? (
-                                <span
-                                  className="p-1.5 rounded-lg bg-emerald-950/50 border border-emerald-700/40 text-emerald-300 cursor-default"
-                                  title={`Pedido de amizade enviado para ${p.nick}`}
-                                  aria-label={`Pedido de amizade enviado para ${p.nick}`}
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => addFriendByCode(p.userCode)}
-                                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-                                  title={`Enviar convite de amizade para ${p.nick}`}
-                                  aria-label={`Enviar convite de amizade para ${p.nick}`}
-                                >
-                                  <UserPlus className="w-3.5 h-3.5" />
-                                </button>
-                              )
-                            )}
 
                             {!isSelf && !p.isSharingScreen && p.userCode && (() => {
                               const until = screenRequestCooldowns?.[normalizedCode] ?? 0;
@@ -1506,8 +1329,8 @@ export function RoomView({
                               );
                             })()}
 
-                            {/* App Owner power: Open Any-Color & Style Studio */}
-                            {canOwnerStyle && (
+                            {/* Open Name Color & Effect Studio (self for anyone non-quick; App Owner for non-owner peers) */}
+                            {canStyleParticipant && (
                               <button
                                 type="button"
                                 onClick={() => setSelectedProfileParticipantId(p.id)}
@@ -1516,8 +1339,16 @@ export function RoomView({
                                     ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 hover:bg-purple-500/30'
                                     : 'text-zinc-400 hover:text-purple-300 hover:bg-zinc-800'
                                 }`}
-                                title={`Personalizar cor, efeito e tag de ${p.nick}`}
-                                aria-label={`Personalizar cor, efeito e tag de ${p.nick}`}
+                                title={
+                                  isSelf
+                                    ? 'Personalizar cor e efeito do seu nome'
+                                    : `Personalizar cor, efeito e tag de ${p.nick}`
+                                }
+                                aria-label={
+                                  isSelf
+                                    ? 'Personalizar cor e efeito do seu nome'
+                                    : `Personalizar cor, efeito e tag de ${p.nick}`
+                                }
                               >
                                 <Palette className="w-3.5 h-3.5" />
                               </button>
@@ -1828,7 +1659,10 @@ export function RoomView({
         initialAvatar={avatar}
         initialBanner={banner}
         initialBio={bio}
+        initialNameColor={selfEffectiveNameColor}
+        initialNameEffect={selfEffectiveNameEffect}
         appearOffline={appearOffline}
+        isAppOwner={isAppOwner}
         isQuickAccount={isQuickAccount}
         onClose={() => setProfileModalOpen(false)}
         onSave={handleProfileSave}
@@ -1844,16 +1678,8 @@ export function RoomView({
         isAppOwner={isAppOwner}
         isQuickAccount={isQuickAccount}
         hostId={hostId}
-        isAlreadyFriend={
-          selectedProfileParticipant
-            ? friendCodeSet.has(normalizeUserCode(selectedProfileParticipant.userCode))
-            : false
-        }
-        friendRequestSent={
-          selectedProfileParticipant
-            ? sentFriendRequestSet.has(normalizeUserCode(selectedProfileParticipant.userCode))
-            : false
-        }
+        isAlreadyFriend={false}
+        friendRequestSent={false}
         peerVolume={
           selectedProfileParticipant ? (peerVolumes[selectedProfileParticipant.id] ?? 1) : 1
         }
@@ -1868,7 +1694,6 @@ export function RoomView({
         })()}
         onClose={() => setSelectedProfileParticipantId(null)}
         onOpenSelfEditor={() => setProfileModalOpen(true)}
-        onAddFriend={addFriendByCode}
         onRequestScreen={onRequestFriendScreen}
         onTogglePeerMute={togglePeerMicMute}
         onChangePeerVolume={setPeerVolume}
@@ -1877,73 +1702,6 @@ export function RoomView({
         onKickParticipant={kickParticipant}
         onSetNameStyle={onSetParticipantNameStyle}
       />
-
-      <RoomMusicModal
-        isOpen={musicModalOpen}
-        musicState={musicState}
-        localVolume={musicVolume}
-        localMuted={musicMuted}
-        isDeafened={isDeafened}
-        onChangeLocalVolume={(vol) => {
-          setMusicVolume(vol);
-          if (vol > 0 && musicMuted) setMusicMuted(false);
-        }}
-        onToggleLocalMute={() => setMusicMuted((m) => !m)}
-        onUpdateRoomMusic={onUpdateRoomMusic}
-        onClose={() => setMusicModalOpen(false)}
-      />
-
-      {confirmGoHomeOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-go-home-title"
-        >
-          <div className="w-full max-w-sm rounded-2xl bg-[#0D0E13] border border-zinc-800 p-5 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <h2
-                  id="confirm-go-home-title"
-                  className="text-base font-display font-bold text-white"
-                >
-                  Sair da call e ir ao início?
-                </h2>
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  Você está em uma chamada ativa. Deseja encerrar a conexão com a sala e voltar para a tela inicial?
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setConfirmGoHomeOpen(false)}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
-                aria-label="Fechar aviso"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setConfirmGoHomeOpen(false)}
-                className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-semibold text-zinc-200 transition-colors"
-              >
-                Continuar na call
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmGoHomeOpen(false);
-                  onLeaveRoom();
-                }}
-                className="px-3.5 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold transition-colors"
-              >
-                Sair e ir ao início
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

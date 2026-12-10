@@ -17,22 +17,14 @@ import {
   X,
 } from 'lucide-react';
 import type { NameEffect, Participant } from '../types/room';
-import { getBannerStyle, sanitizeHexColor } from '../utils/avatar';
+import {
+  getBannerStyle,
+  NAME_COLOR_SWATCHES,
+  sanitizeHexColor,
+  sanitizePublicNameColor,
+} from '../utils/avatar';
 import { Avatar } from './Avatar';
 import { OwnerName } from './OwnerName';
-
-const QUICK_COLOR_SWATCHES = [
-  '#f87171', // vermelho
-  '#fb923c', // laranja
-  '#facc15', // amarelo
-  '#4ade80', // verde
-  '#22d3ee', // ciano
-  '#60a5fa', // azul
-  '#c084fc', // roxo dono
-  '#f472b6', // rosa
-  '#ffffff', // branco
-  '#fbbf24', // dourado
-];
 
 const QUICK_TAGS = ['VIP', 'MVP', 'Lenda', 'Mod', 'Criador'];
 
@@ -96,9 +88,11 @@ export function UserProfileModal({
 
   useEffect(() => {
     if (!isOpen || !participant) return;
-    const resolvedHex =
+    const allowAnyHex = isAppOwner && !isQuickAccount;
+    const rawColor =
       sanitizeHexColor(participant.nameColor) ??
       (participant.hasRedName ? '#f87171' : participant.isAppOwner ? '#c084fc' : null);
+    const resolvedHex = allowAnyHex ? rawColor : sanitizePublicNameColor(rawColor);
     setColorEnabled(Boolean(resolvedHex));
     setDraftColor(resolvedHex ?? '#f87171');
     setDraftEffect(
@@ -110,13 +104,17 @@ export function UserProfileModal({
     );
     setDraftTag(participant.nameTag ?? '');
     setCopiedCode(false);
-  }, [isOpen, participant]);
+  }, [isOpen, isAppOwner, isQuickAccount, participant]);
 
   if (!isOpen || !participant) return null;
 
   const isParticipantHost = participant.isHost || participant.id === hostId;
-  const canOwnerStyleTarget =
-    isAppOwner && !isQuickAccount && (isSelf || !participant.isAppOwner);
+  const canStyleSelf = isSelf && !isQuickAccount;
+  const canOwnerStyleOther =
+    isAppOwner && !isQuickAccount && !isSelf && !participant.isAppOwner;
+  const canStyleName = canStyleSelf || canOwnerStyleOther;
+  const canUseFreeColorPicker = isAppOwner && !isQuickAccount;
+  const canEditTag = isAppOwner && !isQuickAccount && (isSelf || !participant.isAppOwner);
   const effectivePercent = peerMuted ? 0 : Math.round(peerVolume * 100);
 
   const handleCopyCode = async () => {
@@ -381,14 +379,18 @@ export function UserProfileModal({
             </div>
           )}
 
-          {/* App Owner Any-Color & Style Studio */}
-          {canOwnerStyleTarget && onSetNameStyle && (
+          {/* Name Color & Effect Studio (all non-quick users for themselves; App Owner can also style & tag others) */}
+          {canStyleName && onSetNameStyle && (
             <div className="rounded-xl bg-[#070709] border border-purple-500/35 p-3.5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-purple-300">
                   <Palette className="w-3.5 h-3.5" />
                   <span>
-                    {isSelf ? 'Personalizar meu nome (Dono)' : 'Personalizar nome (Dono do app)'}
+                    {isSelf
+                      ? isAppOwner
+                        ? 'Personalizar meu nome (Dono)'
+                        : 'Personalizar cor do meu nome'
+                      : 'Personalizar nome (Dono do app)'}
                   </span>
                 </div>
                 <OwnerName
@@ -396,7 +398,7 @@ export function UserProfileModal({
                   isAppOwner={participant.isAppOwner}
                   nameColor={colorEnabled ? draftColor : null}
                   nameEffect={draftEffect}
-                  nameTag={draftTag.trim() || null}
+                  nameTag={canEditTag ? draftTag.trim() || null : participant.nameTag ?? null}
                   className="text-xs max-w-[140px]"
                 />
               </div>
@@ -404,23 +406,25 @@ export function UserProfileModal({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label
-                    htmlFor="owner-color-picker"
+                    htmlFor={canUseFreeColorPicker ? 'owner-color-picker' : undefined}
                     className="text-[11px] font-medium text-zinc-400"
                   >
-                    Escolher qualquer cor
+                    {canUseFreeColorPicker ? 'Escolher qualquer cor' : 'Cor do nome (opções disponíveis)'}
                   </label>
                   <div className="flex items-center gap-2">
-                    <input
-                      id="owner-color-picker"
-                      type="color"
-                      value={draftColor}
-                      onChange={(e) => {
-                        setDraftColor(e.target.value);
-                        setColorEnabled(true);
-                      }}
-                      className="w-8 h-6 rounded border border-zinc-700 bg-transparent cursor-pointer"
-                    />
-                    <span className="text-[11px] font-mono text-zinc-300 w-16 text-right">
+                    {canUseFreeColorPicker && (
+                      <input
+                        id="owner-color-picker"
+                        type="color"
+                        value={draftColor}
+                        onChange={(e) => {
+                          setDraftColor(e.target.value);
+                          setColorEnabled(true);
+                        }}
+                        className="w-8 h-6 rounded border border-zinc-700 bg-transparent cursor-pointer"
+                      />
+                    )}
+                    <span className="text-[11px] font-mono text-zinc-300 text-right">
                       {draftEffect === 'rainbow'
                         ? 'Arco-íris'
                         : colorEnabled
@@ -431,7 +435,7 @@ export function UserProfileModal({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {QUICK_COLOR_SWATCHES.map((swatch) => {
+                  {NAME_COLOR_SWATCHES.map((swatch) => {
                     const active = colorEnabled && draftColor.toLowerCase() === swatch;
                     return (
                       <button
@@ -480,40 +484,42 @@ export function UserProfileModal({
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="owner-name-tag"
-                    className="text-[11px] font-medium text-zinc-400"
-                  >
-                    Tag ao lado do nome (opcional)
-                  </label>
-                  <span className="text-[10px] font-mono text-zinc-500">
-                    {draftTag.length}/12
-                  </span>
-                </div>
-                <input
-                  id="owner-name-tag"
-                  type="text"
-                  value={draftTag}
-                  onChange={(e) => setDraftTag(e.target.value.slice(0, 12))}
-                  maxLength={12}
-                  placeholder="Ex: VIP, MVP, Lenda..."
-                  className="w-full px-3 py-1.5 rounded-lg bg-[#0D0E13] border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500"
-                />
-                <div className="flex flex-wrap gap-1">
-                  {QUICK_TAGS.map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => setDraftTag(tag)}
-                      className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300 hover:text-white hover:border-zinc-600 transition-colors"
+              {canEditTag && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="owner-name-tag"
+                      className="text-[11px] font-medium text-zinc-400"
                     >
-                      {tag}
-                    </button>
-                  ))}
+                      Tag ao lado do nome (opcional)
+                    </label>
+                    <span className="text-[10px] font-mono text-zinc-500">
+                      {draftTag.length}/12
+                    </span>
+                  </div>
+                  <input
+                    id="owner-name-tag"
+                    type="text"
+                    value={draftTag}
+                    onChange={(e) => setDraftTag(e.target.value.slice(0, 12))}
+                    maxLength={12}
+                    placeholder="Ex: VIP, MVP, Lenda..."
+                    className="w-full px-3 py-1.5 rounded-lg bg-[#0D0E13] border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500"
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {QUICK_TAGS.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => setDraftTag(tag)}
+                        className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300 hover:text-white hover:border-zinc-600 transition-colors"
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="flex items-center justify-between gap-2 pt-1">
                 <button
@@ -521,11 +527,13 @@ export function UserProfileModal({
                   onClick={() => {
                     setColorEnabled(false);
                     setDraftEffect('none');
-                    setDraftTag('');
+                    if (canEditTag) {
+                      setDraftTag('');
+                    }
                     onSetNameStyle(participant.id, {
                       nameColor: null,
                       nameEffect: 'none',
-                      nameTag: null,
+                      nameTag: canEditTag ? null : participant.nameTag ?? null,
                     });
                   }}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
@@ -540,7 +548,11 @@ export function UserProfileModal({
                     onSetNameStyle(participant.id, {
                       nameColor: colorEnabled ? draftColor : null,
                       nameEffect: draftEffect,
-                      nameTag: draftTag.trim() ? draftTag.trim().slice(0, 12) : null,
+                      nameTag: canEditTag
+                        ? draftTag.trim()
+                          ? draftTag.trim().slice(0, 12)
+                          : null
+                        : participant.nameTag ?? null,
                     })
                   }
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold transition-colors"
