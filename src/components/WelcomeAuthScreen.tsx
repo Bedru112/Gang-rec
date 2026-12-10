@@ -19,6 +19,7 @@ import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import {
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
+  type AppTheme,
   type LocalSavedAccountSlot,
   type OAuthProvider,
   type SavedAccountProfile,
@@ -26,6 +27,7 @@ import {
 import { Avatar } from './Avatar';
 import type { LegalTab } from './LegalModal';
 import { OwnerName } from './OwnerName';
+import { ThemeSwitcher } from './ThemeSwitcher';
 
 interface WelcomeAuthScreenProps {
   account: SavedAccountProfile | null;
@@ -49,6 +51,8 @@ interface WelcomeAuthScreenProps {
   onDismissSetupPrompt: () => void;
   onOpenLegal: (tab: LegalTab) => void;
   onReopenCookieBanner: () => void;
+  theme: AppTheme;
+  onChangeTheme: (theme: AppTheme) => void;
 }
 
 function DiscordIcon({ className = 'w-4 h-4' }: { className?: string }) {
@@ -79,6 +83,8 @@ export function WelcomeAuthScreen({
   onDismissSetupPrompt,
   onOpenLegal,
   onReopenCookieBanner,
+  theme,
+  onChangeTheme,
 }: WelcomeAuthScreenProps) {
   const [mode, setMode] = useState<'create' | 'login'>('create');
   const [showAddAccountForm, setShowAddAccountForm] = useState(false);
@@ -247,6 +253,8 @@ export function WelcomeAuthScreen({
                         <OwnerName
                           nick={slot.nick}
                           isAppOwner={slot.isAppOwner}
+                          hasRedName={slot.hasRedName}
+                          hasDiscord={slot.kind === 'discord' || Boolean(slot.providers.discord)}
                           className="text-xs sm:text-sm font-semibold text-white"
                         />
                         {isCurrent && (
@@ -373,11 +381,14 @@ export function WelcomeAuthScreen({
             </span>
           </div>
 
-          {invitedRoomCode && (
-            <div className="px-3 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
-              Convite para sala <span className="font-mono font-semibold text-white">{invitedRoomCode}</span>
-            </div>
-          )}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {invitedRoomCode && (
+              <div className="px-3 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
+                Convite para sala <span className="font-mono font-semibold text-white">{invitedRoomCode}</span>
+              </div>
+            )}
+            <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
+          </div>
         </div>
       </header>
 
@@ -423,6 +434,8 @@ export function WelcomeAuthScreen({
                       <OwnerName
                         nick={account.nick || discord?.name || 'Convidado'}
                         isAppOwner={account.isAppOwner}
+                        hasRedName={account.hasRedName}
+                        hasDiscord={Boolean(account.providers.discord)}
                         className="text-base font-semibold text-white"
                       />
                       {account.bio && (

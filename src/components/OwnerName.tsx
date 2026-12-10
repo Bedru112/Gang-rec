@@ -1,26 +1,70 @@
 interface OwnerNameProps {
   nick: string;
   isAppOwner?: boolean;
+  hasRedName?: boolean;
+  hasDiscord?: boolean;
   className?: string;
 }
 
-export function OwnerName({ nick, isAppOwner = false, className = '' }: OwnerNameProps) {
-  if (!isAppOwner) {
-    return <span className={`truncate ${className}`}>{nick}</span>;
+function DiscordLogoBadge() {
+  return (
+    <span
+      title="Logado com Discord"
+      className="inline-flex items-center shrink-0 text-[#5865F2]"
+    >
+      <svg
+        className="w-3.5 h-3.5"
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        aria-label="Logado com Discord"
+      >
+        <path d="M19.27 5.33C17.94 4.71 16.5 4.26 15 4a.09.09 0 0 0-.07.03c-.18.33-.39.76-.53 1.09a16.09 16.09 0 0 0-4.8 0c-.14-.34-.35-.76-.54-1.09-.01-.02-.04-.03-.07-.03-1.5.26-2.93.71-4.27 1.33-.01 0-.02.01-.03.02-2.72 4.07-3.47 8.03-3.1 11.95 0 .02.01.04.03.05 1.8 1.32 3.53 2.12 5.24 2.65.03.01.06 0 .07-.02.4-.55.76-1.13 1.07-1.74.02-.04 0-.08-.04-.09-.57-.22-1.11-.48-1.64-.78-.04-.02-.04-.08-.01-.11.11-.08.22-.17.33-.25.02-.02.05-.02.07-.01 3.44 1.57 7.15 1.57 10.55 0 .02-.01.05-.01.07.01.11.09.22.17.33.26.04.03.04.09-.01.11-.52.31-1.07.56-1.64.78-.04.01-.05.06-.04.09.32.61.68 1.19 1.07 1.74.03.02.06.03.09.02 1.72-.53 3.45-1.33 5.25-2.65.02-.01.03-.03.03-.05.44-4.53-.73-8.46-3.1-11.95-.01-.01-.02-.02-.04-.02zM8.52 14.91c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12 0 1.17-.84 2.12-1.89 2.12zm6.97 0c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12 0 1.17-.83 2.12-1.89 2.12z" />
+      </svg>
+    </span>
+  );
+}
+
+export function OwnerName({
+  nick,
+  isAppOwner = false,
+  hasRedName = false,
+  hasDiscord = false,
+  className = '',
+}: OwnerNameProps) {
+  if (isAppOwner) {
+    return (
+      <span
+        title="dono do app"
+        className={`relative inline-flex items-center gap-1 min-w-0 max-w-full group/owner cursor-default align-bottom ${className}`}
+      >
+        <span className="text-purple-400 font-semibold truncate">{nick}</span>
+        {hasDiscord && <DiscordLogoBadge />}
+        <span
+          role="tooltip"
+          className="pointer-events-none opacity-0 group-hover/owner:opacity-100 transition-opacity duration-150 absolute left-0 bottom-full mb-1.5 z-50 px-2 py-0.5 rounded-md bg-purple-950 border border-purple-500/50 text-purple-200 text-[10px] font-semibold whitespace-nowrap shadow-lg"
+        >
+          dono do app
+        </span>
+      </span>
+    );
+  }
+
+  if (hasRedName) {
+    return (
+      <span
+        title="Nome vermelho"
+        className={`inline-flex items-center gap-1 min-w-0 max-w-full align-bottom ${className}`}
+      >
+        <span className="gang-red-name truncate">{nick}</span>
+        {hasDiscord && <DiscordLogoBadge />}
+      </span>
+    );
   }
 
   return (
-    <span
-      title="dono do app"
-      className={`relative inline-flex items-center group/owner cursor-default ${className}`}
-    >
-      <span className="text-purple-400 font-semibold truncate">{nick}</span>
-      <span
-        role="tooltip"
-        className="pointer-events-none opacity-0 group-hover/owner:opacity-100 transition-opacity duration-150 absolute left-0 bottom-full mb-1.5 z-50 px-2 py-0.5 rounded-md bg-purple-950 border border-purple-500/50 text-purple-200 text-[10px] font-semibold whitespace-nowrap shadow-lg"
-      >
-        dono do app
-      </span>
+    <span className={`inline-flex items-center gap-1 min-w-0 max-w-full align-bottom ${className}`}>
+      <span className="truncate">{nick}</span>
+      {hasDiscord && <DiscordLogoBadge />}
     </span>
   );
 }

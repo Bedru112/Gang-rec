@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type {
-  ChatMessage,
-  ClientToServerMessage,
-  FriendProfile,
-  IncomingFriendRequest,
-  IncomingJoinRequest,
-  IncomingRoomInvite,
-  IncomingScreenRequest,
-  JoinSource,
-  Participant,
-  PublicRoomItem,
-  ScreenQualityPreset,
-  ServerToClientMessage,
+import {
+  SCREEN_REACTION_EMOJIS,
+  type ChatMessage,
+  type ClientToServerMessage,
+  type FriendProfile,
+  type IncomingFriendRequest,
+  type IncomingJoinRequest,
+  type IncomingRoomInvite,
+  type IncomingScreenRequest,
+  type JoinSource,
+  type Participant,
+  type PublicRoomItem,
+  type ScreenQualityPreset,
+  type ScreenReaction,
+  type ServerToClientMessage,
 } from '../types/room';
 import { normalizeUserCode } from '../utils/avatar';
 import {
@@ -50,6 +52,8 @@ const FRIENDS_STORAGE_KEY = 'gangrec_friends_v1';
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting';
 export type JoinStatus = 'idle' | 'pending' | 'joined' | 'declined';
 
+const SCREEN_REQUEST_COOLDOWN_MS = 15_000;
+
 interface PeerEntry {
   pc: RTCPeerConnection;
   makingOffer: boolean;
@@ -63,26 +67,80 @@ interface PeerEntry {
 }
 
 function getScreenBitrateBps(preset: ScreenQualityPreset): number {
-  if (preset === '1080p60') return 3_000_000;
-  if (preset === '1080p30') return 2_000_000;
-  return 1_200_000;
+  if (preset === '1080p60') return 3_800_000;
+  if (preset === '1080p30') return 2_500_000;
+  return 1_800_000;
+}
+
+function getScreenTargetFps(preset: ScreenQualityPreset): number {
+  return preset === '1080p60' ? 60 : 30;
+}
+
+function applyPreferredVideoCodecs(pc: RTCPeerConnection) {
+  try {
+    if (typeof RTCRtpSender === 'undefined' || typeof RTCRtpSender.getCapabilities !== 'function') {
+      return;
+    }
+    const caps = RTCRtpSender.getCapabilities('video');
+    if (!caps?.codecs || caps.codecs.length === 0) return;
+
+    const getPriority = (mimeType: string) => {
+      const m = mimeType.toLowerCase();
+      if (m === 'video/h264') return 0;
+      if (m === 'video/vp8') return 1;
+      if (m === 'video/vp9') return 2;
+      if (m === 'video/av1') return 3;
+      return 4;
+    };
+
+    const sorted = [...caps.codecs].sort((a, b) => getPriority(a.mimeType) - getPriority(b.mimeType));
+    for (const transceiver of pc.getTransceivers()) {
+      if (
+        (transceiver.sender.track?.kind === 'video' || transceiver.receiver.track?.kind === 'video') &&
+        typeof transceiver.setCodecPreferences === 'function'
+      ) {
+        try {
+          transceiver.setCodecPreferences(sorted);
+        } catch {
+          // Ignore unsupported codec subset on specific transceivers
+        }
+      }
+    }
+  } catch {
+    // Ignore if browser rejects codec preference reordering
+  }
 }
 
 async function applyVideoSenderLimits(
   sender: RTCRtpSender,
   maxBitrate: number,
-  maxFramerate?: number
+  maxFramerate?: number,
+  options?: {
+    degradationPreference?: RTCDegradationPreference;
+    scaleResolutionDownBy?: number;
+    highPriority?: boolean;
+  }
 ) {
   try {
     const params = sender.getParameters();
     if (!params.encodings || params.encodings.length === 0) {
       params.encodings = [{}];
     }
-    params.encodings[0].maxBitrate = maxBitrate;
+    const enc = params.encodings[0] as RTCRtpEncodingParameters & { networkPriority?: string };
+    enc.maxBitrate = maxBitrate;
     if (maxFramerate) {
-      params.encodings[0].maxFramerate = maxFramerate;
+      enc.maxFramerate = maxFramerate;
     }
-    params.degradationPreference = 'balanced';
+    if (options?.scaleResolutionDownBy && options.scaleResolutionDownBy >= 1) {
+      enc.scaleResolutionDownBy = options.scaleResolutionDownBy;
+    } else {
+      enc.scaleResolutionDownBy = 1;
+    }
+    if (options?.highPriority) {
+      enc.priority = 'high';
+      enc.networkPriority = 'high';
+    }
+    params.degradationPreference = options?.degradationPreference ?? 'balanced';
     await sender.setParameters(params);
   } catch {
     // Ignore if browser rejects parameter update
@@ -132,6 +190,8 @@ function areFriendListsEqual(a: FriendProfile[], b: FriendProfile[]): boolean {
       fa.avatar !== fb.avatar ||
       (fa.bio ?? null) !== (fb.bio ?? null) ||
       fa.isAppOwner !== fb.isAppOwner ||
+      Boolean(fa.hasRedName) !== Boolean(fb.hasRedName) ||
+      Boolean(fa.hasDiscord) !== Boolean(fb.hasDiscord) ||
       fa.online !== fb.online ||
       fa.currentRoomId !== fb.currentRoomId ||
       fa.currentGame !== fb.currentGame ||
@@ -260,6 +320,7 @@ export function useGangRoom({
   const [incomingInvites, setIncomingInvites] = useState<IncomingRoomInvite[]>([]);
   const [incomingJoinRequests, setIncomingJoinRequests] = useState<IncomingJoinRequest[]>([]);
   const [incomingScreenRequests, setIncomingScreenRequests] = useState<IncomingScreenRequest[]>([]);
+  const [screenRequestCooldowns, setScreenRequestCooldowns] = useState<Record<string, number>>({});
 
   const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
   const [hasLocalScreenAudio, setHasLocalScreenAudio] = useState(false);
@@ -268,6 +329,7 @@ export function useGangRoom({
   const [isDeafened, setIsDeafened] = useState(false);
   const [screenQuality, setScreenQuality] = useState<ScreenQualityPreset>('720p30');
   const [remoteStreamsByPeer, setRemoteStreamsByPeer] = useState<Record<string, MediaStream[]>>({});
+  const [screenReactions, setScreenReactions] = useState<ScreenReaction[]>([]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const selfIdRef = useRef<string | null>(null);
@@ -298,6 +360,12 @@ export function useGangRoom({
   const lastRegisteredCodeRef = useRef(userCode);
   const lastRegisteredQuickRef = useRef(isQuickAccount);
   const lastRegisteredAuthTokenRef = useRef(authToken);
+  const screenRequestCooldownsRef = useRef<Record<string, number>>({});
+  const screenAdaptiveStepRef = useRef<number>(0);
+  const screenCongestionTicksRef = useRef<number>(0);
+  const screenRecoveryTicksRef = useRef<number>(0);
+  const adaptiveNoticeShownRef = useRef<boolean>(false);
+  const reactionTimersRef = useRef<Map<string, number>>(new Map());
 
   roomIdRef.current = roomId;
   joinSourceRef.current = joinSource;
@@ -406,6 +474,11 @@ export function useGangRoom({
       localMicRef.current = null;
       setLocalMicStream(null);
     }
+    for (const timer of reactionTimersRef.current.values()) {
+      clearTimeout(timer);
+    }
+    reactionTimersRef.current.clear();
+    setScreenReactions([]);
     setParticipants([]);
     setMessages([]);
     setIncomingJoinRequests([]);
@@ -420,70 +493,128 @@ export function useGangRoom({
     setScreenBlockedByIframe(false);
   }, [removePeer]);
 
-  const syncLocalTracksToPeer = useCallback((entry: PeerEntry) => {
-    const { pc } = entry;
+  const applyScreenEncodingForStep = useCallback((sender: RTCRtpSender, step: number) => {
+    const preset = screenQualityRef.current;
+    const baseBitrate = getScreenBitrateBps(preset);
+    const baseFps = getScreenTargetFps(preset);
+    const degradation: RTCDegradationPreference =
+      preset === '1080p60' ? 'maintain-framerate' : 'balanced';
 
-    const screen = localScreenRef.current;
-    for (const sender of entry.screenSenders) {
-      try {
-        pc.removeTrack(sender);
-      } catch {
-        // ignore
-      }
+    if (step >= 2) {
+      void applyVideoSenderLimits(sender, Math.round(baseBitrate * 0.55), 24, {
+        degradationPreference: 'balanced',
+        scaleResolutionDownBy: preset === '720p30' ? 1.25 : 1.5,
+        highPriority: true,
+      });
+      return;
     }
-    entry.screenSenders = [];
-    if (screen) {
-      const bitrate = getScreenBitrateBps(screenQualityRef.current);
-      const maxFps = screenQualityRef.current === '1080p60' ? 60 : 30;
-      for (const track of screen.getTracks()) {
-        if (track.readyState === 'live') {
-          const sender = pc.addTrack(track, screen);
-          entry.screenSenders.push(sender);
-          if (track.kind === 'video') {
-            void applyVideoSenderLimits(sender, bitrate, maxFps);
-          } else if (track.kind === 'audio') {
-            void applyAudioSenderLimits(sender, 128_000);
+    if (step === 1) {
+      void applyVideoSenderLimits(sender, Math.round(baseBitrate * 0.75), Math.min(baseFps, 30), {
+        degradationPreference: 'balanced',
+        scaleResolutionDownBy: preset === '720p30' ? 1 : 1.25,
+        highPriority: true,
+      });
+      return;
+    }
+    void applyVideoSenderLimits(sender, baseBitrate, baseFps, {
+      degradationPreference: degradation,
+      scaleResolutionDownBy: 1,
+      highPriority: true,
+    });
+  }, []);
+
+  const enforcePeerSenderLimits = useCallback(
+    (entry: PeerEntry) => {
+      const step = screenAdaptiveStepRef.current;
+      for (const sender of entry.screenSenders) {
+        if (sender.track?.kind === 'video') {
+          applyScreenEncodingForStep(sender, step);
+        } else if (sender.track?.kind === 'audio') {
+          void applyAudioSenderLimits(sender, 128_000);
+        }
+      }
+      for (const sender of entry.cameraSenders) {
+        if (sender.track?.kind === 'video') {
+          void applyVideoSenderLimits(sender, 450_000, 24, {
+            degradationPreference: 'balanced',
+            scaleResolutionDownBy: 1,
+          });
+        }
+      }
+    },
+    [applyScreenEncodingForStep]
+  );
+
+  const syncLocalTracksToPeer = useCallback(
+    (entry: PeerEntry) => {
+      const { pc } = entry;
+
+      const screen = localScreenRef.current;
+      for (const sender of entry.screenSenders) {
+        try {
+          pc.removeTrack(sender);
+        } catch {
+          // ignore
+        }
+      }
+      entry.screenSenders = [];
+      if (screen) {
+        const step = screenAdaptiveStepRef.current;
+        for (const track of screen.getTracks()) {
+          if (track.readyState === 'live') {
+            const sender = pc.addTrack(track, screen);
+            entry.screenSenders.push(sender);
+            if (track.kind === 'video') {
+              applyScreenEncodingForStep(sender, step);
+            } else if (track.kind === 'audio') {
+              void applyAudioSenderLimits(sender, 128_000);
+            }
           }
         }
       }
-    }
 
-    const camera = localCameraRef.current;
-    for (const sender of entry.cameraSenders) {
-      try {
-        pc.removeTrack(sender);
-      } catch {
-        // ignore
-      }
-    }
-    entry.cameraSenders = [];
-    if (camera) {
-      for (const track of camera.getVideoTracks()) {
-        if (track.readyState === 'live') {
-          const sender = pc.addTrack(track, camera);
-          entry.cameraSenders.push(sender);
-          void applyVideoSenderLimits(sender, 450_000, 24);
+      const camera = localCameraRef.current;
+      for (const sender of entry.cameraSenders) {
+        try {
+          pc.removeTrack(sender);
+        } catch {
+          // ignore
         }
       }
-    }
-
-    const mic = localMicRef.current;
-    for (const sender of entry.micSenders) {
-      try {
-        pc.removeTrack(sender);
-      } catch {
-        // ignore
-      }
-    }
-    entry.micSenders = [];
-    if (mic) {
-      for (const track of mic.getAudioTracks()) {
-        if (track.readyState === 'live') {
-          entry.micSenders.push(pc.addTrack(track, mic));
+      entry.cameraSenders = [];
+      if (camera) {
+        for (const track of camera.getVideoTracks()) {
+          if (track.readyState === 'live') {
+            const sender = pc.addTrack(track, camera);
+            entry.cameraSenders.push(sender);
+            void applyVideoSenderLimits(sender, 450_000, 24, {
+              degradationPreference: 'balanced',
+            });
+          }
         }
       }
-    }
-  }, []);
+
+      const mic = localMicRef.current;
+      for (const sender of entry.micSenders) {
+        try {
+          pc.removeTrack(sender);
+        } catch {
+          // ignore
+        }
+      }
+      entry.micSenders = [];
+      if (mic) {
+        for (const track of mic.getAudioTracks()) {
+          if (track.readyState === 'live') {
+            entry.micSenders.push(pc.addTrack(track, mic));
+          }
+        }
+      }
+
+      applyPreferredVideoCodecs(pc);
+    },
+    [applyScreenEncodingForStep]
+  );
 
   const negotiatePeer = useCallback(
     async (peerId: string, entry: PeerEntry) => {
@@ -496,7 +627,9 @@ export function useGangRoom({
       try {
         entry.makingOffer = true;
         entry.pendingNegotiation = false;
+        applyPreferredVideoCodecs(pc);
         await pc.setLocalDescription();
+        enforcePeerSenderLimits(entry);
         if (pc.localDescription) {
           sendWs({
             type: 'rtc:signal',
@@ -519,7 +652,7 @@ export function useGangRoom({
         }
       }
     },
-    [sendWs]
+    [enforcePeerSenderLimits, sendWs]
   );
 
   const getOrCreatePeer = useCallback(
@@ -559,6 +692,11 @@ export function useGangRoom({
       pc.oniceconnectionstatechange = () => {
         if (pc.iceConnectionState === 'failed') {
           pc.restartIce();
+        } else if (
+          pc.iceConnectionState === 'connected' ||
+          pc.iceConnectionState === 'completed'
+        ) {
+          enforcePeerSenderLimits(entry);
         }
       };
 
@@ -625,7 +763,7 @@ export function useGangRoom({
 
       return entry;
     },
-    [negotiatePeer, sendWs, syncLocalTracksToPeer]
+    [enforcePeerSenderLimits, negotiatePeer, sendWs, syncLocalTracksToPeer]
   );
 
   const handleRtcSignal = useCallback(
@@ -676,7 +814,9 @@ export function useGangRoom({
           }
 
           if (description.type === 'offer') {
+            applyPreferredVideoCodecs(pc);
             await pc.setLocalDescription();
+            enforcePeerSenderLimits(entry);
             if (pc.localDescription) {
               sendWs({
                 type: 'rtc:signal',
@@ -689,6 +829,8 @@ export function useGangRoom({
                 },
               });
             }
+          } else if (description.type === 'answer') {
+            enforcePeerSenderLimits(entry);
           }
 
           if (entry.pendingNegotiation && pc.signalingState === 'stable') {
@@ -717,6 +859,10 @@ export function useGangRoom({
   );
 
   const stopScreenShare = useCallback(() => {
+    screenAdaptiveStepRef.current = 0;
+    screenCongestionTicksRef.current = 0;
+    screenRecoveryTicksRef.current = 0;
+    adaptiveNoticeShownRef.current = false;
     const current = localScreenRef.current;
     if (current) {
       for (const track of current.getTracks()) {
@@ -848,11 +994,16 @@ export function useGangRoom({
           };
         }
 
+        screenAdaptiveStepRef.current = 0;
+        screenCongestionTicksRef.current = 0;
+        screenRecoveryTicksRef.current = 0;
+        adaptiveNoticeShownRef.current = false;
+
         const videoTrack = stream.getVideoTracks()[0];
         let displaySurface: string | undefined;
         if (videoTrack) {
           try {
-            videoTrack.contentHint = 'detail';
+            videoTrack.contentHint = targetPreset === '1080p60' ? 'motion' : 'detail';
           } catch {
             // Ignore unsupported hint
           }
@@ -875,8 +1026,6 @@ export function useGangRoom({
           }
         }
 
-        const bitrate = getScreenBitrateBps(targetPreset);
-        const maxFps = targetPreset === '1080p60' ? 60 : 30;
         for (const entry of peersRef.current.values()) {
           for (const sender of entry.screenSenders) {
             try {
@@ -890,11 +1039,12 @@ export function useGangRoom({
             const sender = entry.pc.addTrack(track, stream);
             entry.screenSenders.push(sender);
             if (track.kind === 'video') {
-              void applyVideoSenderLimits(sender, bitrate, maxFps);
+              applyScreenEncodingForStep(sender, 0);
             } else if (track.kind === 'audio') {
               void applyAudioSenderLimits(sender, 128_000);
             }
           }
+          applyPreferredVideoCodecs(entry.pc);
         }
 
         if (!hasAudio) {
@@ -940,7 +1090,7 @@ export function useGangRoom({
         return false;
       }
     },
-    [onAutoSetGame, sendWs, showNotice, stopScreenShare, syncMediaStateToServer]
+    [applyScreenEncodingForStep, onAutoSetGame, sendWs, showNotice, stopScreenShare, syncMediaStateToServer]
   );
 
   const detectOpenGame = useCallback(async () => {
@@ -1331,12 +1481,30 @@ export function useGangRoom({
 
   const requestFriendScreenShare = useCallback(
     (friendCode: string, targetRoomId?: string | null) => {
+      const normalized = normalizeUserCode(friendCode);
+      if (!normalized) return;
+      const now = Date.now();
+      const until = screenRequestCooldownsRef.current[normalized] ?? 0;
+      if (until > now) {
+        const remaining = Math.max(1, Math.ceil((until - now) / 1000));
+        setFriendFeedback({
+          type: 'error',
+          text: `Aguarde ${remaining}s para pedir a tela desse usuário novamente.`,
+        });
+        showNotice(`Aguarde ${remaining}s antes de pedir a tela novamente.`);
+        return;
+      }
+      const nextUntil = now + SCREEN_REQUEST_COOLDOWN_MS;
+      const nextMap = { ...screenRequestCooldownsRef.current, [normalized]: nextUntil };
+      screenRequestCooldownsRef.current = nextMap;
+      setScreenRequestCooldowns(nextMap);
+
       sendWs({
         type: 'friend:request-screen',
-        payload: { friendCode, roomId: targetRoomId ?? roomIdRef.current },
+        payload: { friendCode: normalized, roomId: targetRoomId ?? roomIdRef.current },
       });
     },
-    [sendWs]
+    [sendWs, showNotice]
   );
 
   const dismissScreenRequest = useCallback((requestId: string) => {
@@ -1415,6 +1583,31 @@ export function useGangRoom({
       sendWs({
         type: 'room:kick-participant',
         payload: { targetParticipantId },
+      });
+    },
+    [sendWs]
+  );
+
+  const setParticipantRedName = useCallback(
+    (targetParticipantId: string, enabled: boolean) => {
+      sendWs({
+        type: 'room:set-red-name',
+        payload: { targetParticipantId, enabled },
+      });
+    },
+    [sendWs]
+  );
+
+  const sendScreenReaction = useCallback(
+    (emoji: string, targetOwnerId?: string | null) => {
+      if (!roomIdRef.current) return;
+      if (!(SCREEN_REACTION_EMOJIS as readonly string[]).includes(emoji)) return;
+      sendWs({
+        type: 'room:screen-reaction',
+        payload: {
+          emoji,
+          targetOwnerId: targetOwnerId ?? null,
+        },
       });
     },
     [sendWs]
@@ -1586,6 +1779,12 @@ export function useGangRoom({
         if (msg.type === 'friend:screen-requested') {
           const req = msg.payload.request;
           setIncomingScreenRequests((prev) => {
+            const existingIdx = prev.findIndex((r) => r.fromUserCode === req.fromUserCode);
+            if (existingIdx !== -1) {
+              const copy = [...prev];
+              copy[existingIdx] = req;
+              return copy;
+            }
             if (prev.some((r) => r.id === req.id)) return prev;
             playScreenNudgeSound();
             return [req, ...prev];
@@ -1720,7 +1919,7 @@ export function useGangRoom({
           if (updated.id !== selfIdRef.current) {
             setRemoteStreamsByPeer((prev) => {
               const streams = prev[updated.id];
-              if (!streams) return prev;
+              if (!streams || streams.length === 0) return prev;
               const filtered = streams.filter((s) => {
                 if (updated.screenStreamId && s.id === updated.screenStreamId) {
                   return updated.isSharingScreen && s.getTracks().some((t) => t.readyState === 'live');
@@ -1736,6 +1935,7 @@ export function useGangRoom({
                 if (!hasVideo && !updated.isMicOn) return false;
                 return s.getTracks().some((t) => t.readyState === 'live');
               });
+              if (filtered.length === streams.length) return prev;
               return { ...prev, [updated.id]: filtered };
             });
           }
@@ -1758,6 +1958,21 @@ export function useGangRoom({
             if (prev.some((m) => m.id === chatMsg.id)) return prev;
             return [...prev, chatMsg];
           });
+          return;
+        }
+
+        if (msg.type === 'room:screen-reaction') {
+          const reaction = msg.payload.reaction;
+          setScreenReactions((prev) => {
+            if (prev.some((r) => r.id === reaction.id)) return prev;
+            const next = [...prev, reaction];
+            return next.length > 24 ? next.slice(next.length - 24) : next;
+          });
+          const timer = window.setTimeout(() => {
+            reactionTimersRef.current.delete(reaction.id);
+            setScreenReactions((prev) => prev.filter((r) => r.id !== reaction.id));
+          }, 2550);
+          reactionTimersRef.current.set(reaction.id, timer);
           return;
         }
 
@@ -1932,6 +2147,117 @@ export function useGangRoom({
     [sendWs]
   );
 
+  useEffect(() => {
+    const activeCooldownEntries = Object.values(screenRequestCooldowns).some(
+      (until) => until > Date.now()
+    );
+    if (!activeCooldownEntries) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const next: Record<string, number> = {};
+      let changed = false;
+      for (const [code, until] of Object.entries(screenRequestCooldownsRef.current)) {
+        if (until > now) {
+          next[code] = until;
+        } else {
+          changed = true;
+        }
+      }
+      if (changed) {
+        screenRequestCooldownsRef.current = next;
+      }
+      setScreenRequestCooldowns(next);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [screenRequestCooldowns]);
+
+  useEffect(() => {
+    if (!localScreenStream) return;
+    let cancelled = false;
+    const monitorTimer = window.setInterval(() => {
+      if (cancelled) return;
+      void (async () => {
+        let congested = false;
+        let hasConnectedPeer = false;
+
+        for (const entry of peersRef.current.values()) {
+          if (entry.pc.connectionState !== 'connected' && entry.pc.iceConnectionState !== 'connected') {
+            continue;
+          }
+          for (const sender of entry.screenSenders) {
+            if (sender.track?.kind !== 'video') continue;
+            hasConnectedPeer = true;
+            try {
+              const stats = await sender.getStats();
+              stats.forEach((report) => {
+                if (report.type === 'outbound-rtp') {
+                  const r = report as RTCOutboundRtpStreamStats & {
+                    qualityLimitationReason?: string;
+                    framesPerSecond?: number;
+                  };
+                  if (
+                    r.qualityLimitationReason === 'cpu' ||
+                    r.qualityLimitationReason === 'bandwidth' ||
+                    (typeof r.framesPerSecond === 'number' && r.framesPerSecond > 0 && r.framesPerSecond < 14)
+                  ) {
+                    congested = true;
+                  }
+                }
+              });
+            } catch {
+              // Ignore stats read error
+            }
+          }
+        }
+
+        if (!hasConnectedPeer || cancelled) return;
+
+        if (congested) {
+          screenRecoveryTicksRef.current = 0;
+          screenCongestionTicksRef.current += 1;
+          if (screenCongestionTicksRef.current >= 2 && screenAdaptiveStepRef.current < 2) {
+            const nextStep = screenAdaptiveStepRef.current + 1;
+            screenAdaptiveStepRef.current = nextStep;
+            screenCongestionTicksRef.current = 0;
+            for (const entry of peersRef.current.values()) {
+              for (const sender of entry.screenSenders) {
+                if (sender.track?.kind === 'video') {
+                  applyScreenEncodingForStep(sender, nextStep);
+                }
+              }
+            }
+            if (!adaptiveNoticeShownRef.current) {
+              adaptiveNoticeShownRef.current = true;
+              showNotice('Ajustamos o envio da tela automaticamente para evitar travamentos.');
+            }
+          }
+        } else {
+          screenCongestionTicksRef.current = 0;
+          if (screenAdaptiveStepRef.current > 0) {
+            screenRecoveryTicksRef.current += 1;
+            if (screenRecoveryTicksRef.current >= 4) {
+              const nextStep = screenAdaptiveStepRef.current - 1;
+              screenAdaptiveStepRef.current = nextStep;
+              screenRecoveryTicksRef.current = 0;
+              for (const entry of peersRef.current.values()) {
+                for (const sender of entry.screenSenders) {
+                  if (sender.track?.kind === 'video') {
+                    applyScreenEncodingForStep(sender, nextStep);
+                  }
+                }
+              }
+            }
+          }
+        }
+      })();
+    }, 4000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(monitorTimer);
+    };
+  }, [applyScreenEncodingForStep, localScreenStream, showNotice]);
+
   return {
     connectionStatus,
     joinStatus,
@@ -1955,6 +2281,7 @@ export function useGangRoom({
     incomingInvites,
     incomingJoinRequests,
     incomingScreenRequests,
+    screenRequestCooldowns,
     localScreenStream,
     hasLocalScreenAudio,
     localCameraStream,
@@ -1963,6 +2290,7 @@ export function useGangRoom({
     screenQuality,
     setScreenQuality,
     remoteStreamsByPeer,
+    screenReactions,
     startScreenShare,
     stopScreenShare,
     detectOpenGame,
@@ -1988,6 +2316,8 @@ export function useGangRoom({
     transferHost,
     muteParticipant,
     kickParticipant,
+    setParticipantRedName,
+    sendScreenReaction,
     cancelPendingJoin,
     deleteLocalUser,
     clearFriendFeedback: () => setFriendFeedback(null),

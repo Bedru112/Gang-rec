@@ -23,6 +23,7 @@ import type { JoinStatus } from '../hooks/useGangRoom';
 import {
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
+  type AppTheme,
   type LocalSavedAccountSlot,
   type OAuthProvider,
   type PublicRoomItem,
@@ -41,6 +42,7 @@ import { Avatar } from './Avatar';
 import type { LegalTab } from './LegalModal';
 import { OwnerName } from './OwnerName';
 import { PWAInstallButton } from './PWAInstallButton';
+import { ThemeSwitcher } from './ThemeSwitcher';
 import { TopLeftFriendBar } from './TopLeftFriendBar';
 
 interface LobbyAccountAuthProps {
@@ -69,6 +71,10 @@ interface LobbyViewProps {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  hasRedName?: boolean;
+  hasDiscord?: boolean;
+  theme: AppTheme;
+  onChangeTheme: (theme: AppTheme) => void;
   invitedRoomCode: string | null;
   pendingRoomId: string | null;
   joinStatus: JoinStatus;
@@ -91,6 +97,7 @@ interface LobbyViewProps {
   onAddFriend: (code: string) => void;
   onRemoveFriend: (code: string) => void;
   onRequestFriendScreen: (friendCode: string) => void;
+  screenRequestCooldowns?: Record<string, number>;
   onClearFriendFeedback: () => void;
   accountAuth: LobbyAccountAuthProps;
   isQuickAccount?: boolean;
@@ -107,6 +114,10 @@ export function LobbyView({
   bio,
   appearOffline,
   isAppOwner,
+  hasRedName = false,
+  hasDiscord = false,
+  theme,
+  onChangeTheme,
   invitedRoomCode,
   pendingRoomId,
   joinStatus,
@@ -125,6 +136,7 @@ export function LobbyView({
   onAddFriend,
   onRemoveFriend,
   onRequestFriendScreen,
+  screenRequestCooldowns,
   onClearFriendFeedback,
   accountAuth,
   isQuickAccount = false,
@@ -401,11 +413,13 @@ export function LobbyView({
                 onEnterRoom(targetRoomId, 'friends');
               }}
               onRequestFriendScreen={onRequestFriendScreen}
+              screenRequestCooldowns={screenRequestCooldowns}
               onClearFeedback={onClearFriendFeedback}
             />
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
             {isQuickAccount && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-medium text-zinc-200 whitespace-nowrap shrink-0">
                 <Ghost className="w-3.5 h-3.5 text-zinc-300" />
@@ -480,7 +494,9 @@ export function LobbyView({
                   <OwnerName
                     nick={nick.trim()}
                     isAppOwner={isAppOwner}
-                    className="text-sm font-medium max-w-[140px]"
+                    hasRedName={hasRedName}
+                    hasDiscord={hasDiscord}
+                    className="text-sm font-medium max-w-[165px]"
                   />
                 )}
               </div>
@@ -612,7 +628,7 @@ export function LobbyView({
                           liveNickError || nickError
                             ? 'border-red-500/80 focus:border-red-400'
                             : 'border-zinc-800 focus:border-zinc-500'
-                        } ${isAppOwner ? 'text-purple-400 font-semibold' : 'text-white'}`}
+                        } ${isAppOwner ? 'text-purple-400 font-semibold' : hasRedName ? 'gang-red-name' : 'text-white'}`}
                       />
                       {(liveNickError || nickError) && (
                         <p className="mt-1.5 text-xs text-red-400 font-medium">
@@ -1117,6 +1133,8 @@ export function LobbyView({
                           <OwnerName
                             nick={room.hostNick}
                             isAppOwner={room.hostIsAppOwner}
+                            hasRedName={room.hostHasRedName}
+                            hasDiscord={room.hostHasDiscord}
                             className="text-xs text-zinc-300"
                           />
                         </div>
@@ -1154,7 +1172,7 @@ export function LobbyView({
             className="group block rounded-2xl bg-black border border-zinc-800/90 hover:border-zinc-600 overflow-hidden transition-colors shadow-xl"
           >
             <div className="grid grid-cols-1 md:grid-cols-12 items-center">
-              <div className="md:col-span-7 bg-black flex items-center justify-center p-4 sm:p-6">
+              <div className="md:col-span-7 bg-black gang-keep-black flex items-center justify-center p-4 sm:p-6">
                 <img
                   src="/assets/gang_server_banner.png"
                   alt="Banner oficial do servidor GANG no Discord"

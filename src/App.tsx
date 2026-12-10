@@ -13,6 +13,7 @@ import { OfflineIndicator } from './components/PWAInstallButton';
 import { IncomingNotificationsStack } from './components/TopLeftFriendBar';
 import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
 import { useAccountAuth } from './hooks/useAccountAuth';
+import { useAppTheme } from './hooks/useAppTheme';
 import { useGangRoom } from './hooks/useGangRoom';
 import {
   QUICK_ACCOUNT_AVATAR,
@@ -117,6 +118,7 @@ function isKnownAppRoute(pathname: string): boolean {
 }
 
 export default function App() {
+  const { theme, setTheme } = useAppTheme();
   const [userCode, setUserCode] = useState<string>(() => getOrCreatePermanentUserCode());
   const [profile, setProfile] = useState<SavedProfile>(() => loadSavedProfile());
   const [appearOffline, setAppearOffline] = useState<boolean>(() => loadAppearOffline());
@@ -492,6 +494,11 @@ export default function App() {
     [accountAuth, handleDeleteSavedAccount, handleLogoutAccount, handleSwitchAccount]
   );
 
+  const effectiveHasDiscord =
+    !isQuickAccount &&
+    (accountAuth.activeSlot?.kind === 'discord' || Boolean(accountAuth.account?.providers.discord));
+  const effectiveHasRedName = !isQuickAccount && Boolean(accountAuth.account?.hasRedName);
+
   const handleUpdateProfile = useCallback(
     (nextNick: string, nextAvatar: string | null, nextBio?: string | null) => {
       if (isQuickAccount) return;
@@ -701,6 +708,10 @@ export default function App() {
             bio={effectiveBio}
             appearOffline={appearOffline}
             isAppOwner={effectiveIsAppOwner}
+            hasRedName={effectiveHasRedName}
+            hasDiscord={effectiveHasDiscord}
+            theme={theme}
+            onChangeTheme={setTheme}
             isQuickAccount={isQuickAccount}
             currentGame={currentGame}
             serverAppUrl={serverAppUrl}
@@ -724,6 +735,9 @@ export default function App() {
             screenQuality={roomState.screenQuality}
             setScreenQuality={roomState.setScreenQuality}
             remoteStreamsByPeer={roomState.remoteStreamsByPeer}
+            screenReactions={roomState.screenReactions}
+            onSendScreenReaction={roomState.sendScreenReaction}
+            onSetParticipantRedName={roomState.setParticipantRedName}
             startScreenShare={roomState.startScreenShare}
             stopScreenShare={roomState.stopScreenShare}
             detectOpenGame={roomState.detectOpenGame}
@@ -738,6 +752,7 @@ export default function App() {
             removeFriend={roomState.removeFriend}
             inviteFriendToRoom={roomState.inviteFriendToRoom}
             onRequestFriendScreen={roomState.requestFriendScreenShare}
+            screenRequestCooldowns={roomState.screenRequestCooldowns}
             respondToJoinRequest={roomState.respondToJoinRequest}
             setRoomLimit={roomState.setRoomLimit}
             setRoomVisibility={roomState.setRoomVisibility}
@@ -772,6 +787,8 @@ export default function App() {
           onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
           onOpenLegal={handleOpenLegal}
           onReopenCookieBanner={() => setCookieConsentMissing(true)}
+          theme={theme}
+          onChangeTheme={setTheme}
         />
       ) : (
         <LobbyView
@@ -781,6 +798,10 @@ export default function App() {
           bio={effectiveBio}
           appearOffline={appearOffline}
           isAppOwner={effectiveIsAppOwner}
+          hasRedName={effectiveHasRedName}
+          hasDiscord={effectiveHasDiscord}
+          theme={theme}
+          onChangeTheme={setTheme}
           isQuickAccount={isQuickAccount}
           invitedRoomCode={invitedRoomCode}
           pendingRoomId={activeRoomId}
@@ -800,6 +821,7 @@ export default function App() {
           onAddFriend={roomState.addFriendByCode}
           onRemoveFriend={roomState.removeFriend}
           onRequestFriendScreen={roomState.requestFriendScreenShare}
+          screenRequestCooldowns={roomState.screenRequestCooldowns}
           onClearFriendFeedback={roomState.clearFriendFeedback}
           accountAuth={appAccountAuth}
           onExitQuickAccount={handleExitQuickAccount}

@@ -17,6 +17,7 @@ import type {
   SavedAccountProfile,
 } from '../types/room';
 import { Avatar } from './Avatar';
+import { OwnerName } from './OwnerName';
 
 interface AccountSyncSectionProps {
   account: SavedAccountProfile | null;
@@ -186,9 +187,13 @@ export function AccountSyncSection({
               ) : (
                 <DiscordIcon />
               )}
-              <span className="text-xs font-medium text-zinc-100 truncate">
-                {isLocalActive ? account.nick : discord?.name || account.nick}
-              </span>
+              <OwnerName
+                nick={isLocalActive ? account.nick : discord?.name || account.nick}
+                isAppOwner={account.isAppOwner}
+                hasRedName={account.hasRedName}
+                hasDiscord={Boolean(account.providers.discord)}
+                className="text-xs font-medium text-zinc-100"
+              />
             </div>
             <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium shrink-0">
               <Check className="w-3.5 h-3.5" />
@@ -383,10 +388,14 @@ export function AccountSyncSection({
                         size="xs"
                       />
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-medium text-zinc-100 truncate">
-                            {slot.nick}
-                          </span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <OwnerName
+                            nick={slot.nick}
+                            isAppOwner={slot.isAppOwner}
+                            hasRedName={slot.hasRedName}
+                            hasDiscord={slot.kind === 'discord' || Boolean(slot.providers.discord)}
+                            className="text-xs font-medium text-zinc-100"
+                          />
                           <span className="text-[10px] text-zinc-500 shrink-0">
                             {slot.kind === 'discord' ? 'Discord' : 'Local'}
                           </span>

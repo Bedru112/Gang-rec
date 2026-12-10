@@ -105,6 +105,7 @@ function loadSavedSlotsFromStorage(): LocalSavedAccountSlot[] {
         bio: typeof item.bio === 'string' ? item.bio : null,
         appearOffline: Boolean(item.appearOffline),
         isAppOwner: Boolean(item.isAppOwner),
+        hasRedName: Boolean(item.hasRedName),
         friendCodes: Array.isArray(item.friendCodes)
           ? item.friendCodes.filter((c: unknown): c is string => typeof c === 'string')
           : [],
@@ -163,6 +164,7 @@ function toSlotFromServerAccount(acc: SavedAccountProfile): LocalSavedAccountSlo
     bio: acc.bio,
     appearOffline: acc.appearOffline,
     isAppOwner: acc.isAppOwner,
+    hasRedName: Boolean(acc.hasRedName),
     friendCodes: acc.friendCodes,
     providers: acc.providers,
     updatedAt: acc.updatedAt || Date.now(),
@@ -178,6 +180,7 @@ function toSavedProfileFromSlot(slot: LocalSavedAccountSlot): SavedAccountProfil
     bio: slot.bio,
     appearOffline: slot.appearOffline,
     isAppOwner: slot.isAppOwner,
+    hasRedName: Boolean(slot.hasRedName),
     friendCodes: slot.friendCodes,
     providers: slot.providers,
     updatedAt: slot.updatedAt,
@@ -1000,6 +1003,7 @@ export function useAccountAuth({
         bio: null,
         appearOffline: false,
         isAppOwner: false,
+        hasRedName: false,
         friendCodes: [],
         providers: {},
         updatedAt: Date.now(),

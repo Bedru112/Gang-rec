@@ -6,6 +6,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  Flame,
   Gamepad2,
   Globe,
   HeadphoneOff,
@@ -35,6 +36,7 @@ import {
 import type { ConnectionStatus } from '../hooks/useGangRoom';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import type {
+  AppTheme,
   ChatMessage,
   FriendProfile,
   IncomingJoinRequest,
@@ -44,11 +46,13 @@ import type {
   Participant,
   SavedAccountProfile,
   ScreenQualityPreset,
+  ScreenReaction,
 } from '../types/room';
 import {
   buildCurrentOriginRoomUrl,
   buildInviteUrl,
   getCustomInviteBaseUrl,
+  normalizeUserCode,
   setCustomInviteBaseUrl,
 } from '../utils/avatar';
 import { Avatar } from './Avatar';
@@ -60,6 +64,7 @@ import {
 } from './MediaStage';
 import { OwnerName } from './OwnerName';
 import { ProfileModal } from './ProfileModal';
+import { ThemeSwitcher } from './ThemeSwitcher';
 import { TopLeftFriendBar } from './TopLeftFriendBar';
 
 interface RoomViewProps {
@@ -70,6 +75,10 @@ interface RoomViewProps {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  hasRedName?: boolean;
+  hasDiscord?: boolean;
+  theme: AppTheme;
+  onChangeTheme: (theme: AppTheme) => void;
   isQuickAccount?: boolean;
   currentGame: string | null;
   serverAppUrl: string;
@@ -93,6 +102,9 @@ interface RoomViewProps {
   screenQuality: ScreenQualityPreset;
   setScreenQuality: (preset: ScreenQualityPreset) => void;
   remoteStreamsByPeer: Record<string, MediaStream[]>;
+  screenReactions: ScreenReaction[];
+  onSendScreenReaction: (emoji: string, targetOwnerId?: string | null) => void;
+  onSetParticipantRedName: (targetParticipantId: string, enabled: boolean) => void;
   startScreenShare: (preset?: ScreenQualityPreset) => Promise<boolean>;
   stopScreenShare: () => void;
   detectOpenGame: () => Promise<void>;
@@ -107,6 +119,7 @@ interface RoomViewProps {
   removeFriend: (code: string) => void;
   inviteFriendToRoom: (friendCode: string, roomId: string) => void;
   onRequestFriendScreen: (friendCode: string) => void;
+  screenRequestCooldowns?: Record<string, number>;
   respondToJoinRequest: (requestId: string, accept: boolean) => void;
   setRoomLimit: (limit: number | null) => void;
   setRoomVisibility: (isPublic: boolean, roomTitle?: string | null) => void;
@@ -145,6 +158,10 @@ export function RoomView({
   bio,
   appearOffline,
   isAppOwner,
+  hasRedName = false,
+  hasDiscord = false,
+  theme,
+  onChangeTheme,
   isQuickAccount = false,
   currentGame,
   serverAppUrl,
@@ -168,6 +185,9 @@ export function RoomView({
   screenQuality,
   setScreenQuality,
   remoteStreamsByPeer,
+  screenReactions,
+  onSendScreenReaction,
+  onSetParticipantRedName,
   startScreenShare,
   stopScreenShare,
   detectOpenGame,
@@ -182,6 +202,7 @@ export function RoomView({
   removeFriend,
   inviteFriendToRoom,
   onRequestFriendScreen,
+  screenRequestCooldowns,
   respondToJoinRequest,
   setRoomLimit,
   setRoomVisibility,
@@ -223,7 +244,14 @@ export function RoomView({
     setGameDraft(currentGame ?? '');
   }, [currentGame]);
 
-  const isSelfHost = Boolean(selfId && hostId && selfId === hostId);
+  const isActualHost = Boolean(selfId && hostId && selfId === hostId);
+  const isSelfHost = isActualHost || Boolean(isAppOwner && !isQuickAccount);
+  const selfParticipant = useMemo(
+    () => participants.find((p) => p.id === selfId) ?? null,
+    [participants, selfId]
+  );
+  const selfEffectiveHasRedName = selfParticipant?.hasRedName ?? hasRedName;
+  const selfEffectiveHasDiscord = selfParticipant?.hasDiscord ?? hasDiscord;
 
   const inviteUrl = useMemo(
     () => buildInviteUrl(roomId, serverAppUrl, customInviteBase),
@@ -484,6 +512,7 @@ export function RoomView({
             onInviteFriend={inviteFriendToRoom}
             onJoinFriendRoom={(targetRoomId) => onSwitchRoom(targetRoomId, 'friends')}
             onRequestFriendScreen={onRequestFriendScreen}
+            screenRequestCooldowns={screenRequestCooldowns}
             onClearFeedback={clearFriendFeedback}
           />
 
@@ -548,6 +577,7 @@ export function RoomView({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
           <button
             type="button"
             onClick={handleCopyInvite}
@@ -604,6 +634,8 @@ export function RoomView({
             participantCount={participants.length}
             screenBlockedByIframe={screenBlockedByIframe}
             isDeafened={isDeafened}
+            reactions={screenReactions}
+            onSendReaction={onSendScreenReaction}
           />
 
           {/* Compact Corner Game Presence & Ask Friend to Share Screen Bar */}
@@ -669,17 +701,30 @@ export function RoomView({
                     <span className="text-violet-300 truncate max-w-[120px]">
                       {entry.game}
                     </span>
-                    {!entry.isSharing && (
-                      <button
-                        type="button"
-                        onClick={() => onRequestFriendScreen(entry.userCode)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 transition-colors"
-                        title={`Pedir para ${entry.nick} compartilhar a tela`}
-                      >
-                        <MonitorUp className="w-3 h-3" />
-                        <span>Pedir tela</span>
-                      </button>
-                    )}
+                    {!entry.isSharing && (() => {
+                      const until = screenRequestCooldowns?.[normalizeUserCode(entry.userCode)] ?? 0;
+                      const cooldownSec = until > Date.now() ? Math.max(1, Math.ceil((until - Date.now()) / 1000)) : 0;
+                      return (
+                        <button
+                          type="button"
+                          disabled={cooldownSec > 0}
+                          onClick={() => onRequestFriendScreen(entry.userCode)}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+                            cooldownSec > 0
+                              ? 'bg-zinc-800 text-zinc-400 cursor-not-allowed'
+                              : 'bg-white text-black hover:bg-zinc-200'
+                          }`}
+                          title={
+                            cooldownSec > 0
+                              ? `Aguarde ${cooldownSec}s para pedir a tela novamente`
+                              : `Pedir para ${entry.nick} compartilhar a tela`
+                          }
+                        >
+                          <MonitorUp className="w-3 h-3" />
+                          <span>{cooldownSec > 0 ? `Aguarde ${cooldownSec}s` : 'Pedir tela'}</span>
+                        </button>
+                      );
+                    })()}
                   </div>
                 ))}
               </div>
@@ -735,11 +780,16 @@ export function RoomView({
             <div className="flex items-center gap-2.5">
               <Avatar src={avatar} nick={nick} size="sm" />
               <div className="min-w-0 hidden sm:block">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-white max-w-[160px]">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-white max-w-[180px]">
                   {isSelfHost && (
                     <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-label="Anfitrião" />
                   )}
-                  <OwnerName nick={nick} isAppOwner={isAppOwner} />
+                  <OwnerName
+                    nick={nick}
+                    isAppOwner={isAppOwner}
+                    hasRedName={selfEffectiveHasRedName}
+                    hasDiscord={selfEffectiveHasDiscord}
+                  />
                 </div>
                 <div className="flex items-center gap-1 text-[11px] font-mono text-zinc-500">
                   <Lock className="w-2.5 h-2.5" />
@@ -936,7 +986,11 @@ export function RoomView({
                     <div className="flex items-center gap-1.5 text-zinc-400">
                       <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                       <span>
-                        {isSelfHost ? 'Você é o anfitrião' : 'Limite da sala'}
+                        {isSelfHost
+                          ? isActualHost
+                            ? 'Você é o anfitrião'
+                            : 'Anfitrião (Dono)'
+                          : 'Limite da sala'}
                       </span>
                     </div>
 
@@ -1010,6 +1064,8 @@ export function RoomView({
                             <OwnerName
                               nick={req.nick}
                               isAppOwner={req.isAppOwner}
+                              hasRedName={req.hasRedName}
+                              hasDiscord={req.hasDiscord}
                               className="text-xs font-medium text-white block"
                             />
                             <div className="text-[10px] font-mono text-zinc-500">
@@ -1065,6 +1121,8 @@ export function RoomView({
                                 <OwnerName
                                   nick={p.nick}
                                   isAppOwner={p.isAppOwner}
+                                  hasRedName={p.hasRedName}
+                                  hasDiscord={p.hasDiscord}
                                   className="text-sm font-medium text-white"
                                 />
                                 {isSelf && (
@@ -1110,20 +1168,67 @@ export function RoomView({
                               </button>
                             )}
 
-                            {!isSelf && !p.isSharingScreen && p.userCode && (
+                            {!isSelf && !p.isSharingScreen && p.userCode && (() => {
+                              const until = screenRequestCooldowns?.[normalizeUserCode(p.userCode)] ?? 0;
+                              const cooldownSec = until > Date.now() ? Math.max(1, Math.ceil((until - Date.now()) / 1000)) : 0;
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={cooldownSec > 0}
+                                  onClick={() => onRequestFriendScreen(p.userCode)}
+                                  className={`inline-flex items-center gap-1 p-1.5 rounded-lg transition-colors ${
+                                    cooldownSec > 0
+                                      ? 'text-zinc-500 bg-zinc-900 cursor-not-allowed'
+                                      : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
+                                  }`}
+                                  title={
+                                    cooldownSec > 0
+                                      ? `Aguarde ${cooldownSec}s para pedir novamente`
+                                      : `Pedir para ${p.nick} compartilhar a tela`
+                                  }
+                                  aria-label={
+                                    cooldownSec > 0
+                                      ? `Aguarde ${cooldownSec} segundos para pedir tela de ${p.nick}`
+                                      : `Pedir tela de ${p.nick}`
+                                  }
+                                >
+                                  <MonitorUp className="w-3.5 h-3.5" />
+                                  {cooldownSec > 0 && (
+                                    <span className="text-[10px] font-mono leading-none">
+                                      {cooldownSec}s
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })()}
+
+                            {/* App Owner power: Grant / remove red name */}
+                            {isAppOwner && !isQuickAccount && !isSelf && !p.isAppOwner && (
                               <button
                                 type="button"
-                                onClick={() => onRequestFriendScreen(p.userCode)}
-                                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-                                title={`Pedir para ${p.nick} compartilhar a tela`}
-                                aria-label={`Pedir tela de ${p.nick}`}
+                                onClick={() => onSetParticipantRedName(p.id, !p.hasRedName)}
+                                className={`p-1.5 rounded-lg transition-colors ${
+                                  p.hasRedName
+                                    ? 'bg-red-500/20 text-red-400 border border-red-500/40 hover:bg-red-500/30'
+                                    : 'text-zinc-400 hover:text-red-400 hover:bg-zinc-800'
+                                }`}
+                                title={
+                                  p.hasRedName
+                                    ? `Remover nome vermelho de ${p.nick}`
+                                    : `Dar nome vermelho para ${p.nick}`
+                                }
+                                aria-label={
+                                  p.hasRedName
+                                    ? `Remover nome vermelho de ${p.nick}`
+                                    : `Dar nome vermelho para ${p.nick}`
+                                }
                               >
-                                <MonitorUp className="w-3.5 h-3.5" />
+                                <Flame className="w-3.5 h-3.5" />
                               </button>
                             )}
 
                             {/* Host power: Pass host crown */}
-                            {isSelfHost && !isSelf && (
+                            {isSelfHost && !isSelf && p.id !== hostId && (
                               <button
                                 type="button"
                                 onClick={() => transferHost(p.id)}
@@ -1368,6 +1473,8 @@ export function RoomView({
                               <OwnerName
                                 nick={m.senderNick}
                                 isAppOwner={m.senderIsAppOwner}
+                                hasRedName={m.senderHasRedName}
+                                hasDiscord={m.senderHasDiscord}
                                 className="text-xs font-semibold text-zinc-200"
                               />
                               <span className="text-[10px] font-mono text-zinc-600 shrink-0">

@@ -35,6 +35,7 @@ interface TopLeftFriendBarProps {
   onInviteFriend: (friendCode: string, roomId: string) => void;
   onJoinFriendRoom: (roomId: string) => void;
   onRequestFriendScreen?: (friendCode: string) => void;
+  screenRequestCooldowns?: Record<string, number>;
   onClearFeedback: () => void;
 }
 
@@ -49,6 +50,7 @@ export function TopLeftFriendBar({
   onInviteFriend,
   onJoinFriendRoom,
   onRequestFriendScreen,
+  screenRequestCooldowns,
   onClearFeedback,
 }: TopLeftFriendBarProps) {
   const [codeInput, setCodeInput] = useState('');
@@ -217,6 +219,8 @@ export function TopLeftFriendBar({
                         <OwnerName
                           nick={friend.nick}
                           isAppOwner={friend.isAppOwner}
+                          hasRedName={friend.hasRedName}
+                          hasDiscord={friend.hasDiscord}
                           className="text-sm font-medium text-white"
                         />
                         <span
@@ -245,17 +249,39 @@ export function TopLeftFriendBar({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {friend.online && onRequestFriendScreen && !friend.isSharingScreen && (
-                      <button
-                        type="button"
-                        onClick={() => onRequestFriendScreen(friend.userCode)}
-                        className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200 hover:text-white hover:bg-zinc-700 transition-colors"
-                        title={`Pedir para ${friend.nick} compartilhar a tela`}
-                        aria-label="Pedir para compartilhar tela"
-                      >
-                        <MonitorUp className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    {friend.online && onRequestFriendScreen && !friend.isSharingScreen && (() => {
+                      const until = screenRequestCooldowns?.[normalizeUserCode(friend.userCode)] ?? 0;
+                      const cooldownSec = until > Date.now() ? Math.max(1, Math.ceil((until - Date.now()) / 1000)) : 0;
+                      return (
+                        <button
+                          type="button"
+                          disabled={cooldownSec > 0}
+                          onClick={() => onRequestFriendScreen(friend.userCode)}
+                          className={`inline-flex items-center gap-1 p-1.5 rounded-lg transition-colors ${
+                            cooldownSec > 0
+                              ? 'bg-zinc-900 text-zinc-500 cursor-not-allowed border border-zinc-800'
+                              : 'bg-zinc-800 text-zinc-200 hover:text-white hover:bg-zinc-700'
+                          }`}
+                          title={
+                            cooldownSec > 0
+                              ? `Aguarde ${cooldownSec}s para pedir a tela novamente`
+                              : `Pedir para ${friend.nick} compartilhar a tela`
+                          }
+                          aria-label={
+                            cooldownSec > 0
+                              ? `Aguarde ${cooldownSec} segundos para pedir tela`
+                              : 'Pedir para compartilhar tela'
+                          }
+                        >
+                          <MonitorUp className="w-3.5 h-3.5" />
+                          {cooldownSec > 0 && (
+                            <span className="text-[10px] font-mono leading-none pr-0.5">
+                              {cooldownSec}s
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })()}
 
                     {activeRoomId && friend.online && friend.currentRoomId !== activeRoomId && (
                       <button
@@ -354,7 +380,13 @@ export function IncomingNotificationsStack({
                 <span>Pedido para compartilhar tela</span>
               </div>
               <div className="text-xs font-medium text-white truncate mt-0.5">
-                <OwnerName nick={req.fromNick} isAppOwner={req.fromIsAppOwner} /> pediu sua tela
+                <OwnerName
+                  nick={req.fromNick}
+                  isAppOwner={req.fromIsAppOwner}
+                  hasRedName={req.fromHasRedName}
+                  hasDiscord={req.fromHasDiscord}
+                />{' '}
+                pediu sua tela
               </div>
               <div className="text-[11px] font-mono text-zinc-400">
                 {req.roomId ? `Sala ${req.roomId}` : req.fromUserCode}
@@ -396,7 +428,12 @@ export function IncomingNotificationsStack({
                 <span>Pedido para entrar na sala</span>
               </div>
               <div className="text-xs font-medium text-white truncate mt-0.5">
-                <OwnerName nick={req.nick} isAppOwner={req.isAppOwner} />
+                <OwnerName
+                  nick={req.nick}
+                  isAppOwner={req.isAppOwner}
+                  hasRedName={req.hasRedName}
+                  hasDiscord={req.hasDiscord}
+                />
               </div>
               <div className="text-[11px] font-mono text-zinc-400">
                 {req.userCode}
@@ -434,7 +471,12 @@ export function IncomingNotificationsStack({
             <div className="min-w-0">
               <p className="text-[11px] text-zinc-400">Convite de amizade</p>
               <div className="text-xs font-semibold text-white truncate">
-                <OwnerName nick={req.fromNick} isAppOwner={req.fromIsAppOwner} />
+                <OwnerName
+                  nick={req.fromNick}
+                  isAppOwner={req.fromIsAppOwner}
+                  hasRedName={req.fromHasRedName}
+                  hasDiscord={req.fromHasDiscord}
+                />
               </div>
               <p className="text-[11px] font-mono text-zinc-500">
                 {req.fromUserCode}

@@ -1,3 +1,16 @@
+export type AppTheme = 'dark' | 'light' | 'cyber';
+
+export const SCREEN_REACTION_EMOJIS = ['🔥', '😢', '😡', '😎', '😂', '👏', '💀', '❤️'] as const;
+
+export interface ScreenReaction {
+  id: string;
+  emoji: string;
+  senderId: string;
+  senderNick: string;
+  targetOwnerId: string | null;
+  createdAt: number;
+}
+
 export interface Participant {
   id: string;
   userCode: string;
@@ -5,6 +18,8 @@ export interface Participant {
   avatar: string | null;
   bio?: string | null;
   isAppOwner: boolean;
+  hasRedName?: boolean;
+  hasDiscord?: boolean;
   isHost: boolean;
   isSharingScreen: boolean;
   isCameraOn: boolean;
@@ -24,6 +39,8 @@ export interface FriendProfile {
   avatar: string | null;
   bio?: string | null;
   isAppOwner: boolean;
+  hasRedName?: boolean;
+  hasDiscord?: boolean;
   online: boolean;
   currentRoomId: string | null;
   currentGame: string | null;
@@ -36,6 +53,8 @@ export interface IncomingFriendRequest {
   fromNick: string;
   fromAvatar: string | null;
   fromIsAppOwner: boolean;
+  fromHasRedName?: boolean;
+  fromHasDiscord?: boolean;
   createdAt: number;
 }
 
@@ -56,6 +75,8 @@ export interface IncomingJoinRequest {
   nick: string;
   avatar: string | null;
   isAppOwner: boolean;
+  hasRedName?: boolean;
+  hasDiscord?: boolean;
   createdAt: number;
 }
 
@@ -65,6 +86,8 @@ export interface IncomingScreenRequest {
   fromNick: string;
   fromAvatar: string | null;
   fromIsAppOwner: boolean;
+  fromHasRedName?: boolean;
+  fromHasDiscord?: boolean;
   roomId: string | null;
   createdAt: number;
 }
@@ -75,6 +98,8 @@ export interface ChatMessage {
   senderNick: string;
   senderAvatar: string | null;
   senderIsAppOwner?: boolean;
+  senderHasRedName?: boolean;
+  senderHasDiscord?: boolean;
   text: string;
   createdAt: number;
   kind: 'user' | 'system';
@@ -95,6 +120,8 @@ export interface PublicRoomItem {
   hostNick: string;
   hostAvatar: string | null;
   hostIsAppOwner: boolean;
+  hostHasRedName?: boolean;
+  hostHasDiscord?: boolean;
   participantCount: number;
   maxParticipants: number | null;
   activeSharers: number;
@@ -126,6 +153,7 @@ export interface SavedAccountProfile {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  hasRedName?: boolean;
   friendCodes: string[];
   providers: {
     discord?: LinkedProviderSummary;
@@ -143,6 +171,7 @@ export interface LocalSavedAccountSlot {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  hasRedName?: boolean;
   friendCodes: string[];
   providers: {
     discord?: LinkedProviderSummary;
@@ -285,6 +314,20 @@ export type ClientToServerMessage =
       type: 'room:kick-participant';
       payload: {
         targetParticipantId: string;
+      };
+    }
+  | {
+      type: 'room:set-red-name';
+      payload: {
+        targetParticipantId: string;
+        enabled: boolean;
+      };
+    }
+  | {
+      type: 'room:screen-reaction';
+      payload: {
+        emoji: string;
+        targetOwnerId?: string | null;
       };
     }
   | {
@@ -487,6 +530,12 @@ export type ServerToClientMessage =
       type: 'chat:message';
       payload: {
         message: ChatMessage;
+      };
+    }
+  | {
+      type: 'room:screen-reaction';
+      payload: {
+        reaction: ScreenReaction;
       };
     }
   | {

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   CircleDot,
@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Maximize2,
   Minimize2,
+  Monitor,
   MonitorUp,
   PictureInPicture2,
   Square,
@@ -13,8 +14,14 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { Participant, ScreenQualityPreset } from '../types/room';
+import {
+  SCREEN_REACTION_EMOJIS,
+  type Participant,
+  type ScreenQualityPreset,
+  type ScreenReaction,
+} from '../types/room';
 import { Avatar } from './Avatar';
+import { OwnerName } from './OwnerName';
 
 export interface ActiveScreenStream {
   owner: Participant;
@@ -40,6 +47,8 @@ interface MediaStageProps {
   participantCount: number;
   screenBlockedByIframe?: boolean;
   isDeafened?: boolean;
+  reactions?: ScreenReaction[];
+  onSendReaction?: (emoji: string, targetOwnerId?: string | null) => void;
 }
 
 const StreamVideo = memo(function StreamVideo({
@@ -61,12 +70,15 @@ const StreamVideo = memo(function StreamVideo({
 }) {
   const internalRef = useRef<HTMLVideoElement | null>(null);
   const ref = videoRefExternal ?? internalRef;
+  const onAutoplayBlockedRef = useRef(onAutoplayBlocked);
+  onAutoplayBlockedRef.current = onAutoplayBlocked;
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
 
     el.playsInline = true;
+    el.disableRemotePlayback = true;
     el.setAttribute('webkit-playsinline', 'true');
 
     if (el.srcObject !== stream) {
@@ -82,7 +94,7 @@ const StreamVideo = memo(function StreamVideo({
           // mute first so the video renders immediately, then let user tap to unmute.
           if (!el.muted) {
             el.muted = true;
-            onAutoplayBlocked?.();
+            onAutoplayBlockedRef.current?.();
             el.play().catch(() => {});
           }
         });
@@ -97,22 +109,29 @@ const StreamVideo = memo(function StreamVideo({
       }
     };
 
-    stream.addEventListener('addtrack', handleResume);
+    const handleAddTrack = (ev: MediaStreamTrackEvent) => {
+      ev.track.addEventListener('unmute', handleResume);
+      handleResume();
+    };
+
+    stream.addEventListener('addtrack', handleAddTrack);
     for (const track of stream.getTracks()) {
       track.addEventListener('unmute', handleResume);
     }
     el.addEventListener('loadedmetadata', handleResume);
     el.addEventListener('canplay', handleResume);
+    el.addEventListener('stalled', handleResume);
 
     return () => {
-      stream.removeEventListener('addtrack', handleResume);
+      stream.removeEventListener('addtrack', handleAddTrack);
       for (const track of stream.getTracks()) {
         track.removeEventListener('unmute', handleResume);
       }
       el.removeEventListener('loadedmetadata', handleResume);
       el.removeEventListener('canplay', handleResume);
+      el.removeEventListener('stalled', handleResume);
     };
-  }, [stream, ref, onAutoplayBlocked]);
+  }, [stream, ref]);
 
   useEffect(() => {
     const el = ref.current;
@@ -181,6 +200,8 @@ export const MediaStage = memo(function MediaStage({
   participantCount,
   screenBlockedByIframe = false,
   isDeafened = false,
+  reactions = [],
+  onSendReaction,
 }: MediaStageProps) {
   const [selectedOwnerId, setSelectedOwnerId] = useState<string | null>(null);
   const [volume, setVolume] = useState(0.85);
@@ -202,6 +223,10 @@ export const MediaStage = memo(function MediaStage({
     streams.find((s) => !s.isLocal) ??
     streams[0] ??
     null;
+
+  const handleAutoplayBlocked = useCallback(() => {
+    setAutoplayMuted(true);
+  }, []);
 
   useEffect(() => {
     setAutoplayMuted(false);
@@ -377,7 +402,7 @@ export const MediaStage = memo(function MediaStage({
           {cameraStreams.map((cam) => (
             <div
               key={cam.owner.id}
-              className="relative rounded-xl overflow-hidden bg-black border border-zinc-800 min-h-[200px]"
+              className="gang-video-stage relative rounded-xl overflow-hidden bg-black border border-zinc-800 min-h-[200px]"
             >
               <StreamVideo
                 stream={cam.stream}
@@ -386,11 +411,15 @@ export const MediaStage = memo(function MediaStage({
                 mirror={cam.isLocal}
                 fit="cover"
               />
-              <div className="absolute inset-x-0 bottom-0 px-3 py-2 bg-gradient-to-t from-black/85 via-black/40 to-transparent flex items-center gap-2">
+              <div className="gang-video-overlay absolute inset-x-0 bottom-0 px-3 py-2 bg-gradient-to-t from-black/85 via-black/40 to-transparent flex items-center gap-2">
                 <Avatar src={cam.owner.avatar} nick={cam.owner.nick} size="xs" />
-                <span className="text-xs font-medium text-white truncate">
-                  {cam.isLocal ? `${cam.owner.nick} (você)` : cam.owner.nick}
-                </span>
+                <OwnerName
+                  nick={cam.isLocal ? `${cam.owner.nick} (você)` : cam.owner.nick}
+                  isAppOwner={cam.owner.isAppOwner}
+                  hasRedName={cam.owner.hasRedName}
+                  hasDiscord={cam.owner.hasDiscord}
+                  className="text-xs font-medium text-white"
+                />
               </div>
             </div>
           ))}
@@ -480,7 +509,7 @@ export const MediaStage = memo(function MediaStage({
                 alt="Banner oficial do servidor GANG no Discord"
                 loading="lazy"
                 decoding="async"
-                className="h-10 w-18 object-contain rounded-lg bg-black shrink-0"
+                className="h-10 w-18 object-contain rounded-lg bg-black gang-keep-black shrink-0"
               />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-white truncate">
@@ -501,12 +530,16 @@ export const MediaStage = memo(function MediaStage({
     );
   }
 
+  const spotlightReactions = reactions.filter(
+    (r) => !r.targetOwnerId || r.targetOwnerId === spotlight.owner.id
+  );
+
   // Active Screen Share Spotlight + optional Camera Strip + Multi-screen Switcher
   return (
     <div className="flex-1 flex flex-col gap-3 min-h-0">
       <div
         ref={stageRef}
-        className="relative flex-1 min-h-[240px] sm:min-h-[300px] rounded-2xl overflow-hidden bg-black border border-zinc-800/90 flex flex-col"
+        className="gang-video-stage relative flex-1 min-h-[240px] sm:min-h-[300px] rounded-2xl overflow-hidden bg-black border border-zinc-800/90 flex flex-col"
       >
         <div className="flex-1 min-h-0 relative flex items-center justify-center">
           <StreamVideo
@@ -514,8 +547,45 @@ export const MediaStage = memo(function MediaStage({
             muted={spotlight.isLocal || isMuted || isDeafened || autoplayMuted}
             volume={volume}
             videoRefExternal={mainVideoRef}
-            onAutoplayBlocked={() => setAutoplayMuted(true)}
+            onAutoplayBlocked={handleAutoplayBlocked}
           />
+
+          {/* Floating live emoji reactions over shared screen */}
+          {spotlightReactions.length > 0 && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 overflow-hidden z-20"
+            >
+              {spotlightReactions.map((r) => {
+                let hash = 0;
+                for (let i = 0; i < r.id.length; i++) {
+                  hash = (hash * 31 + r.id.charCodeAt(i)) >>> 0;
+                }
+                const leftPct = 10 + (hash % 74);
+                const driftPx = ((hash >> 3) % 48) - 24;
+                return (
+                  <div
+                    key={r.id}
+                    style={
+                      {
+                        left: `${leftPct}%`,
+                        bottom: '16px',
+                        '--gang-drift-x': `${driftPx}px`,
+                      } as React.CSSProperties
+                    }
+                    className="gang-reaction-particle absolute flex flex-col items-center gap-0.5 select-none"
+                  >
+                    <span className="text-3xl sm:text-4xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]">
+                      {r.emoji}
+                    </span>
+                    <span className="gang-keep-white gang-keep-black px-1.5 py-0.5 rounded-full bg-black/75 border border-white/15 text-[10px] font-medium text-white whitespace-nowrap shadow">
+                      {r.senderNick}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {!spotlight.isLocal && autoplayMuted && !isDeafened && (
             <button
@@ -529,14 +599,26 @@ export const MediaStage = memo(function MediaStage({
           )}
         </div>
 
-        <div className="px-4 py-2.5 bg-[#0B0C10]/95 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+        <div className="gang-stage-controls px-4 py-2.5 bg-[#0B0C10]/95 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Avatar src={spotlight.owner.avatar} nick={spotlight.owner.nick} size="xs" />
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-white truncate">
-                  {spotlight.isLocal ? 'Sua tela (prévia)' : `Tela de ${spotlight.owner.nick}`}
-                </span>
+              <div className="flex items-center gap-2 min-w-0">
+                {spotlight.isLocal ? (
+                  <span className="text-sm font-medium text-white truncate">
+                    Sua tela (prévia)
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-sm font-medium text-white min-w-0">
+                    <span className="shrink-0">Tela de</span>
+                    <OwnerName
+                      nick={spotlight.owner.nick}
+                      isAppOwner={spotlight.owner.isAppOwner}
+                      hasRedName={spotlight.owner.hasRedName}
+                      hasDiscord={spotlight.owner.hasDiscord}
+                    />
+                  </span>
+                )}
                 {spotlight.owner.screenQuality && (
                   <>
                     <span className="text-zinc-600" aria-hidden="true">·</span>
@@ -561,6 +643,27 @@ export const MediaStage = memo(function MediaStage({
               </div>
             </div>
           </div>
+
+          {onSendReaction && (
+            <div
+              className="flex items-center gap-1 px-2 py-1 rounded-xl bg-zinc-900/90 border border-zinc-800/90 overflow-x-auto max-w-full"
+              role="group"
+              aria-label="Reações na tela compartilhada"
+            >
+              {SCREEN_REACTION_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => onSendReaction(emoji, spotlight.owner.id)}
+                  title={`Reagir com ${emoji}`}
+                  aria-label={`Reagir com ${emoji}`}
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-base hover:bg-zinc-800 hover:scale-125 active:scale-95 transition-transform cursor-pointer select-none"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="flex items-center gap-2">
             {!spotlight.isLocal && spotlightHasAudio && (
@@ -664,18 +767,31 @@ export const MediaStage = memo(function MediaStage({
                   key={`screen-${item.owner.id}`}
                   type="button"
                   onClick={() => setSelectedOwnerId(item.owner.id)}
-                  className={`relative w-44 h-24 rounded-xl overflow-hidden border transition-colors shrink-0 bg-black text-left ${
+                  className={`gang-video-stage relative w-44 h-24 rounded-xl overflow-hidden border transition-colors shrink-0 bg-black text-left ${
                     active
                       ? 'border-white ring-1 ring-white'
                       : 'border-zinc-800 hover:border-zinc-600'
                   }`}
                 >
-                  <StreamVideo stream={item.stream} muted={true} volume={0} />
-                  <div className="absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/90 via-black/60 to-transparent flex items-center gap-1.5">
+                  {active ? (
+                    <div className="gang-keep-black w-full h-full bg-[#0E1016] flex flex-col items-center justify-center gap-1 pb-4">
+                      <Monitor className="w-4 h-4 text-zinc-300" />
+                      <span className="text-[10px] font-medium text-zinc-400">
+                        Em destaque
+                      </span>
+                    </div>
+                  ) : (
+                    <StreamVideo stream={item.stream} muted={true} volume={0} />
+                  )}
+                  <div className="gang-video-overlay absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/90 via-black/60 to-transparent flex items-center gap-1.5">
                     <Avatar src={item.owner.avatar} nick={item.owner.nick} size="xs" />
-                    <span className="text-[11px] font-medium text-white truncate">
-                      {item.isLocal ? 'Sua tela' : item.owner.nick}
-                    </span>
+                    <OwnerName
+                      nick={item.isLocal ? 'Sua tela' : item.owner.nick}
+                      isAppOwner={item.owner.isAppOwner}
+                      hasRedName={item.owner.hasRedName}
+                      hasDiscord={item.owner.hasDiscord}
+                      className="text-[11px] font-medium text-white"
+                    />
                   </div>
                 </button>
               );
@@ -684,7 +800,7 @@ export const MediaStage = memo(function MediaStage({
           {cameraStreams.map((cam) => (
             <div
               key={`cam-${cam.owner.id}`}
-              className="relative w-40 h-24 rounded-xl overflow-hidden border border-zinc-800 shrink-0 bg-black"
+              className="gang-video-stage relative w-40 h-24 rounded-xl overflow-hidden border border-zinc-800 shrink-0 bg-black"
             >
               <StreamVideo
                 stream={cam.stream}
@@ -693,11 +809,15 @@ export const MediaStage = memo(function MediaStage({
                 mirror={cam.isLocal}
                 fit="cover"
               />
-              <div className="absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/90 via-black/60 to-transparent flex items-center gap-1.5">
+              <div className="gang-video-overlay absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/90 via-black/60 to-transparent flex items-center gap-1.5">
                 <Avatar src={cam.owner.avatar} nick={cam.owner.nick} size="xs" />
-                <span className="text-[11px] font-medium text-white truncate">
-                  {cam.isLocal ? 'Sua câmera' : cam.owner.nick}
-                </span>
+                <OwnerName
+                  nick={cam.isLocal ? 'Sua câmera' : cam.owner.nick}
+                  isAppOwner={cam.owner.isAppOwner}
+                  hasRedName={cam.owner.hasRedName}
+                  hasDiscord={cam.owner.hasDiscord}
+                  className="text-[11px] font-medium text-white"
+                />
               </div>
             </div>
           ))}
