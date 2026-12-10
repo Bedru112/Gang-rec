@@ -5,6 +5,7 @@ import {
   Camera,
   Check,
   Copy,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -132,6 +133,7 @@ interface LobbyViewProps {
   onOpenThemesStore?: () => void;
   onOpenFeedback?: () => void;
   onOpenSettings?: () => void;
+  onOpenDesktopDownload?: () => void;
   activeCallRoomId?: string | null;
   onReturnToCall?: () => void;
   onLeaveActiveCall?: () => void;
@@ -184,6 +186,7 @@ export function LobbyView({
   onOpenThemesStore,
   onOpenFeedback,
   onOpenSettings,
+  onOpenDesktopDownload,
 }: LobbyViewProps) {
   const [roomInput, setRoomInput] = useState('');
   const [useGangPrefix, setUseGangPrefix] = useState(false);
@@ -495,6 +498,19 @@ export function LobbyView({
                 <span>Configurações</span>
               </button>
             )}
+            {onOpenDesktopDownload &&
+              !(typeof window !== 'undefined' && window.gangRecDesktop?.isDesktop) && (
+                <button
+                  type="button"
+                  onClick={onOpenDesktopDownload}
+                  title="Baixar aplicativo oficial para PC (.exe)"
+                  aria-label="Baixar App PC (.exe)"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-emerald-300 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">App PC (.exe)</span>
+                </button>
+              )}
             {onOpenFeedback && (
               <button
                 type="button"

@@ -13,9 +13,9 @@ const SETTINGS_STORAGE_KEY = 'gangrec_settings_v1';
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   performanceMode: 'balanced',
   defaultScreenQuality: '720p30',
-  screenFocus: 'detail',
+  screenFocus: 'balanced',
   preferredCodec: 'vp8',
-  hideSelfPreview: false,
+  hideSelfPreview: true,
   liteVisualMode: false,
   micNoiseSuppression: true,
   micEchoCancellation: true,
@@ -104,7 +104,7 @@ export function useAppSettings() {
           ...prev,
           performanceMode: 'lite',
           defaultScreenQuality: '480p24',
-          screenFocus: 'detail',
+          screenFocus: 'motion',
           preferredCodec: 'h264',
           hideSelfPreview: true,
           liteVisualMode: true,
@@ -115,9 +115,9 @@ export function useAppSettings() {
           ...prev,
           performanceMode: 'ultra',
           defaultScreenQuality: '1080p60',
-          screenFocus: 'motion',
-          preferredCodec: 'vp8',
-          hideSelfPreview: false,
+          screenFocus: 'balanced',
+          preferredCodec: 'h264',
+          hideSelfPreview: true,
           liteVisualMode: false,
         };
       }
@@ -125,9 +125,9 @@ export function useAppSettings() {
         ...prev,
         performanceMode: 'balanced',
         defaultScreenQuality: '720p30',
-        screenFocus: 'detail',
+        screenFocus: 'balanced',
         preferredCodec: 'vp8',
-        hideSelfPreview: false,
+        hideSelfPreview: true,
         liteVisualMode: false,
       };
     });

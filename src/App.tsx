@@ -8,9 +8,11 @@ import {
 } from './components/CookieConsentBanner';
 import { ErrorScreen, type ErrorStatusCode } from './components/ErrorScreen';
 import type { LegalTab } from './components/LegalModal';
+import type { SettingsTab } from './components/SettingsModal';
 import { LobbyView } from './components/LobbyView';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { IncomingNotificationsStack } from './components/TopLeftFriendBar';
+import { AppDownloadPromptScreen } from './components/AppDownloadPromptScreen';
 import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
 import { useAccountAuth } from './hooks/useAccountAuth';
 import { useAppSettings } from './hooks/useAppSettings';
@@ -68,6 +70,33 @@ const APPEAR_OFFLINE_STORAGE_KEY = 'gangrec_appear_offline_v1';
 const APP_OWNER_STORAGE_KEY = 'gangrec_app_owner_v1';
 const CURRENT_GAME_STORAGE_KEY = 'gangrec_current_game_v1';
 const ENTERED_APP_SESSION_KEY = 'gangrec_entered_app_v1';
+const SKIP_APP_PROMPT_SESSION_KEY = 'gangrec_skip_app_prompt_v1';
+const HIDE_APP_PROMPT_STORAGE_KEY = 'gangrec_hide_app_prompt_v1';
+
+function isRunningDesktopOrStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.gangRecDesktop?.isDesktop) return true;
+  try {
+    if (window.matchMedia?.('(display-mode: standalone)').matches) return true;
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+function isOAuthCallbackUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const url = new URL(window.location.href);
+    const cleanPath = url.pathname.replace(/\/+$/, '');
+    if (cleanPath === '/auth/discord/callback' && url.searchParams.get('code')) {
+      return true;
+    }
+    return Boolean(url.searchParams.get('auth_code') || url.searchParams.get('auth_error'));
+  } catch {
+    return false;
+  }
+}
 
 function loadSavedProfile(): SavedProfile {
   try {
@@ -169,6 +198,7 @@ export default function App() {
   const [themesModalOpen, setThemesModalOpen] = useState(false);
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('performance');
 
   const [invitedRoomCode, setInvitedRoomCode] = useState<string | null>(() =>
     getRoomCodeFromUrl()
@@ -184,6 +214,19 @@ export default function App() {
   const [hasEnteredApp, setHasEnteredApp] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem(ENTERED_APP_SESSION_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [hasSkippedAppPrompt, setHasSkippedAppPrompt] = useState<boolean>(() => {
+    if (isRunningDesktopOrStandalone() || isOAuthCallbackUrl()) {
+      return true;
+    }
+    try {
+      return (
+        sessionStorage.getItem(SKIP_APP_PROMPT_SESSION_KEY) === '1' ||
+        localStorage.getItem(HIDE_APP_PROMPT_STORAGE_KEY) === '1'
+      );
     } catch {
       return false;
     }
@@ -443,6 +486,28 @@ export default function App() {
     } catch {
       // ignore
     }
+  }, []);
+
+  const handleContinueOnWebsiteFromPrompt = useCallback((dontAskAgain: boolean) => {
+    setHasSkippedAppPrompt(true);
+    try {
+      sessionStorage.setItem(SKIP_APP_PROMPT_SESSION_KEY, '1');
+      if (dontAskAgain) {
+        localStorage.setItem(HIDE_APP_PROMPT_STORAGE_KEY, '1');
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleOpenPerformanceSettings = useCallback(() => {
+    setSettingsInitialTab('performance');
+    setSettingsModalOpen(true);
+  }, []);
+
+  const handleOpenDesktopSettings = useCallback(() => {
+    setSettingsInitialTab('desktop');
+    setSettingsModalOpen(true);
   }, []);
 
   const handleDeleteLocalData = useCallback(() => {
@@ -929,7 +994,7 @@ export default function App() {
               onSaveProfile={handleUpdateProfile}
               hideSelfPreview={appSettings.hideSelfPreview}
               liteVisualMode={appSettings.liteVisualMode}
-              onOpenSettings={() => setSettingsModalOpen(true)}
+              onOpenSettings={handleOpenPerformanceSettings}
               onMinimizeRoom={() => {
                 setHasEnteredApp(true);
                 setIsCallMinimized(true);
@@ -943,32 +1008,43 @@ export default function App() {
 
       {!(isJoinedInRoom && activeRoomId) || isCallMinimized ? (
         !hasEnteredApp ? (
-          <WelcomeAuthScreen
-            account={accountAuth.account}
-            activeSlot={accountAuth.activeSlot}
-            savedAccounts={accountAuth.savedAccounts}
-            maxSavedAccounts={accountAuth.maxSavedAccounts}
-            loading={accountAuth.loading}
-            connectingProvider={accountAuth.connectingProvider}
-            setupPrompt={accountAuth.setupPrompt}
-            invitedRoomCode={invitedRoomCode}
-            onConnectDiscord={() => void accountAuth.connectWithProvider('discord')}
-            onCreateLocalAccount={accountAuth.createLocalAccount}
-            onSwitchAccount={handleSwitchAccount}
-            onContinueWithAccount={handleEnterLobby}
-            onContinueGuest={handleContinueGuest}
-            onEnterQuickAccount={handleEnterQuickAccount}
-            onLogout={(slotId) => void handleLogoutAccount(slotId)}
-            onDeleteAccount={handleDeleteSavedAccount}
-            onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
-            onOpenLegal={handleOpenLegal}
-            onReopenCookieBanner={() => setCookieConsentMissing(true)}
-            theme={theme}
-            onChangeTheme={setTheme}
-            onOpenThemesStore={() => setThemesModalOpen(true)}
-            onOpenFeedback={() => setFeedbackModalOpen(true)}
-            onOpenSettings={() => setSettingsModalOpen(true)}
-          />
+          !hasSkippedAppPrompt && !isRunningDesktopOrStandalone() ? (
+            <AppDownloadPromptScreen
+              invitedRoomCode={invitedRoomCode}
+              theme={theme}
+              onChangeTheme={setTheme}
+              onOpenThemesStore={() => setThemesModalOpen(true)}
+              onOpenSettings={handleOpenPerformanceSettings}
+              onContinueOnWebsite={handleContinueOnWebsiteFromPrompt}
+            />
+          ) : (
+            <WelcomeAuthScreen
+              account={accountAuth.account}
+              activeSlot={accountAuth.activeSlot}
+              savedAccounts={accountAuth.savedAccounts}
+              maxSavedAccounts={accountAuth.maxSavedAccounts}
+              loading={accountAuth.loading}
+              connectingProvider={accountAuth.connectingProvider}
+              setupPrompt={accountAuth.setupPrompt}
+              invitedRoomCode={invitedRoomCode}
+              onConnectDiscord={() => void accountAuth.connectWithProvider('discord')}
+              onCreateLocalAccount={accountAuth.createLocalAccount}
+              onSwitchAccount={handleSwitchAccount}
+              onContinueWithAccount={handleEnterLobby}
+              onContinueGuest={handleContinueGuest}
+              onEnterQuickAccount={handleEnterQuickAccount}
+              onLogout={(slotId) => void handleLogoutAccount(slotId)}
+              onDeleteAccount={handleDeleteSavedAccount}
+              onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
+              onOpenLegal={handleOpenLegal}
+              onReopenCookieBanner={() => setCookieConsentMissing(true)}
+              theme={theme}
+              onChangeTheme={setTheme}
+              onOpenThemesStore={() => setThemesModalOpen(true)}
+              onOpenFeedback={() => setFeedbackModalOpen(true)}
+              onOpenSettings={handleOpenPerformanceSettings}
+            />
+          )
         ) : (
           <LobbyView
             userCode={effectiveUserCode}
@@ -1016,7 +1092,8 @@ export default function App() {
             onReopenCookieBanner={() => setCookieConsentMissing(true)}
             onOpenThemesStore={() => setThemesModalOpen(true)}
             onOpenFeedback={() => setFeedbackModalOpen(true)}
-            onOpenSettings={() => setSettingsModalOpen(true)}
+            onOpenSettings={handleOpenPerformanceSettings}
+            onOpenDesktopDownload={handleOpenDesktopSettings}
           />
         )
       ) : null}
@@ -1137,6 +1214,7 @@ export default function App() {
         {settingsModalOpen && (
           <SettingsModal
             isOpen={settingsModalOpen}
+            initialTab={settingsInitialTab}
             settings={appSettings}
             activeTheme={theme}
             isSharingScreen={Boolean(roomState.localScreenStream)}

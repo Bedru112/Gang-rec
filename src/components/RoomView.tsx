@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -169,6 +169,45 @@ interface RoomViewProps {
   };
 }
 
+const RoomChatForm = memo(function RoomChatForm({
+  onSend,
+}: {
+  onSend: (text: string) => void;
+}) {
+  const [text, setText] = useState('');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    onSend(text);
+    setText('');
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="p-3 border-t border-zinc-800/80 flex items-center gap-2 bg-[#090A0D]"
+    >
+      <input
+        type="text"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={500}
+        placeholder="Mensagem na call..."
+        className="flex-1 min-w-0 px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+      />
+      <button
+        type="submit"
+        disabled={!text.trim()}
+        className="p-2 rounded-xl bg-white text-black hover:bg-zinc-200 disabled:opacity-40 transition-colors shrink-0"
+        aria-label="Enviar mensagem"
+      >
+        <Send className="w-4 h-4" />
+      </button>
+    </form>
+  );
+});
+
 export function RoomView({
   roomId,
   userCode,
@@ -242,7 +281,6 @@ export function RoomView({
     typeof window !== 'undefined' ? window.innerWidth >= 640 : true
   );
   const [activeTab, setActiveTab] = useState<'participants' | 'chat'>('participants');
-  const [chatText, setChatText] = useState('');
   const [gameDraft, setGameDraft] = useState(currentGame ?? '');
   const [gameFocused, setGameFocused] = useState(false);
   const [gameFeedback, setGameFeedback] = useState<string | null>(null);
@@ -471,12 +509,13 @@ export function RoomView({
     updateProfile(nextNick, nextAvatar, nextBio, resolvedBanner, nextNameColor, nextNameEffect);
   };
 
-  const handleSendChat = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!chatText.trim()) return;
-    sendChatMessage(chatText);
-    setChatText('');
-  };
+  const handleStartShareClick = useCallback(() => {
+    void startScreenShare();
+  }, [startScreenShare]);
+
+  const handleToggleCameraClick = useCallback(() => {
+    void toggleCamera();
+  }, [toggleCamera]);
 
   const togglePeerMicMute = (peerId: string) => {
     setMutedPeerMics((prev) => ({
@@ -668,8 +707,8 @@ export function RoomView({
             streams={activeScreenStreams}
             cameraStreams={activeCameraStreams}
             qualityPreset={screenQuality}
-            onStartShare={() => void startScreenShare()}
-            onToggleCamera={() => void toggleCamera()}
+            onStartShare={handleStartShareClick}
+            onToggleCamera={handleToggleCameraClick}
             onRetryVideo={onRequestPeerMediaSync}
             inviteUrl={inviteUrl}
             openTabUrl={openTabUrl}
@@ -1648,27 +1687,7 @@ export function RoomView({
                   <div ref={chatBottomRef} />
                 </div>
 
-                <form
-                  onSubmit={handleSendChat}
-                  className="p-3 border-t border-zinc-800/80 flex items-center gap-2 bg-[#090A0D]"
-                >
-                  <input
-                    type="text"
-                    value={chatText}
-                    onChange={(e) => setChatText(e.target.value)}
-                    maxLength={500}
-                    placeholder="Mensagem na call..."
-                    className="flex-1 min-w-0 px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!chatText.trim()}
-                    className="p-2 rounded-xl bg-white text-black hover:bg-zinc-200 disabled:opacity-40 transition-colors shrink-0"
-                    aria-label="Enviar mensagem"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                </form>
+                <RoomChatForm onSend={sendChatMessage} />
               </div>
             )}
           </aside>

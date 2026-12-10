@@ -78,20 +78,26 @@ function getScreenBitrateBps(
   preset: ScreenQualityPreset,
   performanceMode: PerformanceMode = 'balanced'
 ): number {
-  let base = 2_600_000;
-  if (preset === '480p24') base = 1_100_000;
-  else if (preset === '720p30') base = 2_600_000;
-  else if (preset === '720p60') base = 3_800_000;
-  else if (preset === '1080p30') base = 4_200_000;
-  else if (preset === '1080p60') base = 6_500_000;
+  let base = 1_650_000;
+  if (preset === '480p24') base = 850_000;
+  else if (preset === '720p30') base = 1_650_000;
+  else if (preset === '720p60') base = 2_400_000;
+  else if (preset === '1080p30') base = 2_800_000;
+  else if (preset === '1080p60') base = 4_200_000;
 
   if (performanceMode === 'lite') {
-    return Math.max(700_000, Math.round(base * 0.78));
+    return Math.max(550_000, Math.round(base * 0.78));
   }
   if (performanceMode === 'ultra') {
-    return Math.min(8_000_000, Math.round(base * 1.2));
+    return Math.min(5_500_000, Math.round(base * 1.2));
   }
   return base;
+}
+
+function getScreenTargetHeight(preset: ScreenQualityPreset): number {
+  if (preset === '480p24') return 480;
+  if (preset === '1080p30' || preset === '1080p60') return 1080;
+  return 720;
 }
 
 function getScreenTargetFps(preset: ScreenQualityPreset): number {
@@ -126,37 +132,42 @@ function applyPreferredVideoCodecs(
     const caps = RTCRtpSender.getCapabilities('video');
     if (!caps?.codecs || caps.codecs.length === 0) return;
 
-    const getPriority = (mimeType: string) => {
+    const getPriority = (mimeType: string): number | null => {
       const m = mimeType.toLowerCase();
+      if (m !== 'video/vp8' && m !== 'video/vp9' && m !== 'video/h264' && m !== 'video/av1') {
+        return null;
+      }
       if (preferredCodec === 'h264') {
         if (m === 'video/h264') return 0;
         if (m === 'video/vp8') return 1;
         if (m === 'video/vp9') return 2;
-        if (m === 'video/av1') return 3;
-        return 4;
+        return 3;
       }
       if (preferredCodec === 'vp9') {
         if (m === 'video/vp9') return 0;
         if (m === 'video/vp8') return 1;
         if (m === 'video/h264') return 2;
-        if (m === 'video/av1') return 3;
-        return 4;
+        return 3;
       }
       if (m === 'video/vp8') return 0;
-      if (m === 'video/vp9') return 1;
-      if (m === 'video/h264') return 2;
-      if (m === 'video/av1') return 3;
-      return 4;
+      if (m === 'video/h264') return 1;
+      if (m === 'video/vp9') return 2;
+      return 3;
     };
 
-    const sorted = [...caps.codecs].sort((a, b) => getPriority(a.mimeType) - getPriority(b.mimeType));
+    const primary = caps.codecs
+      .filter((c) => getPriority(c.mimeType) !== null)
+      .sort((a, b) => (getPriority(a.mimeType) ?? 9) - (getPriority(b.mimeType) ?? 9));
+    const auxiliary = caps.codecs.filter((c) => getPriority(c.mimeType) === null);
+    const ordered = [...primary, ...auxiliary];
+
     for (const transceiver of pc.getTransceivers()) {
       if (
         (transceiver.sender.track?.kind === 'video' || transceiver.receiver.track?.kind === 'video') &&
         typeof transceiver.setCodecPreferences === 'function'
       ) {
         try {
-          transceiver.setCodecPreferences(sorted);
+          transceiver.setCodecPreferences(ordered);
         } catch {
           // Ignore unsupported codec subset on specific transceivers
         }
@@ -194,7 +205,7 @@ async function applyVideoSenderLimits(
       enc.priority = 'high';
       enc.networkPriority = 'high';
     }
-    params.degradationPreference = options?.degradationPreference ?? 'maintain-framerate';
+    params.degradationPreference = options?.degradationPreference ?? 'balanced';
     await sender.setParameters(params);
   } catch {
     // Ignore if browser rejects parameter update
@@ -303,21 +314,37 @@ function extractGameNameFromTrackLabel(label: string): string | null {
 function getDisplayVideoConstraints(preset: ScreenQualityPreset): MediaTrackConstraints {
   if (preset === '480p24') {
     return {
-      width: { ideal: 854, max: 1280 },
-      height: { ideal: 480, max: 720 },
+      width: { ideal: 854, max: 854 },
+      height: { ideal: 480, max: 480 },
       frameRate: { ideal: 24, max: 24 },
     };
   }
   if (preset === '720p60') {
-    return { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60, max: 60 } };
+    return {
+      width: { ideal: 1280, max: 1280 },
+      height: { ideal: 720, max: 720 },
+      frameRate: { ideal: 60, max: 60 },
+    };
   }
   if (preset === '1080p60') {
-    return { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, max: 60 } };
+    return {
+      width: { ideal: 1920, max: 1920 },
+      height: { ideal: 1080, max: 1080 },
+      frameRate: { ideal: 60, max: 60 },
+    };
   }
   if (preset === '1080p30') {
-    return { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } };
+    return {
+      width: { ideal: 1920, max: 1920 },
+      height: { ideal: 1080, max: 1080 },
+      frameRate: { ideal: 30, max: 30 },
+    };
   }
-  return { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+  return {
+    width: { ideal: 1280, max: 1280 },
+    height: { ideal: 720, max: 720 },
+    frameRate: { ideal: 30, max: 30 },
+  };
 }
 
 function getDisplayConstraints(preset: ScreenQualityPreset): DisplayMediaStreamOptions {
@@ -630,16 +657,27 @@ export function useGangRoom({
     const focus = screenFocusRef.current;
     const baseBitrate = getScreenBitrateBps(preset, perfMode);
     const baseFps = getScreenTargetFps(preset);
+    const targetHeight = getScreenTargetHeight(preset);
+    const trackHeight = sender.track?.getSettings().height ?? 0;
 
-    // Scale per-peer upload bitrate by active viewer count so 3+ viewer mesh calls don't starve late peers into black screens
+    let scaleDown = 1;
+    if (trackHeight > targetHeight + 16) {
+      scaleDown = Math.min(4, Math.max(1, Number((trackHeight / targetHeight).toFixed(2))));
+    }
+    if (step >= 2) {
+      scaleDown = Math.min(4, Math.max(scaleDown, 1.5));
+    }
+
+    // Scale per-peer upload bitrate by active viewer count so 3+ viewer mesh calls don't starve late peers
     const peerCount = Math.max(1, peersRef.current.size);
-    const peerFactor = peerCount <= 1 ? 1 : peerCount === 2 ? 0.82 : peerCount === 3 ? 0.68 : 0.55;
-    const stepFactor = step >= 2 ? 0.62 : step === 1 ? 0.8 : 1;
-    const effectiveBitrate = Math.max(550_000, Math.round(baseBitrate * peerFactor * stepFactor));
+    const peerFactor = peerCount <= 1 ? 1 : peerCount === 2 ? 0.8 : peerCount === 3 ? 0.64 : 0.52;
+    const stepFactor = step >= 2 ? 0.58 : step === 1 ? 0.78 : 1;
+    const effectiveBitrate = Math.max(450_000, Math.round(baseBitrate * peerFactor * stepFactor));
+    const effectiveFps = step >= 2 ? Math.min(baseFps, 24) : baseFps;
 
-    void applyVideoSenderLimits(sender, effectiveBitrate, baseFps, {
+    void applyVideoSenderLimits(sender, effectiveBitrate, effectiveFps, {
       degradationPreference: getDegradationPreference(focus),
-      scaleResolutionDownBy: 1,
+      scaleResolutionDownBy: scaleDown,
       highPriority: true,
     });
   }, []);
@@ -2488,6 +2526,16 @@ export function useGangRoom({
   useEffect(() => {
     const activeStream = localScreenStream;
     if (!activeStream) return;
+    const applyAllSenderSettings = () => {
+      for (const entry of peersRef.current.values()) {
+        applyPreferredVideoCodecs(entry.pc, preferredCodec);
+        for (const sender of entry.screenSenders) {
+          if (sender.track?.kind === 'video') {
+            applyScreenEncodingForStep(sender, screenAdaptiveStepRef.current);
+          }
+        }
+      }
+    };
     const videoTrack = activeStream.getVideoTracks()[0];
     if (videoTrack && videoTrack.readyState === 'live') {
       try {
@@ -2497,15 +2545,12 @@ export function useGangRoom({
       }
       void videoTrack
         .applyConstraints(getDisplayVideoConstraints(screenQuality))
-        .catch(() => {});
-    }
-    for (const entry of peersRef.current.values()) {
-      applyPreferredVideoCodecs(entry.pc, preferredCodec);
-      for (const sender of entry.screenSenders) {
-        if (sender.track?.kind === 'video') {
-          applyScreenEncodingForStep(sender, screenAdaptiveStepRef.current);
-        }
-      }
+        .catch(() => {})
+        .finally(() => {
+          applyAllSenderSettings();
+        });
+    } else {
+      applyAllSenderSettings();
     }
     syncMediaStateToServer();
   }, [

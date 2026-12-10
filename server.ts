@@ -2848,34 +2848,6 @@ async function startServer() {
     });
   });
 
-  app.get('/api/desktop/windows-launcher', (req, res) => {
-    const targetUrl = resolveSafeDesktopBaseUrl(req);
-    const batLines = [
-      '@echo off',
-      'title gang rec - App PC',
-      `set "APP_URL=${targetUrl}"`,
-      'set "PERF_FLAGS=--app=%APP_URL% --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows --ignore-gpu-blocklist --enable-gpu-rasterization"',
-      'set "BROWSER="',
-      'if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"',
-      'if not defined BROWSER if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"',
-      'if not defined BROWSER if exist "%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER=%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe"',
-      'if not defined BROWSER if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"',
-      'if not defined BROWSER if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER=%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe"',
-      'if not defined BROWSER if exist "%ProgramFiles%\\BraveSoftware\\Brave-Browser\\Application\\brave.exe" set "BROWSER=%ProgramFiles%\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"',
-      'if defined BROWSER (',
-      '  start "" "%BROWSER%" %PERF_FLAGS%',
-      ') else (',
-      '  start "" "%APP_URL%"',
-      ')',
-      '',
-    ];
-    const body = Buffer.from(batLines.join('\r\n'), 'utf8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Content-Type', 'application/octet-stream');
-    res.setHeader('Content-Disposition', 'attachment; filename="gang-rec-PC.bat"');
-    res.send(body);
-  });
-
   app.get('/api/desktop/package.tar.gz', (req, res) => {
     const desktopDir = path.resolve(process.cwd(), 'desktop');
     if (!fs.existsSync(desktopDir)) {
@@ -2911,46 +2883,6 @@ async function startServer() {
       });
     }
 
-    const buildBat = [
-      '@echo off',
-      'cd /d "%~dp0"',
-      'title gang rec - Gerar Executavel Windows (.exe)',
-      `set "GANGREC_URL=${targetUrl}"`,
-      'echo Verificando Node.js...',
-      'where node >nul 2>nul',
-      'if errorlevel 1 (',
-      '  echo Node.js nao encontrado. Instale em https://nodejs.org e execute novamente.',
-      '  pause',
-      '  exit /b 1',
-      ')',
-      'echo Instalando dependencias do Electron (primeira vez)...',
-      'call npm install --no-audit --no-fund',
-      'if errorlevel 1 (',
-      '  echo Erro ao instalar dependencias.',
-      '  pause',
-      '  exit /b 1',
-      ')',
-      'echo Gerando instalador e executavel portatil (.exe)...',
-      'set "CSC_IDENTITY_AUTO_DISCOVERY=false"',
-      'call npm run dist',
-      'if errorlevel 1 (',
-      '  echo Erro ao gerar o .exe.',
-      '  pause',
-      '  exit /b 1',
-      ')',
-      'echo.',
-      'echo Pronto! Seus executaveis .exe estao na pasta release\\',
-      'if exist "release" explorer "release"',
-      'pause',
-      '',
-    ].join('\r\n');
-
-    entries.push({
-      name: 'gang-rec-desktop/GERAR-EXE-WINDOWS.bat',
-      content: Buffer.from(buildBat, 'utf8'),
-      mode: 0o755,
-    });
-
     const readmeTxt = [
       'gang rec - Aplicativo Desktop Oficial para Windows',
       '====================================================',
@@ -2958,9 +2890,9 @@ async function startServer() {
       `Servidor configurado: ${targetUrl}`,
       '',
       'Como gerar os arquivos .exe (Instalador + Portatil):',
-      '1. Extraia esta pasta no seu Windows (Windows 10/11 converte .tar.gz nativamente).',
+      '1. Extraia esta pasta no seu Windows.',
       '2. Tenha o Node.js instalado (https://nodejs.org).',
-      '3. De dois cliques em GERAR-EXE-WINDOWS.bat.',
+      '3. Execute no terminal dentro da pasta: npm install && npm run dist',
       '4. Os arquivos gang-rec-Instalador-1.0.0.exe e gang-rec-Portatil-1.0.0.exe serao criados na pasta release\\.',
       '',
     ].join('\r\n');
@@ -4502,7 +4434,19 @@ async function startServer() {
       app.use('/assets', express.static(distAssetsDir, { maxAge: '365d', immutable: true }));
     }
     if (fs.existsSync(distDir)) {
-      app.use(express.static(distDir));
+      app.use(
+        express.static(distDir, {
+          setHeaders: (res, filePath) => {
+            if (
+              filePath.endsWith('index.html') ||
+              filePath.endsWith('sw.js') ||
+              filePath.endsWith('manifest.webmanifest')
+            ) {
+              res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+            }
+          },
+        })
+      );
     }
     if (fs.existsSync(publicDir)) {
       app.use(express.static(publicDir, { maxAge: '7d' }));
@@ -4513,6 +4457,7 @@ async function startServer() {
         res.status(404).send('Build not found');
         return;
       }
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
       const cleanPath = req.path.replace(/\/+$/, '') || '/';
       const isValidRoute =
         cleanPath === '/' ||

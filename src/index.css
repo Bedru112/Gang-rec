@@ -2603,3 +2603,9 @@ html.gang-perf-lite .animate-pulse,
 html.gang-perf-lite .gang-rainbow-name {
   animation: none !important;
 }
+
+/* Isolate video stage paint/layout so high-FPS streams don't force sidebar repaints */
+.gang-video-stage {
+  contain: layout style paint;
+}
+

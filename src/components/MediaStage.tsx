@@ -637,7 +637,17 @@ export const MediaStage = memo(function MediaStage({
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors whitespace-nowrap"
               >
                 <MonitorUp className="w-4 h-4" />
-                Compartilhar tela ({qualityPreset === '1080p60' ? '1080p 60fps' : qualityPreset === '1080p30' ? '1080p 30fps' : '720p 30fps'})
+                Compartilhar tela (
+                {qualityPreset === '1080p60'
+                  ? '1080p 60fps'
+                  : qualityPreset === '1080p30'
+                    ? '1080p 30fps'
+                    : qualityPreset === '720p60'
+                      ? '720p 60fps'
+                      : qualityPreset === '480p24'
+                        ? '480p 24fps'
+                        : '720p 30fps'}
+                )
               </button>
             )}
 
