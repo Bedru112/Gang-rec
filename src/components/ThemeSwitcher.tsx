@@ -32,11 +32,11 @@ export function ThemeSwitcher({
 
   if (layout === 'sidebar') {
     return (
-      <div className="space-y-2 w-full">
+      <div className="space-y-1.5 w-full">
         <div
           role="group"
           aria-label="Selecionar tema visual"
-          className="gang-theme-switcher grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#070709] border border-zinc-800/90 w-full"
+          className="gang-theme-switcher grid grid-cols-3 gap-0.5 p-0.5 rounded-md bg-[#070709] border border-zinc-800 w-full"
         >
           {QUICK_OPTIONS.map((opt) => {
             const active = theme === opt.value;
@@ -50,13 +50,13 @@ export function ThemeSwitcher({
                 aria-pressed={active}
                 aria-label={opt.title}
                 title={opt.title}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1 rounded-[5px] px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
                   active
-                    ? 'gang-theme-btn-active bg-white text-black shadow-sm font-semibold'
+                    ? 'gang-theme-btn-active bg-white text-black font-semibold'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <Icon className="w-3 h-3 shrink-0" />
                 <span>{opt.label}</span>
               </button>
             );
@@ -69,10 +69,10 @@ export function ThemeSwitcher({
             onClick={onOpenThemesStore}
             title="Abrir loja de temas (40 temas disponíveis)"
             aria-label="Abrir central de temas"
-            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap ${
               isCustomThemeActive
                 ? 'bg-white text-black border-white font-semibold'
-                : 'bg-[#070709] border-zinc-800/90 text-zinc-300 hover:text-white hover:bg-zinc-900'
+                : 'bg-[#070709] border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-900'
             }`}
           >
             <span className="inline-flex items-center gap-2 min-w-0">
@@ -99,7 +99,7 @@ export function ThemeSwitcher({
       <div
         role="group"
         aria-label="Selecionar tema visual"
-        className="gang-theme-switcher inline-flex items-center p-0.5 rounded-xl bg-[#0D0E13] border border-zinc-800 shrink-0"
+        className="gang-theme-switcher inline-flex items-center p-0.5 rounded-md bg-[#0D0E13] border border-zinc-800 shrink-0"
       >
         {QUICK_OPTIONS.map((opt) => {
           const active = theme === opt.value;
@@ -113,15 +113,15 @@ export function ThemeSwitcher({
               aria-pressed={active}
               aria-label={opt.title}
               title={opt.title}
-              className={`inline-flex items-center gap-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 rounded-[5px] text-xs font-medium transition-colors whitespace-nowrap ${
                 compact ? 'px-2 py-1' : 'px-2.5 py-1'
               } ${
                 active
-                  ? 'gang-theme-btn-active bg-white text-black shadow-sm'
+                  ? 'gang-theme-btn-active bg-white text-black'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <Icon className="w-3 h-3 shrink-0" />
               <span className={compact ? 'hidden xl:inline' : 'hidden sm:inline'}>
                 {opt.label}
               </span>
@@ -136,8 +136,8 @@ export function ThemeSwitcher({
           onClick={onOpenThemesStore}
           title="Abrir loja de temas (40 temas disponíveis)"
           aria-label="Abrir central de temas"
-          className={`inline-flex items-center gap-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-            compact ? 'px-2.5 py-1.5' : 'px-3 py-1.5'
+          className={`inline-flex items-center gap-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            compact ? 'px-2 py-1' : 'px-2.5 py-1'
           } ${
             isCustomThemeActive
               ? 'bg-white text-black border-white'

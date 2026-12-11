@@ -448,8 +448,8 @@ export function LobbyView({
   const needsNickSetup = !isQuickAccount && (!nick.trim() || Boolean(liveNickError || nickError));
 
   const renderSidebarContent = (isDrawer = false) => (
-    <div className="flex flex-col h-full justify-between p-4 gap-5 overflow-y-auto">
-      <div className="space-y-5">
+    <div className="flex flex-col h-full justify-between p-3.5 gap-4 overflow-y-auto">
+      <div className="space-y-4">
         {/* Clean Brand Header */}
         <div className="flex items-center justify-between gap-2 px-1">
           <a
@@ -459,18 +459,18 @@ export function LobbyView({
               onClearInvite();
               selectTab('profile');
             }}
-            className="flex items-center gap-2.5 min-w-0 hover:opacity-85 transition-opacity"
+            className="flex items-center gap-2 min-w-0 hover:opacity-85 transition-opacity"
           >
             <img
               src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
               alt="Logotipo do gang rec"
-              width={32}
-              height={32}
+              width={28}
+              height={28}
               decoding="async"
               referrerPolicy="no-referrer"
-              className="h-8 w-8 rounded-lg object-cover shrink-0"
+              className="h-7 w-7 rounded-md object-cover shrink-0"
             />
-            <span className="text-base font-display font-bold tracking-tight text-white">
+            <span className="text-sm font-display font-bold tracking-tight text-white">
               gang rec
             </span>
           </a>
@@ -479,7 +479,7 @@ export function LobbyView({
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(false)}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+              className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
               aria-label={t('common.close')}
             >
               <X className="w-4 h-4" />
@@ -494,7 +494,7 @@ export function LobbyView({
             setMobileSidebarOpen(false);
             void handleCreateRoom();
           }}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
+          className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-md bg-white text-black text-xs sm:text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4 shrink-0" />
           <span>{isQuickAccount ? t('lobby.createCall') : t('lobby.createRoom')}</span>
@@ -505,17 +505,17 @@ export function LobbyView({
           <button
             type="button"
             onClick={() => selectTab('profile')}
-            className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'profile'
                 ? 'bg-zinc-900 text-white border border-zinc-800 font-semibold'
                 : 'text-zinc-400 hover:text-white hover:bg-zinc-900/50 border border-transparent'
             }`}
           >
-            <span className="inline-flex items-center gap-2.5">
+            <span className="inline-flex items-center gap-2">
               {isQuickAccount ? (
-                <Ghost className="w-4 h-4 shrink-0" />
+                <Ghost className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <User className="w-4 h-4 shrink-0" />
+                <User className="w-3.5 h-3.5 shrink-0" />
               )}
               <span>{isQuickAccount ? t('lobby.navQuickAccount') : t('lobby.navProfile')}</span>
             </span>
@@ -524,14 +524,14 @@ export function LobbyView({
           <button
             type="button"
             onClick={() => selectTab('rooms')}
-            className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'rooms'
                 ? 'bg-zinc-900 text-white border border-zinc-800 font-semibold'
                 : 'text-zinc-400 hover:text-white hover:bg-zinc-900/50 border border-transparent'
             }`}
           >
-            <span className="inline-flex items-center gap-2.5">
-              <Globe className="w-4 h-4 shrink-0" />
+            <span className="inline-flex items-center gap-2">
+              <Globe className="w-3.5 h-3.5 shrink-0" />
               <span>{t('lobby.navRooms')}</span>
             </span>
             {!isQuickAccount && publicRooms.length > 0 && (
@@ -544,7 +544,7 @@ export function LobbyView({
 
         {/* Theme Switcher — HIDDEN in Ghost / Quick Account */}
         {!isQuickAccount && (
-          <div className="pt-4 border-t border-zinc-800/80">
+          <div className="pt-3.5 border-t border-zinc-800/80">
             <ThemeSwitcher
               theme={theme}
               onChangeTheme={onChangeTheme}
@@ -558,7 +558,7 @@ export function LobbyView({
         )}
 
         {/* Clean System Links */}
-        <div className="space-y-1 pt-4 border-t border-zinc-800/80">
+        <div className="space-y-1 pt-3.5 border-t border-zinc-800/80">
           {onOpenSettings && (
             <button
               type="button"
@@ -566,9 +566,9 @@ export function LobbyView({
                 setMobileSidebarOpen(false);
                 onOpenSettings();
               }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
             >
-              <Settings className="w-4 h-4 shrink-0" />
+              <Settings className="w-3.5 h-3.5 shrink-0" />
               <span>{t('common.settings')}</span>
             </button>
           )}
@@ -580,9 +580,9 @@ export function LobbyView({
                 setMobileSidebarOpen(false);
                 onOpenDesktopDownload();
               }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-emerald-300 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium text-emerald-300 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
             >
-              <Download className="w-4 h-4 shrink-0" />
+              <Download className="w-3.5 h-3.5 shrink-0" />
               <span>{t('lobby.appPc')}</span>
             </button>
           )}
@@ -594,9 +594,9 @@ export function LobbyView({
                 setMobileSidebarOpen(false);
                 onOpenFeedback();
               }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
             >
-              <Bug className="w-4 h-4 shrink-0 text-amber-400" />
+              <Bug className="w-3.5 h-3.5 shrink-0 text-amber-400" />
               <span>{t('lobby.reportShort')}</span>
             </button>
           )}
@@ -612,13 +612,9 @@ export function LobbyView({
                   onOpenWelcome?.();
                 }
               }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
             >
-              {!isQuickAccount && accountAuth.account ? (
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0 ml-1 mr-1" />
-              ) : (
-                <ArrowRight className="w-4 h-4 shrink-0" />
-              )}
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {isQuickAccount
                   ? t('lobby.exitGhost')
@@ -644,7 +640,7 @@ export function LobbyView({
         <button
           type="button"
           onClick={() => selectTab('profile')}
-          className="w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-zinc-900/70 transition-colors text-left"
+          className="w-full flex items-center gap-2.5 p-2 rounded-md hover:bg-zinc-900/70 transition-colors text-left"
           title="Abrir Meu perfil"
         >
           <Avatar
@@ -683,46 +679,46 @@ export function LobbyView({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl bg-[#101116] border border-zinc-800 p-6 text-center space-y-5 shadow-2xl">
+          <div className="w-full max-w-md rounded-lg bg-[#0D0E13] border border-zinc-800 p-5 text-center space-y-4 shadow-xl">
             {joinStatus === 'pending' ? (
               <>
-                <div className="mx-auto w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center">
-                  <Loader2 className="w-6 h-6 text-white animate-spin" />
+                <div className="mx-auto w-10 h-10 rounded-md bg-zinc-900 border border-zinc-800 flex items-center justify-center">
+                  <Loader2 className="w-5 h-5 text-white animate-spin" />
                 </div>
-                <div className="space-y-1.5">
-                  <h2 className="text-lg font-display font-semibold text-white">
+                <div className="space-y-1">
+                  <h2 className="text-base font-display font-semibold text-white">
                     Pedindo para entrar na sala{' '}
                     <span className="font-mono">{pendingRoomId}</span>
                   </h2>
-                  <p className="text-sm text-zinc-400">
+                  <p className="text-xs text-zinc-400">
                     Aguardando o anfitrião da call aceitar o seu pedido de entrada.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onCancelPendingJoin}
-                  className="px-5 py-2.5 rounded-xl bg-zinc-800 text-zinc-200 text-sm font-medium hover:bg-zinc-700 transition-colors"
+                  className="px-4 py-2 rounded-md bg-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-700 transition-colors"
                 >
                   Cancelar pedido
                 </button>
               </>
             ) : (
               <>
-                <div className="mx-auto w-12 h-12 rounded-2xl bg-red-950/60 border border-red-900/60 flex items-center justify-center">
-                  <ShieldAlert className="w-6 h-6 text-red-400" />
+                <div className="mx-auto w-10 h-10 rounded-md bg-red-950/60 border border-red-900/60 flex items-center justify-center">
+                  <ShieldAlert className="w-5 h-5 text-red-400" />
                 </div>
-                <div className="space-y-1.5">
-                  <h2 className="text-lg font-display font-semibold text-white">
+                <div className="space-y-1">
+                  <h2 className="text-base font-display font-semibold text-white">
                     Não foi possível entrar na sala
                   </h2>
-                  <p className="text-sm text-zinc-400">
+                  <p className="text-xs text-zinc-400">
                     {joinDeclinedReason || 'O anfitrião recusou seu pedido.'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onCancelPendingJoin}
-                  className="px-5 py-2.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors"
+                  className="px-4 py-2 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors"
                 >
                   Voltar
                 </button>
@@ -735,7 +731,7 @@ export function LobbyView({
       {/* Desktop Left Sidebar */}
       <aside
         aria-label="Barra lateral"
-        className="hidden lg:flex lg:flex-col lg:w-64 shrink-0 border-r border-zinc-800/80 bg-[#0A0B0F] sticky top-0 h-screen z-20"
+        className="hidden lg:flex lg:flex-col lg:w-60 shrink-0 border-r border-zinc-800/80 bg-[#0A0B0F] sticky top-0 h-screen z-20"
       >
         {renderSidebarContent(false)}
       </aside>
@@ -752,7 +748,7 @@ export function LobbyView({
             className="fixed inset-0 bg-black/75"
             onClick={() => setMobileSidebarOpen(false)}
           />
-          <aside className="relative w-64 max-w-[85vw] h-full bg-[#0A0B0F] border-r border-zinc-800 shadow-2xl z-10">
+          <aside className="relative w-60 max-w-[85vw] h-full bg-[#0A0B0F] border-r border-zinc-800 shadow-xl z-10">
             {renderSidebarContent(true)}
           </aside>
         </div>
@@ -761,13 +757,13 @@ export function LobbyView({
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Clean Single-Row Top Bar */}
-        <header className="h-14 border-b border-zinc-800/80 bg-[#070709] sticky top-0 z-30">
+        <header className="h-12 border-b border-zinc-800/80 bg-[#070709] sticky top-0 z-30">
           <div className="h-full max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileSidebarOpen(true)}
-                className="lg:hidden p-2 rounded-xl bg-[#0D0E13] border border-zinc-800 text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
+                className="lg:hidden p-1.5 rounded-md bg-[#0D0E13] border border-zinc-800 text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
                 aria-label="Abrir menu lateral"
               >
                 <Menu className="w-4 h-4" />
@@ -800,7 +796,7 @@ export function LobbyView({
               <button
                 type="button"
                 onClick={handleCopyUserCode}
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0D0E13] border border-zinc-800 text-xs font-mono text-zinc-300 hover:text-white transition-colors whitespace-nowrap"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0D0E13] border border-zinc-800 text-xs font-mono text-zinc-300 hover:text-white transition-colors whitespace-nowrap"
                 title="Copiar seu código fixo"
               >
                 <span>{userCode}</span>
@@ -814,7 +810,7 @@ export function LobbyView({
               <button
                 type="button"
                 onClick={handleCreateRoom}
-                className="lg:hidden inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
+                className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{t('lobby.createMobile')}</span>
@@ -823,19 +819,19 @@ export function LobbyView({
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
           {activeCallRoomId && (
             <section
               aria-label="Chamada em andamento"
-              className="rounded-2xl bg-emerald-950/35 border border-emerald-500/40 px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3"
+              className="rounded-lg bg-[#0D0E13] border border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="relative flex h-2.5 w-2.5 shrink-0">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400" />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-red-400 shrink-0">
+                  <span className="h-2 w-2 rounded-full bg-red-500" />
+                  <span>REC</span>
                 </span>
-                <p className="text-sm font-medium text-white truncate">
-                  {t('lobby.inCallInRoom')} <span className="font-mono text-emerald-300">{activeCallRoomId}</span>
+                <p className="text-xs sm:text-sm font-medium text-white truncate">
+                  {t('lobby.inCallInRoom')} <span className="font-mono text-zinc-300">{activeCallRoomId}</span>
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -843,7 +839,7 @@ export function LobbyView({
                   <button
                     type="button"
                     onClick={onReturnToCall}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
                   >
                     <span>{t('common.back')}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -853,7 +849,7 @@ export function LobbyView({
                   <button
                     type="button"
                     onClick={onLeaveActiveCall}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors whitespace-nowrap"
                   >
                     <PhoneOff className="w-3.5 h-3.5" />
                     <span>{t('lobby.leave')}</span>
@@ -864,8 +860,8 @@ export function LobbyView({
           )}
 
           {invitedRoomCode && activeTab === 'profile' && (
-            <section className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-sm text-zinc-300">
+            <section className="rounded-lg bg-[#0D0E13] border border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs sm:text-sm text-zinc-300">
                 {t('lobby.inviteBanner')}{' '}
                 <strong className="font-mono text-white">{invitedRoomCode}</strong>
               </div>
@@ -873,7 +869,7 @@ export function LobbyView({
                 <button
                   type="button"
                   onClick={handleJoinInvited}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
                 >
                   <span>{t('lobby.joinNow')}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -881,7 +877,7 @@ export function LobbyView({
                 <button
                   type="button"
                   onClick={onClearInvite}
-                  className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                  className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
                   aria-label={t('common.close')}
                 >
                   <X className="w-4 h-4" />
@@ -892,13 +888,13 @@ export function LobbyView({
 
           {activeTab === 'profile' ? (
             /* Profile FIRST: Clean, Focused Identity + Account View */
-            <div className="max-w-4xl space-y-6">
+            <div className="max-w-4xl space-y-5">
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-white">
+                  <h1 className="text-xl sm:text-2xl font-display font-semibold tracking-tight text-white">
                     {isQuickAccount ? t('lobby.ghostTitle') : t('lobby.profileTitle')}
                   </h1>
-                  <p className="text-sm text-zinc-400 mt-1">
+                  <p className="text-xs sm:text-sm text-zinc-400 mt-1">
                     {isQuickAccount
                       ? t('lobby.ghostDesc')
                       : t('lobby.profileDesc')}
@@ -908,7 +904,7 @@ export function LobbyView({
                 <button
                   type="button"
                   onClick={() => selectTab('rooms')}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
                 >
                   <span>{t('lobby.goToRooms')}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -916,8 +912,8 @@ export function LobbyView({
               </div>
 
               {isQuickAccount ? (
-                <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 space-y-5 max-w-xl">
-                  <div className="flex items-center gap-4">
+                <div className="rounded-lg bg-[#0D0E13] border border-zinc-800 p-5 space-y-4 max-w-xl">
+                  <div className="flex items-center gap-3.5">
                     <Avatar src={QUICK_ACCOUNT_AVATAR} nick={QUICK_ACCOUNT_NICK} size="xl" />
                     <div className="space-y-1">
                       <div className="text-base font-semibold text-white">
@@ -929,7 +925,7 @@ export function LobbyView({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#070709] border border-zinc-800/80">
+                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-md bg-[#070709] border border-zinc-800">
                     <div>
                       <div className="text-[11px] text-zinc-500">{t('lobby.sessionCode')}</div>
                       <div className="text-sm font-mono font-semibold text-white">
@@ -939,11 +935,11 @@ export function LobbyView({
                     <Lock className="w-4 h-4 text-zinc-500 shrink-0" />
                   </div>
 
-                  <div className="flex flex-wrap gap-2.5">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => selectTab('rooms')}
-                      className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+                      className="flex-1 inline-flex items-center justify-center gap-2 py-2 px-3.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
                     >
                       <span>{t('lobby.openOrJoinCall')}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -953,7 +949,7 @@ export function LobbyView({
                       <button
                         type="button"
                         onClick={onExitQuickAccount || onOpenWelcome}
-                        className="py-2.5 px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition-colors whitespace-nowrap"
+                        className="py-2 px-3.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition-colors whitespace-nowrap"
                       >
                         {t('lobby.exitQuickAccount')}
                       </button>
@@ -961,9 +957,9 @@ export function LobbyView({
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                   {/* Left: Identity Editor */}
-                  <div className="lg:col-span-7 rounded-2xl bg-[#0D0E13] border border-zinc-800/90 overflow-hidden">
+                  <div className="lg:col-span-7 rounded-lg bg-[#0D0E13] border border-zinc-800 overflow-hidden">
                     <div className="relative">
                       <div
                         className="relative h-28 w-full border-b border-zinc-800/80"
@@ -1113,7 +1109,7 @@ export function LobbyView({
                               }}
                               maxLength={24}
                               placeholder="Digite seu nick"
-                              className={`w-full px-3.5 py-2.5 rounded-xl bg-[#070709] border text-sm placeholder:text-zinc-600 focus:outline-none transition-colors ${
+                              className={`w-full px-3 py-2 rounded-md bg-[#070709] border text-sm placeholder:text-zinc-600 focus:outline-none transition-colors ${
                                 liveNickError || nickError
                                   ? 'border-red-500/80 focus:border-red-400'
                                   : 'border-zinc-800 focus:border-zinc-500'
@@ -1168,7 +1164,7 @@ export function LobbyView({
                           maxLength={120}
                           rows={2}
                           placeholder="Conte algo sobre você..."
-                          className="w-full px-3.5 py-2 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
+                          className="w-full px-3 py-2 rounded-md bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
                         />
                       </div>
 
@@ -1185,7 +1181,7 @@ export function LobbyView({
                               : 'none';
                         const hasCustomStyle = Boolean(activeHex) || activeEffect !== 'none';
                         return (
-                          <div className="rounded-xl bg-[#070709] border border-zinc-800/80 p-3.5 space-y-3">
+                          <div className="rounded-md bg-[#070709] border border-zinc-800 p-3 space-y-2.5">
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
                                 <Palette className="w-3.5 h-3.5 text-zinc-400" />
@@ -1293,7 +1289,7 @@ export function LobbyView({
 
                   {/* Right: Code, Visibility & Account Sync */}
                   <div className="lg:col-span-5 space-y-4">
-                    <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-5 space-y-3">
+                    <div className="rounded-lg bg-[#0D0E13] border border-zinc-800 p-4 space-y-3">
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <div className="text-xs text-zinc-400">Código fixo</div>
@@ -1304,7 +1300,7 @@ export function LobbyView({
                         <button
                           type="button"
                           onClick={handleCopyUserCode}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-800 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
                         >
                           {copiedCode ? (
                             <>
@@ -1323,13 +1319,13 @@ export function LobbyView({
                       <button
                         type="button"
                         onClick={() => onToggleAppearOffline(!appearOffline)}
-                        className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800/80 hover:border-zinc-700 transition-colors text-left"
+                        className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-md bg-[#070709] border border-zinc-800 hover:border-zinc-700 transition-colors text-left"
                       >
                         <span className="inline-flex items-center gap-2 text-xs font-medium text-white">
                           {appearOffline ? (
-                            <EyeOff className="w-4 h-4 text-amber-400 shrink-0" />
+                            <EyeOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                           ) : (
-                            <Eye className="w-4 h-4 text-emerald-400 shrink-0" />
+                            <Eye className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           )}
                           <span>{appearOffline ? 'Invisível' : 'Online visível'}</span>
                         </span>
@@ -1339,7 +1335,7 @@ export function LobbyView({
                       </button>
                     </div>
 
-                    <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-4">
+                    <div className="rounded-lg bg-[#0D0E13] border border-zinc-800 p-4">
                       <AccountSyncSection
                         account={accountAuth.account}
                         activeSlot={accountAuth.activeSlot}
@@ -1367,10 +1363,10 @@ export function LobbyView({
             <>
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                 <div>
-                  <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-white">
+                  <h1 className="text-xl sm:text-2xl font-display font-semibold tracking-tight text-white">
                     {t('lobby.roomsTitle')}
                   </h1>
-                  <p className="text-sm text-zinc-400 mt-1">
+                  <p className="text-xs sm:text-sm text-zinc-400 mt-1">
                     {t('lobby.roomsDesc')}
                   </p>
                 </div>
@@ -1379,7 +1375,7 @@ export function LobbyView({
                   <button
                     type="button"
                     onClick={() => selectTab('profile')}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0D0E13] border border-zinc-800/90 hover:border-zinc-700 transition-colors self-start sm:self-auto"
+                    className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[#0D0E13] border border-zinc-800 hover:border-zinc-700 transition-colors self-start sm:self-auto"
                     title="Editar meu perfil"
                   >
                     <Avatar src={avatar} nick={nick || 'GR'} size="xs" />
@@ -1398,7 +1394,7 @@ export function LobbyView({
               </div>
 
               {needsNickSetup && (
-                <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="rounded-lg bg-[#0D0E13] border border-zinc-800 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
                   <div className="flex-1 min-w-0">
                     <label
                       htmlFor="home-quick-nick"
@@ -1418,7 +1414,7 @@ export function LobbyView({
                       }}
                       maxLength={24}
                       placeholder={t('auth.nickPlaceholder')}
-                      className={`w-full px-3.5 py-2 rounded-xl bg-[#070709] border text-sm text-white placeholder:text-zinc-600 focus:outline-none ${
+                      className={`w-full px-3 py-2 rounded-md bg-[#070709] border text-sm text-white placeholder:text-zinc-600 focus:outline-none ${
                         liveNickError || nickError ? 'border-red-500/80' : 'border-zinc-800 focus:border-zinc-500'
                       }`}
                     />
@@ -1429,9 +1425,9 @@ export function LobbyView({
                 </div>
               )}
 
-              <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                 {/* Left: Create Room + Separated Code & Link Entry */}
-                <div className="lg:col-span-6 rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 space-y-6">
+                <div className="lg:col-span-6 rounded-lg bg-[#0D0E13] border border-zinc-800 p-5 space-y-5">
                   {invitedRoomCode ? (
                     <div className="space-y-5">
                       <div className="flex items-center justify-between gap-4">
@@ -1468,7 +1464,7 @@ export function LobbyView({
                         <button
                           type="button"
                           onClick={handleJoinInvited}
-                          className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors"
+                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-white text-black font-semibold text-xs sm:text-sm hover:bg-zinc-200 transition-colors"
                         >
                           <span>{t('lobby.joinNow')} ({invitedRoomCode})</span>
                           <ArrowRight className="w-4 h-4" />
@@ -1484,17 +1480,17 @@ export function LobbyView({
                     </div>
                   ) : (
                     <>
-                      <div className="space-y-4">
-                        <h2 className="text-base font-display font-semibold text-white">
+                      <div className="space-y-3.5">
+                        <h2 className="text-sm font-display font-semibold text-white">
                           {t('lobby.createRoom')}
                         </h2>
 
                         {!isQuickAccount && (
-                          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070709] border border-zinc-800">
+                          <div className="grid grid-cols-2 gap-1 p-1 rounded-md bg-[#070709] border border-zinc-800">
                             <button
                               type="button"
                               onClick={() => setCreateAsPublic(false)}
-                              className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                              className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-[5px] text-xs font-semibold transition-colors whitespace-nowrap ${
                                 !createAsPublic
                                   ? 'bg-white text-black'
                                   : 'text-zinc-400 hover:text-white'
@@ -1506,7 +1502,7 @@ export function LobbyView({
                             <button
                               type="button"
                               onClick={() => setCreateAsPublic(true)}
-                              className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                              className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-[5px] text-xs font-semibold transition-colors whitespace-nowrap ${
                                 createAsPublic
                                   ? 'bg-white text-black'
                                   : 'text-zinc-400 hover:text-white'
@@ -1526,16 +1522,16 @@ export function LobbyView({
                             onChange={(e) => setPublicRoomTitle(e.target.value.slice(0, 40))}
                             maxLength={40}
                             placeholder={t('lobby.publicRoomPlaceholder')}
-                            className="w-full px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
+                            className="w-full px-3 py-2 rounded-md bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
                           />
                         )}
 
                         <button
                           type="button"
                           onClick={handleCreateRoom}
-                          className="w-full flex items-center justify-between px-4 py-3.5 rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors group"
+                          className="w-full flex items-center justify-between px-4 py-2.5 rounded-md bg-white text-black hover:bg-zinc-200 transition-colors group"
                         >
-                          <span className="inline-flex items-center gap-2.5 text-sm font-semibold">
+                          <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold">
                             {!isQuickAccount && createAsPublic ? (
                               <Globe className="w-4 h-4 shrink-0" />
                             ) : (
@@ -1552,8 +1548,8 @@ export function LobbyView({
                       </div>
 
                       {/* Clean Separated Join Rows (Code & Link) */}
-                      <div className="pt-5 border-t border-zinc-800/80 space-y-4">
-                        <form onSubmit={handleJoinByCode} className="space-y-2">
+                      <div className="pt-4 border-t border-zinc-800/80 space-y-3.5">
+                        <form onSubmit={handleJoinByCode} className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <label
                               htmlFor="room-code-input"
@@ -1575,7 +1571,7 @@ export function LobbyView({
                                   return next;
                                 });
                               }}
-                              className={`px-2 py-0.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap ${
+                              className={`px-2 py-0.5 rounded border text-[11px] font-mono transition-colors whitespace-nowrap ${
                                 useGangPrefix
                                   ? 'bg-white text-black border-white font-semibold'
                                   : 'bg-[#070709] text-zinc-400 border-zinc-800 hover:text-white'
@@ -1587,9 +1583,9 @@ export function LobbyView({
                           </div>
 
                           <div className="flex gap-2">
-                            <div className="flex-1 flex items-center rounded-xl bg-[#070709] border border-zinc-800 focus-within:border-zinc-500 transition-colors overflow-hidden">
+                            <div className="flex-1 flex items-center rounded-md bg-[#070709] border border-zinc-800 focus-within:border-zinc-500 transition-colors overflow-hidden">
                               {useGangPrefix ? (
-                                <span className="pl-3 pr-2 py-2.5 text-xs font-mono font-semibold text-zinc-200 bg-zinc-900 border-r border-zinc-800 select-none shrink-0">
+                                <span className="pl-3 pr-2 py-2 text-xs font-mono font-semibold text-zinc-200 bg-zinc-900 border-r border-zinc-800 select-none shrink-0">
                                   GANG-
                                 </span>
                               ) : (
@@ -1605,19 +1601,19 @@ export function LobbyView({
                                 }}
                                 maxLength={24}
                                 placeholder={useGangPrefix ? '4X9K' : 'Ex: GANG-4X9K'}
-                                className="w-full px-2.5 py-2.5 bg-transparent text-sm font-mono uppercase text-white placeholder:text-zinc-600 placeholder:normal-case placeholder:font-sans focus:outline-none"
+                                className="w-full px-2.5 py-2 bg-transparent text-sm font-mono uppercase text-white placeholder:text-zinc-600 placeholder:normal-case placeholder:font-sans focus:outline-none"
                               />
                             </div>
                             <button
                               type="submit"
-                              className="px-4 py-2.5 rounded-xl bg-zinc-800 text-white text-xs font-semibold hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
+                              className="px-4 py-2 rounded-md bg-zinc-800 text-white text-xs font-semibold hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
                             >
                               {t('common.enter')}
                             </button>
                           </div>
                         </form>
 
-                        <form onSubmit={handleJoinByLink} className="space-y-2">
+                        <form onSubmit={handleJoinByLink} className="space-y-1.5">
                           <label
                             htmlFor="room-link-input"
                             className="block text-xs font-medium text-zinc-300"
@@ -1625,7 +1621,7 @@ export function LobbyView({
                             {t('lobby.joinByLink')}
                           </label>
                           <div className="flex gap-2">
-                            <div className="flex-1 flex items-center rounded-xl bg-[#070709] border border-zinc-800 focus-within:border-zinc-500 transition-colors overflow-hidden">
+                            <div className="flex-1 flex items-center rounded-md bg-[#070709] border border-zinc-800 focus-within:border-zinc-500 transition-colors overflow-hidden">
                               <Link2 className="w-3.5 h-3.5 text-zinc-500 ml-3 shrink-0 pointer-events-none" />
                               <input
                                 id="room-link-input"
@@ -1636,12 +1632,12 @@ export function LobbyView({
                                   setRoomLinkInput(e.target.value);
                                 }}
                                 placeholder={t('lobby.linkPlaceholder')}
-                                className="w-full px-2.5 py-2.5 bg-transparent text-sm text-white placeholder:text-zinc-600 focus:outline-none"
+                                className="w-full px-2.5 py-2 bg-transparent text-sm text-white placeholder:text-zinc-600 focus:outline-none"
                               />
                             </div>
                             <button
                               type="submit"
-                              className="px-4 py-2.5 rounded-xl bg-zinc-800 text-white text-xs font-semibold hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
+                              className="px-4 py-2 rounded-md bg-zinc-800 text-white text-xs font-semibold hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
                             >
                               {t('common.enter')}
                             </button>
@@ -1657,20 +1653,20 @@ export function LobbyView({
                 </div>
 
                 {/* Right: Clean Public Rooms List */}
-                <div className="lg:col-span-6 rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 space-y-4">
+                <div className="lg:col-span-6 rounded-lg bg-[#0D0E13] border border-zinc-800 p-5 space-y-4">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       {isQuickAccount ? (
                         <Lock className="w-4 h-4 text-zinc-400 shrink-0" />
                       ) : (
-                        <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <Globe className="w-4 h-4 text-zinc-300 shrink-0" />
                       )}
-                      <h2 className="text-base font-display font-semibold text-white">
+                      <h2 className="text-sm font-display font-semibold text-white">
                         {t('lobby.publicRooms')}
                       </h2>
                       {!isQuickAccount && (
-                        <span className="text-xs font-mono tabular-nums text-zinc-400">
-                          ({publicRooms.length})
+                        <span className="text-xs font-mono tabular-nums text-zinc-500">
+                          {publicRooms.length}
                         </span>
                       )}
                     </div>
@@ -1679,7 +1675,7 @@ export function LobbyView({
                       <button
                         type="button"
                         onClick={onRefreshPublicRooms}
-                        className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                        className="p-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
                         title="Atualizar salas públicas"
                         aria-label="Atualizar salas públicas"
                       >
@@ -1689,7 +1685,7 @@ export function LobbyView({
                   </div>
 
                   {isQuickAccount ? (
-                    <div className="rounded-xl bg-[#070709] border border-zinc-800/80 p-6 text-center space-y-1">
+                    <div className="rounded-md bg-[#070709] border border-zinc-800 p-5 text-center space-y-1">
                       <p className="text-sm text-zinc-300 font-medium">
                         {t('lobby.unavailableGhost')}
                       </p>
@@ -1698,7 +1694,7 @@ export function LobbyView({
                       </p>
                     </div>
                   ) : publicRooms.length === 0 ? (
-                    <div className="rounded-xl bg-[#070709] border border-zinc-800/80 p-8 text-center space-y-1">
+                    <div className="rounded-md bg-[#070709] border border-zinc-800 p-6 text-center space-y-1">
                       <p className="text-sm text-zinc-300 font-medium">
                         {t('lobby.noPublicRooms')}
                       </p>
@@ -1707,7 +1703,7 @@ export function LobbyView({
                       </p>
                     </div>
                   ) : (
-                    <div className="space-y-3">
+                    <div className="divide-y divide-zinc-800/80 rounded-md border border-zinc-800 bg-[#070709] overflow-hidden">
                       {publicRooms.map((room) => {
                         const isFull =
                           room.maxParticipants !== null &&
@@ -1715,22 +1711,22 @@ export function LobbyView({
                         return (
                           <div
                             key={room.roomId}
-                            className="rounded-xl bg-[#070709] border border-zinc-800/90 p-3.5 flex items-center justify-between gap-3 hover:border-zinc-700 transition-colors"
+                            className="p-3 flex items-center justify-between gap-3 hover:bg-zinc-900/40 transition-colors"
                           >
-                            <div className="min-w-0 space-y-1.5">
+                            <div className="min-w-0 space-y-1">
                               <div className="flex items-center gap-2 min-w-0">
                                 <h3 className="text-sm font-semibold text-white truncate">
                                   {room.title}
                                 </h3>
                                 {room.activeSharers > 0 && (
-                                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium shrink-0">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                                    <span>Ao vivo</span>
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-mono text-red-400 font-medium shrink-0">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                                    <span>REC</span>
                                   </span>
                                 )}
                               </div>
 
-                              <div className="flex items-center gap-2.5 text-xs text-zinc-400 min-w-0">
+                              <div className="flex items-center gap-2 text-xs text-zinc-400 min-w-0">
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   <Avatar src={room.hostAvatar} nick={room.hostNick} size="xs" />
                                   <OwnerName
@@ -1757,7 +1753,7 @@ export function LobbyView({
                               type="button"
                               disabled={isFull}
                               onClick={() => handleJoinPublicRoom(room.roomId)}
-                              className="px-3.5 py-2 rounded-lg bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                              className="px-3 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                             >
                               {isFull ? 'Lotada' : 'Entrar'}
                             </button>
@@ -1774,28 +1770,26 @@ export function LobbyView({
                 href="https://discord.gg/R7zMxnQjb"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#0D0E13] border border-zinc-800/90 hover:border-zinc-700 px-5 py-3.5 transition-colors"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#0D0E13] border border-zinc-800 hover:border-zinc-700 px-4 py-3 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-8 h-8 rounded-lg bg-[#5865F2]/15 text-[#7984f7] flex items-center justify-center shrink-0">
-                    <Users className="w-4 h-4" />
-                  </span>
+                  <Users className="w-4 h-4 text-[#7984f7] shrink-0" />
                   <div className="min-w-0">
-                      <div className="text-sm font-semibold text-white">
-                        {t('lobby.discordServer')}
-                      </div>
-                      <div className="text-xs text-zinc-400 truncate">
-                        discord.gg/R7zMxnQjb
-                      </div>
+                    <div className="text-sm font-semibold text-white">
+                      {t('lobby.discordServer')}
+                    </div>
+                    <div className="text-xs text-zinc-400 truncate">
+                      discord.gg/R7zMxnQjb
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#5865F2] text-white text-xs font-semibold whitespace-nowrap shrink-0">
-                    <span>{t('common.enter')}</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </span>
-                </a>
-              </>
-            )}
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#5865F2] text-white text-xs font-semibold whitespace-nowrap shrink-0">
+                  <span>{t('common.enter')}</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </span>
+              </a>
+            </>
+          )}
           </main>
 
         {/* Minimal Single-Line Footer */}

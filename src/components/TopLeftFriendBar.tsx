@@ -60,7 +60,7 @@ export function TopLeftFriendBar({
   if (isQuickAccount) {
     return (
       <div
-        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D0E13] border border-zinc-800 text-xs text-zinc-500 whitespace-nowrap"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0D0E13] border border-zinc-800 text-xs text-zinc-500 whitespace-nowrap"
         title="Conta rápida não pode adicionar amigos"
       >
         <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
@@ -98,7 +98,7 @@ export function TopLeftFriendBar({
     <div className="relative flex items-center gap-2 min-w-0">
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-1.5 bg-[#0D0E13] border border-zinc-800 rounded-xl p-1"
+        className="flex items-center gap-1 bg-[#0D0E13] border border-zinc-800 rounded-md p-0.5"
       >
         <input
           type="text"
@@ -110,11 +110,11 @@ export function TopLeftFriendBar({
           maxLength={16}
           placeholder="Código (com ou sem -)"
           aria-label="Adicionar amigo por código"
-          className="w-36 sm:w-44 px-2.5 py-1 bg-transparent text-xs font-mono text-white placeholder:text-zinc-500 placeholder:font-sans focus:outline-none"
+          className="w-36 sm:w-44 px-2 py-1 bg-transparent text-xs font-mono text-white placeholder:text-zinc-500 placeholder:font-sans focus:outline-none"
         />
         <button
           type="submit"
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
           title="Adicionar amigo pelo código"
         >
           <UserPlus className="w-3.5 h-3.5" />
@@ -125,7 +125,7 @@ export function TopLeftFriendBar({
       <button
         type="button"
         onClick={() => setDrawerOpen((o) => !o)}
-        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
           drawerOpen
             ? 'bg-zinc-800 border-zinc-600 text-white'
             : 'bg-[#0D0E13] border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700'
@@ -140,7 +140,7 @@ export function TopLeftFriendBar({
       </button>
 
       {drawerOpen && (
-        <div className="absolute left-0 top-full mt-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#101116] border border-zinc-800 shadow-2xl z-50 overflow-hidden">
+        <div className="absolute left-0 top-full mt-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] rounded-lg bg-[#0D0E13] border border-zinc-800 shadow-xl z-50 overflow-hidden">
           <div className="px-4 py-3 border-b border-zinc-800/80 flex items-center justify-between">
             <div>
               <h3 className="text-sm font-display font-semibold text-white">
@@ -368,17 +368,17 @@ export function IncomingNotificationsStack({
   }
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-full px-4 sm:px-0">
+    <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0">
       {/* Screen-share nudge requests from friends */}
       {screenRequests.map((req) => (
         <div
           key={req.id}
-          className="rounded-2xl bg-[#13141D] border border-violet-500/40 p-4 shadow-2xl flex items-center justify-between gap-3"
+          className="rounded-lg bg-[#0D0E13] border border-zinc-700 p-3.5 shadow-xl flex items-center justify-between gap-3"
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Avatar src={req.fromAvatar} nick={req.fromNick} size="sm" />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-violet-300">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300">
                 <MonitorUp className="w-3.5 h-3.5 shrink-0" />
                 <span>Pedido para compartilhar tela</span>
               </div>
@@ -404,14 +404,14 @@ export function IncomingNotificationsStack({
             <button
               type="button"
               onClick={() => onAcceptScreenRequest(req)}
-              className="px-3 py-1.5 rounded-lg bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+              className="px-3 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
             >
               {activeRoomId ? 'Compartilhar' : req.roomId ? 'Entrar' : 'Ok'}
             </button>
             <button
               type="button"
               onClick={() => onDismissScreenRequest(req.id)}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+              className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
               aria-label="Fechar pedido de tela"
             >
               <X className="w-3.5 h-3.5" />
@@ -424,9 +424,9 @@ export function IncomingNotificationsStack({
       {joinRequests.map((req) => (
         <div
           key={req.requestId}
-          className="rounded-2xl bg-[#13141D] border border-amber-500/40 p-4 shadow-2xl flex items-center justify-between gap-3"
+          className="rounded-lg bg-[#0D0E13] border border-zinc-700 p-3.5 shadow-xl flex items-center justify-between gap-3"
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Avatar src={req.avatar} nick={req.nick} size="sm" />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
@@ -454,14 +454,14 @@ export function IncomingNotificationsStack({
             <button
               type="button"
               onClick={() => onRespondJoinRequest(req.requestId, true)}
-              className="px-3 py-1.5 rounded-lg bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+              className="px-3 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
             >
               Aceitar
             </button>
             <button
               type="button"
               onClick={() => onRespondJoinRequest(req.requestId, false)}
-              className="px-2.5 py-1.5 rounded-lg bg-zinc-800 text-zinc-300 text-xs font-medium hover:bg-zinc-700 hover:text-white transition-colors whitespace-nowrap"
+              className="px-2.5 py-1.5 rounded-md bg-zinc-800 text-zinc-300 text-xs font-medium hover:bg-zinc-700 hover:text-white transition-colors whitespace-nowrap"
             >
               Recusar
             </button>
@@ -473,9 +473,9 @@ export function IncomingNotificationsStack({
       {friendRequests.map((req) => (
         <div
           key={req.id}
-          className="rounded-2xl bg-[#12131A] border border-zinc-700 p-4 shadow-2xl flex items-center justify-between gap-3"
+          className="rounded-lg bg-[#0D0E13] border border-zinc-700 p-3.5 shadow-xl flex items-center justify-between gap-3"
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Avatar src={req.fromAvatar} nick={req.fromNick} size="sm" />
             <div className="min-w-0">
               <p className="text-[11px] text-zinc-400">Convite de amizade</p>
@@ -500,14 +500,14 @@ export function IncomingNotificationsStack({
             <button
               type="button"
               onClick={() => onRespondFriendRequest(req.id, true)}
-              className="px-3 py-1.5 rounded-lg bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+              className="px-3 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
             >
               Aceitar
             </button>
             <button
               type="button"
               onClick={() => onRespondFriendRequest(req.id, false)}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+              className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
               aria-label="Recusar amizade"
             >
               <X className="w-3.5 h-3.5" />
@@ -520,9 +520,9 @@ export function IncomingNotificationsStack({
       {roomInvites.map((inv) => (
         <div
           key={inv.id}
-          className="rounded-2xl bg-[#12131A] border border-emerald-500/40 p-4 shadow-2xl flex items-center justify-between gap-3"
+          className="rounded-lg bg-[#0D0E13] border border-zinc-700 p-3.5 shadow-xl flex items-center justify-between gap-3"
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Avatar src={inv.fromAvatar} nick={inv.fromNick} size="sm" />
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white truncate">
@@ -538,14 +538,14 @@ export function IncomingNotificationsStack({
             <button
               type="button"
               onClick={() => onAcceptRoomInvite(inv.roomId, inv.id)}
-              className="px-3 py-1.5 rounded-lg bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+              className="px-3 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
             >
               Entrar
             </button>
             <button
               type="button"
               onClick={() => onDismissRoomInvite(inv.id)}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+              className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
               aria-label="Recusar convite"
             >
               <X className="w-3.5 h-3.5" />

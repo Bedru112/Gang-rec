@@ -46,7 +46,7 @@ export function LanguageSwitcher({
         title={t('lang.selectHint')}
         className={`${
           fullWidth ? 'w-full justify-between' : ''
-        } inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0`}
+        } inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0`}
       >
         <span className="inline-flex items-center gap-1.5 min-w-0">
           <Globe className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
@@ -70,7 +70,7 @@ export function LanguageSwitcher({
           aria-label={t('lang.label')}
           className={`absolute ${
             fullWidth ? 'left-0 right-0 bottom-full mb-1.5' : 'right-0 top-full mt-1.5 w-64'
-          } z-50 rounded-xl bg-[#0D0E13] border border-zinc-800 shadow-2xl p-1.5 space-y-1`}
+          } z-50 rounded-lg bg-[#0D0E13] border border-zinc-800 shadow-xl p-1 space-y-0.5`}
         >
           {LANGUAGE_OPTIONS.map((opt) => {
             const active = opt.code === language;
@@ -84,7 +84,7 @@ export function LanguageSwitcher({
                   setLanguage(opt.code);
                   setOpen(false);
                 }}
-                className={`w-full flex items-start justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition-colors ${
+                className={`w-full flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-md text-left transition-colors ${
                   active
                     ? 'bg-white text-black'
                     : 'text-zinc-200 hover:bg-zinc-800/80 hover:text-white'

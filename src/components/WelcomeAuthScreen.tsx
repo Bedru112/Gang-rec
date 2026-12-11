@@ -9,7 +9,6 @@ import {
   Plus,
   RefreshCw,
   Settings,
-  ShieldCheck,
   Trash2,
   UserCheck,
   UserPlus,
@@ -174,20 +173,18 @@ export function WelcomeAuthScreen({
     }
   };
 
-  const renderQuickAccountCard = () => (
-    <div className="rounded-xl bg-[#070709] border border-zinc-800/80 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+  const renderQuickAccountRow = () => (
+    <div className="rounded-md bg-[#070709] border border-zinc-800 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div className="flex items-center gap-2.5 min-w-0">
         <Avatar src={QUICK_ACCOUNT_AVATAR} nick={QUICK_ACCOUNT_NICK} size="sm" />
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-semibold text-white">Conta rápida</span>
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-300">
-              <Ghost className="w-2.5 h-2.5 text-zinc-400" />
-              <span>{QUICK_ACCOUNT_NICK}</span>
-            </span>
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className="font-semibold text-white">Conta rápida</span>
+            <span className="text-zinc-600" aria-hidden="true">·</span>
+            <span className="font-mono text-zinc-400">{QUICK_ACCOUNT_NICK}</span>
           </div>
           <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
-            Uso único: cria call privada, entra por link, sem amigos e apagada ao fechar ou sair.
+            Sessão temporária sem amigos, apagada ao sair.
           </p>
         </div>
       </div>
@@ -195,13 +192,11 @@ export function WelcomeAuthScreen({
       <button
         type="button"
         onClick={onEnterQuickAccount}
-        className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700/80 text-zinc-100 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
+        className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-900 border border-zinc-700 text-zinc-100 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
       >
         <Ghost className="w-3.5 h-3.5 text-zinc-300" />
         <span>
-          {invitedRoomCode
-            ? `Entrar na ${invitedRoomCode}`
-            : `Entrar rápido`}
+          {invitedRoomCode ? `Entrar na ${invitedRoomCode}` : 'Entrar rápido'}
         </span>
         <ArrowRight className="w-3.5 h-3.5" />
       </button>
@@ -212,12 +207,12 @@ export function WelcomeAuthScreen({
     if (savedAccounts.length === 0) return null;
 
     return (
-      <div className="space-y-2.5 pt-1">
+      <div className="space-y-2 pt-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300">
-            <RefreshCw className="w-3.5 h-3.5 text-zinc-400" />
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400">
+            <RefreshCw className="w-3.5 h-3.5 text-zinc-500" />
             <span>
-              Trocar de conta ({savedAccounts.length}/{maxSavedAccounts})
+              Contas salvas ({savedAccounts.length}/{maxSavedAccounts})
             </span>
           </span>
           {!atAccountLimit && !showAddAccountForm && (
@@ -236,7 +231,7 @@ export function WelcomeAuthScreen({
           )}
         </div>
 
-        <div className="space-y-2">
+        <div className="divide-y divide-zinc-800/80 rounded-md border border-zinc-800 bg-[#070709] overflow-hidden">
           {savedAccounts.map((slot) => {
             const isCurrent = activeSlot?.slotId === slot.slotId;
             const slotDiscord = slot.providers.discord;
@@ -245,11 +240,7 @@ export function WelcomeAuthScreen({
             return (
               <div
                 key={slot.slotId}
-                className={`rounded-xl border p-3 transition-colors ${
-                  isCurrent
-                    ? 'bg-zinc-900/90 border-emerald-800/70'
-                    : 'bg-[#070709] border-zinc-800 hover:border-zinc-700'
-                }`}
+                className={`p-3 transition-colors ${isCurrent ? 'bg-zinc-900/60' : ''}`}
               >
                 <div className="flex items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -271,8 +262,8 @@ export function WelcomeAuthScreen({
                           className="text-xs sm:text-sm font-semibold text-white"
                         />
                         {isCurrent && (
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-800/70 text-[10px] font-medium text-emerald-300">
-                            Ativa
+                          <span className="text-[11px] font-medium text-emerald-400">
+                            · Ativa
                           </span>
                         )}
                       </div>
@@ -286,7 +277,7 @@ export function WelcomeAuthScreen({
                               <span>Discord</span>
                             </>
                           ) : (
-                            <span>Sem Discord</span>
+                            <span>Local</span>
                           )}
                         </span>
                       </div>
@@ -295,28 +286,25 @@ export function WelcomeAuthScreen({
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     {!isCurrent && (
-                      <button
-                        type="button"
-                        disabled={switchingSlotId !== null}
-                        onClick={() => void handleSwitchAndStayOrEnter(slot.slotId, !activeSlot)}
-                        className="px-3 py-1.5 rounded-lg bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-50"
-                      >
-                        {switchingSlotId === slot.slotId ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : activeSlot ? (
-                          'Trocar'
-                        ) : (
-                          'Usar'
-                        )}
-                      </button>
-                    )}
-
-                    {!isCurrent && (
                       <>
                         <button
                           type="button"
+                          disabled={switchingSlotId !== null}
+                          onClick={() => void handleSwitchAndStayOrEnter(slot.slotId, !activeSlot)}
+                          className="px-2.5 py-1 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-50"
+                        >
+                          {switchingSlotId === slot.slotId ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : activeSlot ? (
+                            'Trocar'
+                          ) : (
+                            'Usar'
+                          )}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => onLogout(slot.slotId)}
-                          className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                          className="p-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
                           title={`Remover ${slot.nick} da lista`}
                           aria-label={`Remover ${slot.nick} da lista`}
                         >
@@ -325,7 +313,7 @@ export function WelcomeAuthScreen({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteSlotId(slot.slotId)}
-                          className="p-1.5 rounded-lg bg-red-950/30 border border-red-900/50 text-red-300 hover:text-red-200 hover:bg-red-950/60 transition-colors"
+                          className="p-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-red-300 hover:border-red-900/60 transition-colors"
                           title={`Apagar conta ${slot.nick}`}
                           aria-label={`Apagar conta ${slot.nick}`}
                         >
@@ -337,8 +325,8 @@ export function WelcomeAuthScreen({
                 </div>
 
                 {isConfirming && !isCurrent && (
-                  <div className="mt-2.5 pt-2.5 border-t border-red-900/40 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] text-red-200">
+                  <div className="mt-2.5 pt-2.5 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-red-300">
                       Apagar esta conta permanentemente?
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -378,26 +366,27 @@ export function WelcomeAuthScreen({
   return (
     <div className="min-h-screen bg-[#070709] text-zinc-100 flex flex-col">
       <header className="border-b border-zinc-800/80 bg-[#070709]">
-        <div className="max-w-5xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
+        <div className="max-w-5xl mx-auto px-4 h-13 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
             <img
               src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
               alt="Logotipo do gang rec"
-              width={36}
-              height={36}
+              width={28}
+              height={28}
               decoding="async"
               referrerPolicy="no-referrer"
-              className="h-9 w-9 rounded-lg object-cover shrink-0"
+              className="h-7 w-7 rounded-md object-cover shrink-0"
             />
-            <span className="text-lg font-display font-bold tracking-tight text-white">
+            <span className="text-sm font-display font-bold tracking-tight text-white">
               gang rec
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
             {invitedRoomCode && (
-              <div className="px-3 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
-                {t('prompt.invitePrefix')} <span className="font-mono font-semibold text-white">{invitedRoomCode}</span>
+              <div className="px-2.5 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
+                {t('prompt.invitePrefix')}{' '}
+                <span className="font-mono font-semibold text-white">{invitedRoomCode}</span>
               </div>
             )}
             <LanguageSwitcher compact />
@@ -413,7 +402,7 @@ export function WelcomeAuthScreen({
                 onClick={onOpenSettings}
                 title={t('common.settings')}
                 aria-label={t('common.settings')}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
               >
                 <Settings className="w-3.5 h-3.5 shrink-0" />
                 <span>{t('common.settings')}</span>
@@ -423,45 +412,44 @@ export function WelcomeAuthScreen({
         </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-4 py-10">
-        <div className="w-full max-w-lg space-y-6">
+      <main className="flex-1 flex items-center justify-center px-4 py-8">
+        <div className="w-full max-w-md space-y-4">
           {currentOption.isPartial && (
-            <div className="px-3.5 py-2 rounded-xl bg-amber-950/30 border border-amber-500/30 text-xs text-amber-200 text-center">
+            <div className="px-3 py-2 rounded-md bg-amber-950/30 border border-amber-500/30 text-xs text-amber-200">
               {t('lang.partialNotice')}
             </div>
           )}
 
           {loading ? (
-            <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-8 text-center space-y-3 shadow-2xl">
-              <Loader2 className="w-6 h-6 text-zinc-300 animate-spin mx-auto" />
-              <p className="text-sm text-zinc-400">{t('auth.loadingDiscord')}</p>
+            <div className="rounded-lg bg-[#0D0E13] border border-zinc-800 p-8 text-center space-y-3">
+              <Loader2 className="w-5 h-5 text-zinc-300 animate-spin mx-auto" />
+              <p className="text-xs text-zinc-400">{t('auth.loadingDiscord')}</p>
             </div>
           ) : !showAuthForm ? (
-            <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-7 space-y-5 shadow-2xl">
+            <div className="rounded-lg bg-[#0D0E13] border border-zinc-800 p-5 space-y-4">
               {account && activeSlot ? (
                 <>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-emerald-400">
                       {activeSlot.kind === 'discord'
                         ? t('auth.accountReadyDiscord')
                         : t('auth.accountReadyLocal')}
                     </span>
-                    <span className="text-[11px] font-mono text-zinc-500">{account.userCode}</span>
+                    <span className="font-mono text-zinc-500">{account.userCode}</span>
                   </div>
 
                   <div className="space-y-1">
-                    <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
+                    <h1 className="text-lg sm:text-xl font-display font-semibold tracking-tight text-white">
                       {t('auth.welcomeBack')}
                     </h1>
-                    <p className="text-xs sm:text-sm text-zinc-400">
+                    <p className="text-xs text-zinc-400">
                       {activeSlot.kind === 'discord'
                         ? t('auth.welcomeBackDiscord')
                         : t('auth.welcomeBackLocal')}
                     </p>
                   </div>
 
-                  <div className="rounded-xl bg-[#070709] border border-zinc-800 p-4 flex items-center gap-3.5">
+                  <div className="rounded-md bg-[#070709] border border-zinc-800 p-3.5 flex items-center gap-3">
                     <Avatar
                       src={account.avatar || discord?.avatarUrl || null}
                       nick={account.nick || discord?.name || 'GR'}
@@ -476,36 +464,37 @@ export function WelcomeAuthScreen({
                         nameEffect={account.nameEffect}
                         nameTag={account.nameTag}
                         hasDiscord={Boolean(account.providers.discord)}
-                        className="text-base font-semibold text-white"
+                        className="text-sm font-semibold text-white"
                       />
                       {account.bio && (
                         <p className="text-xs text-zinc-400 line-clamp-2">{account.bio}</p>
                       )}
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-500 pt-0.5">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
                         {activeSlot.kind === 'discord' && discord ? (
                           <span className="inline-flex items-center gap-1 text-zinc-300">
-                            <DiscordIcon className="w-3.5 h-3.5 text-[#5865F2]" />
+                            <DiscordIcon className="w-3 h-3 text-[#5865F2]" />
                             <span>{discord.name}</span>
                           </span>
                         ) : (
-                          <span>Conta sem Discord</span>
+                          <span>Conta local</span>
                         )}
+                        <span aria-hidden="true">·</span>
                         <span className="inline-flex items-center gap-1">
                           <Users className="w-3 h-3" />
                           <span>
                             {account.friendCodes.length}{' '}
-                            {account.friendCodes.length === 1 ? 'amigo salvo' : 'amigos salvos'}
+                            {account.friendCodes.length === 1 ? 'amigo' : 'amigos'}
                           </span>
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="space-y-2.5">
+                  <div className="space-y-2">
                     <button
                       type="button"
                       onClick={onContinueWithAccount}
-                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors"
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-white text-black text-xs sm:text-sm font-semibold hover:bg-zinc-200 transition-colors"
                     >
                       <span>
                         {invitedRoomCode
@@ -519,7 +508,7 @@ export function WelcomeAuthScreen({
                       <button
                         type="button"
                         onClick={() => onLogout(activeSlot.slotId)}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
                       >
                         <LogOut className="w-3.5 h-3.5" />
                         <span>{t('auth.logout')}</span>
@@ -528,7 +517,7 @@ export function WelcomeAuthScreen({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteSlotId(activeSlot.slotId)}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-950/30 border border-red-900/50 text-xs font-medium text-red-300 hover:text-red-200 hover:bg-red-950/60 transition-colors"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-medium text-red-300 hover:text-red-200 hover:border-red-900/60 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>{t('auth.deleteAccount')}</span>
@@ -536,16 +525,16 @@ export function WelcomeAuthScreen({
                     </div>
 
                     {confirmDeleteSlotId === activeSlot.slotId && (
-                      <div className="rounded-xl bg-red-950/40 border border-red-900/60 p-3.5 space-y-2.5">
+                      <div className="rounded-md bg-red-950/35 border border-red-900/60 p-3 space-y-2">
                         <p className="text-xs text-red-200 leading-relaxed">
-                          Tem certeza que deseja apagar esta conta? Seu código fixo, perfil e amigos salvos serão removidos permanentemente.
+                          Tem certeza que deseja apagar esta conta? Código fixo, perfil e amigos serão removidos.
                         </p>
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => void handleConfirmDelete(activeSlot.slotId)}
                             disabled={deleting}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors disabled:opacity-50"
                           >
                             {deleting ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -558,7 +547,7 @@ export function WelcomeAuthScreen({
                             type="button"
                             onClick={() => setConfirmDeleteSlotId(null)}
                             disabled={deleting}
-                            className="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700 transition-colors"
+                            className="px-3 py-1.5 rounded-md bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700 transition-colors"
                           >
                             {t('common.cancel')}
                           </button>
@@ -568,19 +557,18 @@ export function WelcomeAuthScreen({
                   </div>
                 </>
               ) : (
-                <div className="space-y-1 text-center">
-                  <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
+                <div className="space-y-1">
+                  <h1 className="text-lg sm:text-xl font-display font-semibold tracking-tight text-white">
                     {t('auth.chooseAccount')}
                   </h1>
-                  <p className="text-xs sm:text-sm text-zinc-400">
+                  <p className="text-xs text-zinc-400">
                     {t('auth.chooseAccountDesc')}
                   </p>
                 </div>
               )}
 
               {renderSavedAccountsSwitcher()}
-
-              {renderQuickAccountCard()}
+              {renderQuickAccountRow()}
 
               <div className="pt-2 border-t border-zinc-800/80 text-center">
                 <button
@@ -593,7 +581,7 @@ export function WelcomeAuthScreen({
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-7 space-y-5 shadow-2xl">
+            <div className="rounded-lg bg-[#0D0E13] border border-zinc-800 p-5 space-y-4">
               {hasSavedAccounts && (
                 <button
                   type="button"
@@ -606,21 +594,21 @@ export function WelcomeAuthScreen({
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>
-                    Voltar para contas salvas ({savedAccounts.length}/{maxSavedAccounts})
+                    Voltar para contas ({savedAccounts.length}/{maxSavedAccounts})
                   </span>
                 </button>
               )}
 
-              <div className="space-y-1.5 text-center">
-                <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
+              <div className="space-y-1">
+                <h1 className="text-lg sm:text-xl font-display font-semibold tracking-tight text-white">
                   {hasSavedAccounts ? t('auth.addAnotherAccount') : t('auth.signInOrCreate')}
                 </h1>
-                <p className="text-xs sm:text-sm text-zinc-400">
-                  Crie com Discord (nuvem) ou sem Discord (salva neste navegador). Máximo de {maxSavedAccounts} contas.
+                <p className="text-xs text-zinc-400">
+                  Entre com Discord para salvar na nuvem ou crie uma conta local neste navegador.
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070709] border border-zinc-800">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-md bg-[#070709] border border-zinc-800">
                 <button
                   type="button"
                   onClick={() => {
@@ -628,7 +616,7 @@ export function WelcomeAuthScreen({
                     setTermsError(null);
                     setLocalError(null);
                   }}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-[5px] text-xs font-semibold transition-colors ${
                     mode === 'create'
                       ? 'bg-white text-black'
                       : 'text-zinc-400 hover:text-white'
@@ -644,7 +632,7 @@ export function WelcomeAuthScreen({
                     setTermsError(null);
                     setLocalError(null);
                   }}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-[5px] text-xs font-semibold transition-colors ${
                     mode === 'login'
                       ? 'bg-white text-black'
                       : 'text-zinc-400 hover:text-white'
@@ -656,8 +644,8 @@ export function WelcomeAuthScreen({
               </div>
 
               {mode === 'create' ? (
-                <div className="space-y-4">
-                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#070709] border border-zinc-800/90 cursor-pointer select-none hover:border-zinc-700 transition-colors">
+                <div className="space-y-3.5">
+                  <label className="flex items-start gap-2.5 p-3 rounded-md bg-[#070709] border border-zinc-800 cursor-pointer select-none hover:border-zinc-700 transition-colors">
                     <button
                       type="button"
                       role="checkbox"
@@ -666,7 +654,7 @@ export function WelcomeAuthScreen({
                         setAcceptedTerms((v) => !v);
                         setTermsError(null);
                       }}
-                      className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+                      className={`mt-0.5 w-4 h-4 rounded-[4px] flex items-center justify-center border shrink-0 transition-colors ${
                         acceptedTerms
                           ? 'bg-white border-white text-black'
                           : 'bg-zinc-900 border-zinc-600 text-transparent'
@@ -719,46 +707,41 @@ export function WelcomeAuthScreen({
                     <p className="text-xs text-amber-300 leading-snug">{termsError}</p>
                   )}
 
-                  <div className="rounded-xl bg-[#5865F2]/10 border border-[#5865F2]/40 p-4 space-y-3">
-                    <div className="space-y-1">
-                      <div className="text-sm font-display font-semibold text-white">
-                        Recomendado · Conta com Discord
-                      </div>
-                      <p className="text-xs text-zinc-300 leading-relaxed">
-                        Salva sua foto de perfil, nick, bio, código fixo e amigos na nuvem para acessar em qualquer dispositivo.
-                      </p>
+                  <div className="rounded-md bg-[#070709] border border-zinc-800 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-white">Conta com Discord</span>
+                      <span className="text-zinc-500">Salva na nuvem</span>
                     </div>
                     <button
                       type="button"
                       onClick={handleCreateDiscordClick}
                       disabled={connectingProvider !== null || atAccountLimit}
-                      className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-sm font-semibold shadow-lg transition-colors disabled:opacity-60"
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#5865F2] hover:bg-[#4752C4] text-white text-xs sm:text-sm font-semibold transition-colors disabled:opacity-60"
                     >
                       {connectingProvider === 'discord' ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
-                        <DiscordIcon className="w-5 h-5" />
+                        <DiscordIcon className="w-4 h-4" />
                       )}
                       <span>{t('auth.createWithDiscord')}</span>
                     </button>
                   </div>
 
                   <div className="flex items-center gap-3 text-[11px] text-zinc-500">
-                    <div className="h-px flex-1 bg-zinc-800/80" />
-                    <span>ou sem Discord (apenas neste navegador)</span>
-                    <div className="h-px flex-1 bg-zinc-800/80" />
+                    <div className="h-px flex-1 bg-zinc-800" />
+                    <span>ou conta local</span>
+                    <div className="h-px flex-1 bg-zinc-800" />
                   </div>
 
-                  {/* Compact Sem Discord local account option */}
                   <form
                     onSubmit={handleCreateLocalSubmit}
-                    className="rounded-xl bg-[#070709] border border-zinc-800/80 p-3 space-y-2"
+                    className="rounded-md bg-[#070709] border border-zinc-800 p-3.5 space-y-2.5"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-zinc-300">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-zinc-200">
                         {t('auth.createLocalHeading')}
                       </span>
-                      <span className="text-[10px] text-zinc-500">Salva só aqui</span>
+                      <span className="text-[11px] text-zinc-500">Salva só aqui</span>
                     </div>
 
                     <div className="flex flex-col sm:flex-row gap-2">
@@ -772,12 +755,12 @@ export function WelcomeAuthScreen({
                         maxLength={24}
                         placeholder={t('auth.nickPlaceholder')}
                         aria-label={t('auth.nickPlaceholder')}
-                        className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#0D0E13] border border-zinc-800 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-zinc-500 transition-colors"
+                        className="flex-1 min-w-0 px-3 py-2 rounded-md bg-[#0D0E13] border border-zinc-800 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-zinc-500 transition-colors"
                       />
                       <button
                         type="submit"
                         disabled={creatingLocal || atAccountLimit}
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
                       >
                         {creatingLocal ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -793,25 +776,22 @@ export function WelcomeAuthScreen({
                   </form>
                 </div>
               ) : (
-                <div className="space-y-3.5">
-                  <div className="rounded-xl bg-[#5865F2]/10 border border-[#5865F2]/40 p-4 space-y-3">
-                    <div className="flex items-start gap-2.5">
-                      <ShieldCheck className="w-4 h-4 text-[#8C98FF] shrink-0 mt-0.5" />
-                      <p className="text-xs text-zinc-300 leading-relaxed">
-                        Entre com o Discord que você usou da primeira vez para puxar seu código fixo, foto de perfil, nick, bio e amigos.
-                      </p>
-                    </div>
+                <div className="space-y-3">
+                  <div className="rounded-md bg-[#070709] border border-zinc-800 p-3.5 space-y-3">
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      Entre com o Discord usado antes para puxar seu código fixo, perfil e amigos.
+                    </p>
 
                     <button
                       type="button"
                       onClick={onConnectDiscord}
                       disabled={connectingProvider !== null || atAccountLimit}
-                      className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-sm font-semibold shadow-lg transition-colors disabled:opacity-60"
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#5865F2] hover:bg-[#4752C4] text-white text-xs sm:text-sm font-semibold transition-colors disabled:opacity-60"
                     >
                       {connectingProvider === 'discord' ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
-                        <DiscordIcon className="w-5 h-5" />
+                        <DiscordIcon className="w-4 h-4" />
                       )}
                       <span>{t('auth.loginWithDiscord')}</span>
                     </button>
@@ -820,7 +800,7 @@ export function WelcomeAuthScreen({
                   <button
                     type="button"
                     onClick={() => setMode('create')}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-zinc-900/70 border border-zinc-800/80 text-zinc-400 text-xs font-medium hover:text-white hover:bg-zinc-900 transition-colors"
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 text-xs font-medium hover:text-white hover:bg-zinc-800 transition-colors"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
                     <span>{t('auth.createLocalHeading')}</span>
@@ -828,10 +808,10 @@ export function WelcomeAuthScreen({
                 </div>
               )}
 
-              {renderQuickAccountCard()}
+              {renderQuickAccountRow()}
 
               {setupPrompt && (
-                <div className="rounded-lg bg-amber-950/30 border border-amber-500/30 p-3 text-[11px] text-amber-100 space-y-1.5">
+                <div className="rounded-md bg-amber-950/30 border border-amber-500/30 p-3 text-[11px] text-amber-100 space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-semibold">
                       Falta configurar as chaves do Discord no servidor
@@ -869,7 +849,7 @@ export function WelcomeAuthScreen({
         </div>
       </main>
 
-      <footer className="border-t border-zinc-900 py-5 px-6">
+      <footer className="border-t border-zinc-900 py-4 px-5">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-500">
           <span>gang rec by bedru</span>
           <nav aria-label="Links legais" className="flex flex-wrap items-center justify-center gap-4">
