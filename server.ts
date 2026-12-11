@@ -4416,29 +4416,39 @@ async function startServer() {
     clearInterval(pingInterval);
   });
 
-  app.get('/sitemap.xml', (_req, res) => {
+  const DEFAULT_SITEMAP_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://gang-rec.onrender.com/</loc>
+    <lastmod>2026-12-10T19:27:41+00:00</lastmod>
+    <priority>1.0000</priority>
+  </url>
+</urlset>
+`;
+
+  app.get(['/sitemap.xml', '/sitemap.xml/'], (_req, res) => {
     const publicSitemap = path.resolve(process.cwd(), 'public', 'sitemap.xml');
     const distSitemap = path.resolve(process.cwd(), 'dist', 'sitemap.xml');
     const target = fs.existsSync(publicSitemap) ? publicSitemap : distSitemap;
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
     if (fs.existsSync(target)) {
-      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
       res.sendFile(target);
       return;
     }
-    res.status(404).send('Sitemap not found');
+    res.status(200).send(DEFAULT_SITEMAP_XML);
   });
 
-  app.get('/robots.txt', (_req, res) => {
+  app.get(['/robots.txt', '/robots.txt/'], (_req, res) => {
     const publicRobots = path.resolve(process.cwd(), 'public', 'robots.txt');
     const distRobots = path.resolve(process.cwd(), 'dist', 'robots.txt');
     const target = fs.existsSync(publicRobots) ? publicRobots : distRobots;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     if (fs.existsSync(target)) {
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
       res.sendFile(target);
       return;
     }
-    res.type('text/plain').send('User-agent: *\nAllow: /\nSitemap: https://gang-rec.onrender.com/sitemap.xml\n');
+    res.status(200).send('User-agent: *\nAllow: /\nSitemap: https://gang-rec.onrender.com/sitemap.xml\n');
   });
 
   if (process.env.NODE_ENV !== 'production') {
