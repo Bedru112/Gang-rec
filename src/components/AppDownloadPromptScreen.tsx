@@ -11,7 +11,9 @@ import {
   Volume2,
   Zap,
 } from 'lucide-react';
+import { useI18n } from '../i18n/LanguageContext';
 import type { AppTheme } from '../types/room';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import { ThemeSwitcher } from './ThemeSwitcher';
 
 const DESKTOP_RELEASES_URL = 'https://github.com/Bedru112/Gang-rec/releases/tag/exe';
@@ -38,6 +40,7 @@ export function AppDownloadPromptScreen({
   onContinueOnWebsite,
 }: AppDownloadPromptScreenProps) {
   const [dontAskAgain, setDontAskAgain] = useState(false);
+  const { t, currentOption } = useI18n();
 
   return (
     <div className="min-h-screen bg-[#070709] text-zinc-100 flex flex-col">
@@ -45,13 +48,13 @@ export function AppDownloadPromptScreen({
         <div className="max-w-5xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <img
-              src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
+              src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
               alt="Logotipo do gang rec"
               width={36}
               height={36}
               decoding="async"
               referrerPolicy="no-referrer"
-              className="h-9 w-9 rounded-full object-cover shrink-0"
+              className="h-9 w-9 rounded-lg object-cover shrink-0"
             />
             <span className="text-lg font-display font-bold tracking-tight text-white">
               gang rec
@@ -61,10 +64,11 @@ export function AppDownloadPromptScreen({
           <div className="flex items-center gap-2.5 flex-wrap">
             {invitedRoomCode && (
               <div className="px-3 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
-                Convite para sala{' '}
+                {t('prompt.invitePrefix')}{' '}
                 <span className="font-mono font-semibold text-white">{invitedRoomCode}</span>
               </div>
             )}
+            <LanguageSwitcher compact />
             <ThemeSwitcher
               theme={theme}
               onChangeTheme={onChangeTheme}
@@ -75,12 +79,12 @@ export function AppDownloadPromptScreen({
               <button
                 type="button"
                 onClick={onOpenSettings}
-                title="Configurações de desempenho, áudio e App PC"
-                aria-label="Configurações"
+                title={t('common.settings')}
+                aria-label={t('common.settings')}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
               >
                 <Settings className="w-3.5 h-3.5 shrink-0" />
-                <span>Configurações</span>
+                <span>{t('common.settings')}</span>
               </button>
             )}
           </div>
@@ -89,12 +93,18 @@ export function AppDownloadPromptScreen({
 
       <main className="flex-1 flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-2xl rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-8 shadow-2xl space-y-6">
+          {currentOption.isPartial && (
+            <div className="px-3.5 py-2 rounded-xl bg-amber-950/30 border border-amber-500/30 text-xs text-amber-200 text-center sm:text-left">
+              {t('lang.partialNotice')}
+            </div>
+          )}
+
           <div className="space-y-2 text-center sm:text-left">
             <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-white">
-              Como você prefere usar o gang rec?
+              {t('prompt.title')}
             </h1>
             <p className="text-sm text-zinc-400 leading-relaxed">
-              Você pode baixar o aplicativo oficial para Windows (.exe) para rodar mais leve durante os jogos, ou continuar direto pelo navegador.
+              {t('prompt.subtitle')}
             </p>
           </div>
 
@@ -105,27 +115,29 @@ export function AppDownloadPromptScreen({
                 <div className="flex items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-2 text-base font-display font-bold text-white">
                     <Laptop className="w-5 h-5 text-emerald-400 shrink-0" />
-                    <span>App para PC (.exe)</span>
+                    <span>{t('prompt.pcTitle')}</span>
                   </div>
-                  <span className="text-[11px] font-semibold text-emerald-400">Recomendado</span>
+                  <span className="text-[11px] font-semibold text-emerald-400">
+                    {t('prompt.pcRecommended')}
+                  </span>
                 </div>
 
                 <ul className="space-y-2 text-xs text-zinc-300">
                   <li className="flex items-start gap-2">
                     <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Menos travamentos na tela e prioridade de GPU fora do navegador</span>
+                    <span>{t('prompt.pcFeat1')}</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Gamepad2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Detecta automaticamente o jogo aberto</span>
+                    <span>{t('prompt.pcFeat2')}</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Captura áudio do sistema e jogos direto</span>
+                    <span>{t('prompt.pcFeat3')}</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <RefreshCw className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Atualiza sozinho sempre que o site é atualizado</span>
+                    <span>{t('prompt.pcFeat4')}</span>
                   </li>
                 </ul>
               </div>
@@ -138,7 +150,7 @@ export function AppDownloadPromptScreen({
                   className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors"
                 >
                   <Download className="w-4 h-4 shrink-0" />
-                  <span>Baixar Instalador (.exe)</span>
+                  <span>{t('prompt.downloadInstaller')}</span>
                 </a>
 
                 <a
@@ -148,7 +160,7 @@ export function AppDownloadPromptScreen({
                   className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-white hover:bg-zinc-800 transition-colors"
                 >
                   <Download className="w-3.5 h-3.5 shrink-0" />
-                  <span>Baixar Versão Portátil (.exe)</span>
+                  <span>{t('prompt.downloadPortable')}</span>
                 </a>
 
                 <div className="text-center pt-0.5">
@@ -158,7 +170,7 @@ export function AppDownloadPromptScreen({
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white transition-colors"
                   >
-                    <span>Ver página oficial de downloads</span>
+                    <span>{t('prompt.officialDownloads')}</span>
                     <ExternalLink className="w-3 h-3" />
                   </a>
                 </div>
@@ -170,16 +182,16 @@ export function AppDownloadPromptScreen({
               <div className="space-y-3">
                 <div className="inline-flex items-center gap-2 text-base font-display font-bold text-white">
                   <Globe className="w-5 h-5 text-sky-400 shrink-0" />
-                  <span>Continuar no site</span>
+                  <span>{t('prompt.webTitle')}</span>
                 </div>
 
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  Acesse direto pelo navegador sem instalar nada agora. Você ainda pode baixar o app depois quando quiser nas Configurações.
+                  {t('prompt.webDesc')}
                 </p>
 
                 {invitedRoomCode && (
                   <div className="rounded-xl bg-zinc-900/80 border border-zinc-800 px-3 py-2.5 text-xs text-zinc-300">
-                    Você tem um convite pendente para entrar na sala{' '}
+                    {t('prompt.pendingInvite')}{' '}
                     <span className="font-mono font-semibold text-white">{invitedRoomCode}</span>.
                   </div>
                 )}
@@ -193,7 +205,7 @@ export function AppDownloadPromptScreen({
                     onChange={(e) => setDontAskAgain(e.target.checked)}
                     className="rounded border-zinc-700 bg-zinc-900 accent-white cursor-pointer"
                   />
-                  <span>Não perguntar novamente neste navegador</span>
+                  <span>{t('prompt.dontAskAgain')}</span>
                 </label>
 
                 <button
@@ -201,7 +213,7 @@ export function AppDownloadPromptScreen({
                   onClick={() => onContinueOnWebsite(dontAskAgain)}
                   className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-zinc-900 border border-zinc-700 text-sm font-semibold text-white hover:bg-zinc-800 transition-colors"
                 >
-                  <span>Continuar no site</span>
+                  <span>{t('prompt.webTitle')}</span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </button>
               </div>

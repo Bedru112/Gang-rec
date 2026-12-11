@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
+import { useI18n } from '../i18n/LanguageContext';
 import {
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
@@ -26,6 +27,7 @@ import {
   type SavedAccountProfile,
 } from '../types/room';
 import { Avatar } from './Avatar';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import type { LegalTab } from './LegalModal';
 import { OwnerName } from './OwnerName';
 import { ThemeSwitcher } from './ThemeSwitcher';
@@ -93,6 +95,7 @@ export function WelcomeAuthScreen({
   onOpenFeedback,
   onOpenSettings,
 }: WelcomeAuthScreenProps) {
+  const { t, currentOption } = useI18n();
   const [mode, setMode] = useState<'create' | 'login'>('create');
   const [showAddAccountForm, setShowAddAccountForm] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -378,13 +381,13 @@ export function WelcomeAuthScreen({
         <div className="max-w-5xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <img
-              src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
+              src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
               alt="Logotipo do gang rec"
               width={36}
               height={36}
               decoding="async"
               referrerPolicy="no-referrer"
-              className="h-9 w-9 rounded-full object-cover shrink-0"
+              className="h-9 w-9 rounded-lg object-cover shrink-0"
             />
             <span className="text-lg font-display font-bold tracking-tight text-white">
               gang rec
@@ -394,9 +397,10 @@ export function WelcomeAuthScreen({
           <div className="flex items-center gap-2.5 flex-wrap">
             {invitedRoomCode && (
               <div className="px-3 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
-                Convite para sala <span className="font-mono font-semibold text-white">{invitedRoomCode}</span>
+                {t('prompt.invitePrefix')} <span className="font-mono font-semibold text-white">{invitedRoomCode}</span>
               </div>
             )}
+            <LanguageSwitcher compact />
             <ThemeSwitcher
               theme={theme}
               onChangeTheme={onChangeTheme}
@@ -407,12 +411,12 @@ export function WelcomeAuthScreen({
               <button
                 type="button"
                 onClick={onOpenSettings}
-                title="Configurações de desempenho, áudio e App PC"
-                aria-label="Configurações"
+                title={t('common.settings')}
+                aria-label={t('common.settings')}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
               >
                 <Settings className="w-3.5 h-3.5 shrink-0" />
-                <span>Configurações</span>
+                <span>{t('common.settings')}</span>
               </button>
             )}
           </div>
@@ -421,10 +425,16 @@ export function WelcomeAuthScreen({
 
       <main className="flex-1 flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-lg space-y-6">
+          {currentOption.isPartial && (
+            <div className="px-3.5 py-2 rounded-xl bg-amber-950/30 border border-amber-500/30 text-xs text-amber-200 text-center">
+              {t('lang.partialNotice')}
+            </div>
+          )}
+
           {loading ? (
             <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-8 text-center space-y-3 shadow-2xl">
               <Loader2 className="w-6 h-6 text-zinc-300 animate-spin mx-auto" />
-              <p className="text-sm text-zinc-400">Finalizando login com Discord...</p>
+              <p className="text-sm text-zinc-400">{t('auth.loadingDiscord')}</p>
             </div>
           ) : !showAuthForm ? (
             <div className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 p-6 sm:p-7 space-y-5 shadow-2xl">
@@ -434,20 +444,20 @@ export function WelcomeAuthScreen({
                     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
                       <span className="w-2 h-2 rounded-full bg-emerald-400" />
                       {activeSlot.kind === 'discord'
-                        ? 'Conta pronta no Discord'
-                        : 'Conta local pronta (sem Discord)'}
+                        ? t('auth.accountReadyDiscord')
+                        : t('auth.accountReadyLocal')}
                     </span>
                     <span className="text-[11px] font-mono text-zinc-500">{account.userCode}</span>
                   </div>
 
                   <div className="space-y-1">
                     <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
-                      Sua conta voltou!
+                      {t('auth.welcomeBack')}
                     </h1>
                     <p className="text-xs sm:text-sm text-zinc-400">
                       {activeSlot.kind === 'discord'
-                        ? 'Seu perfil, código fixo e lista de amigos foram carregados pelo Discord.'
-                        : 'Seu perfil, código fixo e lista de amigos estão salvos neste dispositivo.'}
+                        ? t('auth.welcomeBackDiscord')
+                        : t('auth.welcomeBackLocal')}
                     </p>
                   </div>
 
@@ -499,8 +509,8 @@ export function WelcomeAuthScreen({
                     >
                       <span>
                         {invitedRoomCode
-                          ? `Entrar com esta conta na sala ${invitedRoomCode}`
-                          : 'Usar esta conta e entrar'}
+                          ? `${t('auth.useAccountRoom')} ${invitedRoomCode}`
+                          : t('auth.useAccount')}
                       </span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
@@ -512,7 +522,7 @@ export function WelcomeAuthScreen({
                         className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
                       >
                         <LogOut className="w-3.5 h-3.5" />
-                        <span>Sair da conta</span>
+                        <span>{t('auth.logout')}</span>
                       </button>
 
                       <button
@@ -521,7 +531,7 @@ export function WelcomeAuthScreen({
                         className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-950/30 border border-red-900/50 text-xs font-medium text-red-300 hover:text-red-200 hover:bg-red-950/60 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Apagar conta</span>
+                        <span>{t('auth.deleteAccount')}</span>
                       </button>
                     </div>
 
@@ -550,7 +560,7 @@ export function WelcomeAuthScreen({
                             disabled={deleting}
                             className="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700 transition-colors"
                           >
-                            Cancelar
+                            {t('common.cancel')}
                           </button>
                         </div>
                       </div>
@@ -560,10 +570,10 @@ export function WelcomeAuthScreen({
               ) : (
                 <div className="space-y-1 text-center">
                   <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
-                    Escolha uma conta
+                    {t('auth.chooseAccount')}
                   </h1>
                   <p className="text-xs sm:text-sm text-zinc-400">
-                    Selecione uma das suas contas salvas abaixo ou use a conta rápida.
+                    {t('auth.chooseAccountDesc')}
                   </p>
                 </div>
               )}
@@ -578,7 +588,7 @@ export function WelcomeAuthScreen({
                   onClick={onContinueGuest}
                   className="text-xs text-zinc-400 hover:text-white transition-colors"
                 >
-                  Continuar sem conta (modo visitante)
+                  {t('auth.continueGuest')}
                 </button>
               </div>
             </div>
@@ -603,7 +613,7 @@ export function WelcomeAuthScreen({
 
               <div className="space-y-1.5 text-center">
                 <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
-                  {hasSavedAccounts ? 'Adicionar outra conta' : 'Entre ou crie sua conta'}
+                  {hasSavedAccounts ? t('auth.addAnotherAccount') : t('auth.signInOrCreate')}
                 </h1>
                 <p className="text-xs sm:text-sm text-zinc-400">
                   Crie com Discord (nuvem) ou sem Discord (salva neste navegador). Máximo de {maxSavedAccounts} contas.
@@ -625,7 +635,7 @@ export function WelcomeAuthScreen({
                   }`}
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>Criar conta</span>
+                  <span>{t('auth.createAccountTab')}</span>
                 </button>
                 <button
                   type="button"
@@ -641,7 +651,7 @@ export function WelcomeAuthScreen({
                   }`}
                 >
                   <UserCheck className="w-3.5 h-3.5" />
-                  <span>Já tenho conta</span>
+                  <span>{t('auth.haveAccountTab')}</span>
                 </button>
               </div>
 
@@ -729,7 +739,7 @@ export function WelcomeAuthScreen({
                       ) : (
                         <DiscordIcon className="w-5 h-5" />
                       )}
-                      <span>Criar conta com Discord</span>
+                      <span>{t('auth.createWithDiscord')}</span>
                     </button>
                   </div>
 
@@ -746,7 +756,7 @@ export function WelcomeAuthScreen({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-zinc-300">
-                        Criar conta local sem Discord
+                        {t('auth.createLocalHeading')}
                       </span>
                       <span className="text-[10px] text-zinc-500">Salva só aqui</span>
                     </div>
@@ -760,8 +770,8 @@ export function WelcomeAuthScreen({
                           setLocalNick(e.target.value);
                         }}
                         maxLength={24}
-                        placeholder="Digite seu nick"
-                        aria-label="Seu nick para conta sem Discord"
+                        placeholder={t('auth.nickPlaceholder')}
+                        aria-label={t('auth.nickPlaceholder')}
                         className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#0D0E13] border border-zinc-800 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-zinc-500 transition-colors"
                       />
                       <button
@@ -774,7 +784,7 @@ export function WelcomeAuthScreen({
                         ) : (
                           <UserPlus className="w-3.5 h-3.5" />
                         )}
-                        <span>Criar sem Discord</span>
+                        <span>{t('auth.createWithoutDiscord')}</span>
                       </button>
                     </div>
                     {localError && (
@@ -803,7 +813,7 @@ export function WelcomeAuthScreen({
                       ) : (
                         <DiscordIcon className="w-5 h-5" />
                       )}
-                      <span>Entrar com Discord</span>
+                      <span>{t('auth.loginWithDiscord')}</span>
                     </button>
                   </div>
 
@@ -813,7 +823,7 @@ export function WelcomeAuthScreen({
                     className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-zinc-900/70 border border-zinc-800/80 text-zinc-400 text-xs font-medium hover:text-white hover:bg-zinc-900 transition-colors"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
-                    <span>Ou criar conta local sem Discord</span>
+                    <span>{t('auth.createLocalHeading')}</span>
                   </button>
                 </div>
               )}
@@ -851,7 +861,7 @@ export function WelcomeAuthScreen({
                   onClick={onContinueGuest}
                   className="text-xs text-zinc-400 hover:text-white transition-colors"
                 >
-                  Continuar sem conta (modo visitante)
+                  {t('auth.continueGuest')}
                 </button>
               </div>
             </div>
@@ -868,28 +878,28 @@ export function WelcomeAuthScreen({
               onClick={() => onOpenLegal('privacy')}
               className="hover:text-zinc-200 transition-colors"
             >
-              Política de Privacidade
+              {t('auth.privacyFull')}
             </button>
             <button
               type="button"
               onClick={() => onOpenLegal('terms')}
               className="hover:text-zinc-200 transition-colors"
             >
-              Termos de Uso
+              {t('auth.termsFull')}
             </button>
             <button
               type="button"
               onClick={() => onOpenLegal('cookies')}
               className="hover:text-zinc-200 transition-colors"
             >
-              Política de Cookies
+              {t('auth.cookiesFull')}
             </button>
             <button
               type="button"
               onClick={onReopenCookieBanner}
               className="hover:text-zinc-200 transition-colors"
             >
-              Preferências de cookies
+              {t('auth.cookiePrefs')}
             </button>
             {onOpenFeedback && (
               <button
@@ -897,7 +907,7 @@ export function WelcomeAuthScreen({
                 onClick={onOpenFeedback}
                 className="hover:text-zinc-200 transition-colors"
               >
-                Reportar bug / melhoria
+                {t('auth.reportBug')}
               </button>
             )}
           </nav>

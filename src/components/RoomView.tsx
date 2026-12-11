@@ -582,13 +582,13 @@ export function RoomView({
             className="flex items-center gap-2 shrink-0 rounded-xl px-1.5 py-1 hover:bg-zinc-900/80 transition-colors"
           >
             <img
-              src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
+              src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
               alt="Logotipo do gang rec"
               width={32}
               height={32}
               decoding="async"
               referrerPolicy="no-referrer"
-              className="h-8 w-8 rounded-full object-cover shrink-0"
+              className="h-8 w-8 rounded-lg object-cover shrink-0"
             />
             <span className="font-display font-bold text-white tracking-tight hidden sm:inline">
               gang rec

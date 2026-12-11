@@ -57,11 +57,13 @@ import {
 } from '../utils/avatar';
 import { AccountSyncSection } from './AccountSyncSection';
 import { Avatar } from './Avatar';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import type { LegalTab } from './LegalModal';
 import { OwnerName } from './OwnerName';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { TopLeftFriendBar } from './TopLeftFriendBar';
+import { useI18n } from '../i18n/LanguageContext';
 
 interface LobbyAccountAuthProps {
   account: SavedAccountProfile | null;
@@ -194,6 +196,7 @@ export function LobbyView({
   onOpenSettings,
   onOpenDesktopDownload,
 }: LobbyViewProps) {
+  const { t } = useI18n();
   // Profile must appear first on entry
   const [activeTab, setActiveTab] = useState<LobbyTab>('profile');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -459,13 +462,13 @@ export function LobbyView({
             className="flex items-center gap-2.5 min-w-0 hover:opacity-85 transition-opacity"
           >
             <img
-              src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
+              src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
               alt="Logotipo do gang rec"
               width={32}
               height={32}
               decoding="async"
               referrerPolicy="no-referrer"
-              className="h-8 w-8 rounded-full object-cover shrink-0"
+              className="h-8 w-8 rounded-lg object-cover shrink-0"
             />
             <span className="text-base font-display font-bold tracking-tight text-white">
               gang rec
@@ -477,7 +480,7 @@ export function LobbyView({
               type="button"
               onClick={() => setMobileSidebarOpen(false)}
               className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-              aria-label="Fechar menu"
+              aria-label={t('common.close')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -494,7 +497,7 @@ export function LobbyView({
           className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4 shrink-0" />
-          <span>{isQuickAccount ? 'Criar call' : 'Criar sala'}</span>
+          <span>{isQuickAccount ? t('lobby.createCall') : t('lobby.createRoom')}</span>
         </button>
 
         {/* Clean 2-Tab Navigation — Profile FIRST */}
@@ -514,7 +517,7 @@ export function LobbyView({
               ) : (
                 <User className="w-4 h-4 shrink-0" />
               )}
-              <span>{isQuickAccount ? 'Conta rápida' : 'Meu perfil'}</span>
+              <span>{isQuickAccount ? t('lobby.navQuickAccount') : t('lobby.navProfile')}</span>
             </span>
           </button>
 
@@ -529,7 +532,7 @@ export function LobbyView({
           >
             <span className="inline-flex items-center gap-2.5">
               <Globe className="w-4 h-4 shrink-0" />
-              <span>Salas &amp; Entrar</span>
+              <span>{t('lobby.navRooms')}</span>
             </span>
             {!isQuickAccount && publicRooms.length > 0 && (
               <span className="text-[11px] font-mono tabular-nums text-zinc-400">
@@ -566,7 +569,7 @@ export function LobbyView({
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
             >
               <Settings className="w-4 h-4 shrink-0" />
-              <span>Configurações</span>
+              <span>{t('common.settings')}</span>
             </button>
           )}
 
@@ -580,7 +583,7 @@ export function LobbyView({
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-emerald-300 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
             >
               <Download className="w-4 h-4 shrink-0" />
-              <span>App PC (.exe)</span>
+              <span>{t('lobby.appPc')}</span>
             </button>
           )}
 
@@ -594,7 +597,7 @@ export function LobbyView({
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
             >
               <Bug className="w-4 h-4 shrink-0 text-amber-400" />
-              <span>Reportar bug</span>
+              <span>{t('lobby.reportShort')}</span>
             </button>
           )}
 
@@ -618,13 +621,17 @@ export function LobbyView({
               )}
               <span>
                 {isQuickAccount
-                  ? 'Sair do gang ghost'
+                  ? t('lobby.exitGhost')
                   : accountAuth.account
-                    ? 'Minha conta'
-                    : 'Tela inicial'}
+                    ? t('lobby.myAccount')
+                    : t('lobby.welcomeScreen')}
               </span>
             </button>
           )}
+
+          <div className="pt-1.5">
+            <LanguageSwitcher fullWidth />
+          </div>
 
           <div className="pt-1">
             <PWAInstallButton />
@@ -810,7 +817,7 @@ export function LobbyView({
                 className="lg:hidden inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Criar</span>
+                <span>{t('lobby.createMobile')}</span>
               </button>
             </div>
           </div>
@@ -828,7 +835,7 @@ export function LobbyView({
                   <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400" />
                 </span>
                 <p className="text-sm font-medium text-white truncate">
-                  Em call na sala <span className="font-mono text-emerald-300">{activeCallRoomId}</span>
+                  {t('lobby.inCallInRoom')} <span className="font-mono text-emerald-300">{activeCallRoomId}</span>
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -838,7 +845,7 @@ export function LobbyView({
                     onClick={onReturnToCall}
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
                   >
-                    <span>Voltar</span>
+                    <span>{t('common.back')}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -849,7 +856,7 @@ export function LobbyView({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors whitespace-nowrap"
                   >
                     <PhoneOff className="w-3.5 h-3.5" />
-                    <span>Sair</span>
+                    <span>{t('lobby.leave')}</span>
                   </button>
                 )}
               </div>
@@ -859,7 +866,7 @@ export function LobbyView({
           {invitedRoomCode && activeTab === 'profile' && (
             <section className="rounded-2xl bg-[#0D0E13] border border-zinc-800/90 px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
               <div className="text-sm text-zinc-300">
-                Você tem um convite para a sala{' '}
+                {t('lobby.inviteBanner')}{' '}
                 <strong className="font-mono text-white">{invitedRoomCode}</strong>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -868,14 +875,14 @@ export function LobbyView({
                   onClick={handleJoinInvited}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
                 >
-                  <span>Entrar agora</span>
+                  <span>{t('lobby.joinNow')}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={onClearInvite}
                   className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-                  aria-label="Dispensar convite"
+                  aria-label={t('common.close')}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -889,12 +896,12 @@ export function LobbyView({
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
                   <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-white">
-                    {isQuickAccount ? 'Conta rápida (gang ghost)' : 'Meu perfil'}
+                    {isQuickAccount ? t('lobby.ghostTitle') : t('lobby.profileTitle')}
                   </h1>
                   <p className="text-sm text-zinc-400 mt-1">
                     {isQuickAccount
-                      ? 'Perfil temporário sem temas, foto customizada ou amigos.'
-                      : 'Personalize sua foto, banner, cor do nome e conta salva.'}
+                      ? t('lobby.ghostDesc')
+                      : t('lobby.profileDesc')}
                   </p>
                 </div>
 
@@ -903,7 +910,7 @@ export function LobbyView({
                   onClick={() => selectTab('rooms')}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
                 >
-                  <span>Ir para Salas &amp; Entrar</span>
+                  <span>{t('lobby.goToRooms')}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -917,14 +924,14 @@ export function LobbyView({
                         {QUICK_ACCOUNT_NICK}
                       </div>
                       <p className="text-xs text-zinc-500">
-                        Foto, nome e visual padrão travados na conta ghost.
+                        {t('lobby.ghostLocked')}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#070709] border border-zinc-800/80">
                     <div>
-                      <div className="text-[11px] text-zinc-500">Código da sessão</div>
+                      <div className="text-[11px] text-zinc-500">{t('lobby.sessionCode')}</div>
                       <div className="text-sm font-mono font-semibold text-white">
                         {userCode}
                       </div>
@@ -938,7 +945,7 @@ export function LobbyView({
                       onClick={() => selectTab('rooms')}
                       className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
                     >
-                      <span>Abrir ou entrar em call</span>
+                      <span>{t('lobby.openOrJoinCall')}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
 
@@ -948,7 +955,7 @@ export function LobbyView({
                         onClick={onExitQuickAccount || onOpenWelcome}
                         className="py-2.5 px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition-colors whitespace-nowrap"
                       >
-                        Sair da conta rápida
+                        {t('lobby.exitQuickAccount')}
                       </button>
                     )}
                   </div>
@@ -1361,10 +1368,10 @@ export function LobbyView({
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                 <div>
                   <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-white">
-                    Salas e chamadas
+                    {t('lobby.roomsTitle')}
                   </h1>
                   <p className="text-sm text-zinc-400 mt-1">
-                    Crie uma sala ou entre por código, link ou lista pública.
+                    {t('lobby.roomsDesc')}
                   </p>
                 </div>
 
@@ -1397,7 +1404,7 @@ export function LobbyView({
                       htmlFor="home-quick-nick"
                       className="block text-xs font-medium text-zinc-300 mb-1"
                     >
-                      Escolha seu nick para entrar nas salas
+                      {t('auth.nickPlaceholder')}
                     </label>
                     <input
                       id="home-quick-nick"
@@ -1410,7 +1417,7 @@ export function LobbyView({
                         onUpdateProfile(e.target.value, avatar, bio, banner);
                       }}
                       maxLength={24}
-                      placeholder="Digite seu nick"
+                      placeholder={t('auth.nickPlaceholder')}
                       className={`w-full px-3.5 py-2 rounded-xl bg-[#070709] border text-sm text-white placeholder:text-zinc-600 focus:outline-none ${
                         liveNickError || nickError ? 'border-red-500/80' : 'border-zinc-800 focus:border-zinc-500'
                       }`}
@@ -1429,9 +1436,9 @@ export function LobbyView({
                     <div className="space-y-5">
                       <div className="flex items-center justify-between gap-4">
                         <div>
-                          <span className="text-xs text-zinc-400">Convite de sala</span>
+                          <span className="text-xs text-zinc-400">{t('prompt.invitePrefix')}</span>
                           <h2 className="text-xl font-display font-bold text-white mt-0.5">
-                            Sala <span className="font-mono">{invitedRoomCode}</span>
+                            <span className="font-mono">{invitedRoomCode}</span>
                           </h2>
                         </div>
                         <Users className="w-5 h-5 text-zinc-400 shrink-0" />
@@ -1463,7 +1470,7 @@ export function LobbyView({
                           onClick={handleJoinInvited}
                           className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors"
                         >
-                          <span>Entrar na sala {invitedRoomCode}</span>
+                          <span>{t('lobby.joinNow')} ({invitedRoomCode})</span>
                           <ArrowRight className="w-4 h-4" />
                         </button>
                         <button
@@ -1471,7 +1478,7 @@ export function LobbyView({
                           onClick={onClearInvite}
                           className="w-full py-2 text-xs text-zinc-400 hover:text-white transition-colors"
                         >
-                          Voltar para criar ou entrar em outra sala
+                          {t('common.back')}
                         </button>
                       </div>
                     </div>
@@ -1479,7 +1486,7 @@ export function LobbyView({
                     <>
                       <div className="space-y-4">
                         <h2 className="text-base font-display font-semibold text-white">
-                          Criar sala
+                          {t('lobby.createRoom')}
                         </h2>
 
                         {!isQuickAccount && (
@@ -1494,7 +1501,7 @@ export function LobbyView({
                               }`}
                             >
                               <Lock className="w-3.5 h-3.5 shrink-0" />
-                              <span>Privada</span>
+                              <span>{t('lobby.private')}</span>
                             </button>
                             <button
                               type="button"
@@ -1506,7 +1513,7 @@ export function LobbyView({
                               }`}
                             >
                               <Globe className="w-3.5 h-3.5 shrink-0" />
-                              <span>Pública</span>
+                              <span>{t('lobby.public')}</span>
                             </button>
                           </div>
                         )}
@@ -1518,7 +1525,7 @@ export function LobbyView({
                             value={publicRoomTitle}
                             onChange={(e) => setPublicRoomTitle(e.target.value.slice(0, 40))}
                             maxLength={40}
-                            placeholder="Nome da sala (opcional)"
+                            placeholder={t('lobby.publicRoomPlaceholder')}
                             className="w-full px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors"
                           />
                         )}
@@ -1536,8 +1543,8 @@ export function LobbyView({
                             )}
                             <span>
                               {!isQuickAccount && createAsPublic
-                                ? 'Criar sala pública'
-                                : 'Criar sala privada'}
+                                ? t('lobby.createPublicRoom')
+                                : t('lobby.createPrivateRoom')}
                             </span>
                           </span>
                           <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
@@ -1552,7 +1559,7 @@ export function LobbyView({
                               htmlFor="room-code-input"
                               className="text-xs font-medium text-zinc-300"
                             >
-                              Entrar com código
+                              {t('lobby.joinByCode')}
                             </label>
                             <button
                               type="button"
@@ -1605,7 +1612,7 @@ export function LobbyView({
                               type="submit"
                               className="px-4 py-2.5 rounded-xl bg-zinc-800 text-white text-xs font-semibold hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
                             >
-                              Entrar
+                              {t('common.enter')}
                             </button>
                           </div>
                         </form>
@@ -1615,7 +1622,7 @@ export function LobbyView({
                             htmlFor="room-link-input"
                             className="block text-xs font-medium text-zinc-300"
                           >
-                            Entrar com link
+                            {t('lobby.joinByLink')}
                           </label>
                           <div className="flex gap-2">
                             <div className="flex-1 flex items-center rounded-xl bg-[#070709] border border-zinc-800 focus-within:border-zinc-500 transition-colors overflow-hidden">
@@ -1628,7 +1635,7 @@ export function LobbyView({
                                   setFormError(null);
                                   setRoomLinkInput(e.target.value);
                                 }}
-                                placeholder="Cole o link da sala..."
+                                placeholder={t('lobby.linkPlaceholder')}
                                 className="w-full px-2.5 py-2.5 bg-transparent text-sm text-white placeholder:text-zinc-600 focus:outline-none"
                               />
                             </div>
@@ -1636,7 +1643,7 @@ export function LobbyView({
                               type="submit"
                               className="px-4 py-2.5 rounded-xl bg-zinc-800 text-white text-xs font-semibold hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
                             >
-                              Entrar
+                              {t('common.enter')}
                             </button>
                           </div>
                         </form>
@@ -1659,7 +1666,7 @@ export function LobbyView({
                         <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
                       )}
                       <h2 className="text-base font-display font-semibold text-white">
-                        Salas públicas
+                        {t('lobby.publicRooms')}
                       </h2>
                       {!isQuickAccount && (
                         <span className="text-xs font-mono tabular-nums text-zinc-400">
@@ -1684,19 +1691,19 @@ export function LobbyView({
                   {isQuickAccount ? (
                     <div className="rounded-xl bg-[#070709] border border-zinc-800/80 p-6 text-center space-y-1">
                       <p className="text-sm text-zinc-300 font-medium">
-                        Indisponível no modo conta rápida
+                        {t('lobby.unavailableGhost')}
                       </p>
                       <p className="text-xs text-zinc-500">
-                        Use código ou link ao lado para entrar em uma call.
+                        {t('lobby.useCodeOrLink')}
                       </p>
                     </div>
                   ) : publicRooms.length === 0 ? (
                     <div className="rounded-xl bg-[#070709] border border-zinc-800/80 p-8 text-center space-y-1">
                       <p className="text-sm text-zinc-300 font-medium">
-                        Nenhuma sala pública aberta
+                        {t('lobby.noPublicRooms')}
                       </p>
                       <p className="text-xs text-zinc-500">
-                        Escolha <strong className="text-zinc-300">Pública</strong> ao lado para abrir uma.
+                        {t('lobby.public')}
                       </p>
                     </div>
                   ) : (
@@ -1774,22 +1781,22 @@ export function LobbyView({
                     <Users className="w-4 h-4" />
                   </span>
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-white">
-                      Servidor GANG no Discord
-                    </div>
-                    <div className="text-xs text-zinc-400 truncate">
-                      discord.gg/R7zMxnQjb
+                      <div className="text-sm font-semibold text-white">
+                        {t('lobby.discordServer')}
+                      </div>
+                      <div className="text-xs text-zinc-400 truncate">
+                        discord.gg/R7zMxnQjb
+                      </div>
                     </div>
                   </div>
-                </div>
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#5865F2] text-white text-xs font-semibold whitespace-nowrap shrink-0">
-                  <span>Entrar</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </span>
-              </a>
-            </>
-          )}
-        </main>
+                  <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#5865F2] text-white text-xs font-semibold whitespace-nowrap shrink-0">
+                    <span>{t('common.enter')}</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </span>
+                </a>
+              </>
+            )}
+          </main>
 
         {/* Minimal Single-Line Footer */}
         <footer className="border-t border-zinc-900 py-4 px-4 sm:px-6">
@@ -1803,28 +1810,28 @@ export function LobbyView({
                 onClick={() => onOpenLegal('privacy')}
                 className="hover:text-zinc-200 transition-colors"
               >
-                Privacidade
+                {t('common.privacy')}
               </button>
               <button
                 type="button"
                 onClick={() => onOpenLegal('terms')}
                 className="hover:text-zinc-200 transition-colors"
               >
-                Termos
+                {t('common.terms')}
               </button>
               <button
                 type="button"
                 onClick={() => onOpenLegal('cookies')}
                 className="hover:text-zinc-200 transition-colors"
               >
-                Cookies
+                {t('common.cookies')}
               </button>
               <button
                 type="button"
                 onClick={onReopenCookieBanner}
                 className="hover:text-zinc-200 transition-colors"
               >
-                Preferências
+                {t('common.preferences')}
               </button>
               {onOpenFeedback && (
                 <button
@@ -1832,7 +1839,7 @@ export function LobbyView({
                   onClick={onOpenFeedback}
                   className="hover:text-zinc-200 transition-colors"
                 >
-                  Reportar
+                  {t('common.report')}
                 </button>
               )}
             </nav>

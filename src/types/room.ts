@@ -272,7 +272,7 @@ export interface AppSettings {
 export type JoinSource = 'link' | 'friends' | 'public';
 
 export const QUICK_ACCOUNT_NICK = 'gang ghost';
-export const QUICK_ACCOUNT_AVATAR = '/assets/aistudio/cropped_circle_image__1__0b913316.png';
+export const QUICK_ACCOUNT_AVATAR = '/assets/aistudio/REC_preview_rev_1_6d6be4fe.png';
 
 export type OAuthProvider = 'discord';
 

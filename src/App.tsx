@@ -18,6 +18,7 @@ import { useAccountAuth } from './hooks/useAccountAuth';
 import { useAppSettings } from './hooks/useAppSettings';
 import { useAppTheme } from './hooks/useAppTheme';
 import { useGangRoom } from './hooks/useGangRoom';
+import { useI18n } from './i18n/LanguageContext';
 import {
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
@@ -912,12 +913,14 @@ export default function App() {
         ? 'room'
         : 'generic';
 
+  const { t, currentOption, partialNoticeDismissed, dismissPartialNotice } = useI18n();
+
   if (isNotFoundRoute) {
     return (
       <ErrorScreen
         statusCode={404}
-        title="Página não encontrada"
-        message="O endereço acessado não existe ou o link de sala está incompleto no gang rec."
+        title={t('error.404Title')}
+        message={t('error.404Message')}
         onGoHome={() => {
           setIsNotFoundRoute(false);
           setActiveRoomId(null);
@@ -934,6 +937,22 @@ export default function App() {
 
   return (
     <>
+      {hasEnteredApp && currentOption.isPartial && !partialNoticeDismissed && (
+        <div
+          role="status"
+          className="bg-amber-950/90 border-b border-amber-500/30 px-4 py-1.5 text-[11px] text-amber-200 flex items-center justify-center gap-3 z-40 relative"
+        >
+          <span>{t('lang.partialNotice')}</span>
+          <button
+            type="button"
+            onClick={dismissPartialNotice}
+            className="text-amber-300 hover:text-white p-0.5 rounded transition-colors shrink-0"
+            aria-label={t('common.close')}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       {isJoinedInRoom && activeRoomId && (
         <div className={isCallMinimized ? 'hidden' : 'contents'}>
           <Suspense

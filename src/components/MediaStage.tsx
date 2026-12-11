@@ -596,15 +596,15 @@ export const MediaStage = memo(function MediaStage({
     return (
       <div className="flex-1 flex flex-col items-center justify-center rounded-2xl border border-zinc-800/80 bg-[#0B0C10] p-6 text-center">
         <div className="max-w-lg w-full space-y-6">
-          <div className="mx-auto w-20 h-20 rounded-full flex items-center justify-center overflow-hidden">
+          <div className="mx-auto w-20 h-20 rounded-2xl flex items-center justify-center overflow-hidden">
             <img
-              src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
+              src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
               alt="Logotipo do gang rec"
               width={80}
               height={80}
               decoding="async"
               referrerPolicy="no-referrer"
-              className="w-20 h-20 rounded-full object-cover"
+              className="w-20 h-20 rounded-2xl object-cover"
             />
           </div>
 

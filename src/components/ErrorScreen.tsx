@@ -103,13 +103,13 @@ export function ErrorScreen({
       >
         <div className="flex items-center justify-center gap-3">
           <img
-            src="/assets/aistudio/cropped_circle_image__1__0b913316.png"
+            src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
             alt="Logotipo do gang rec"
             width={40}
             height={40}
             decoding="async"
             referrerPolicy="no-referrer"
-            className="h-10 w-10 rounded-full object-cover shrink-0"
+            className="h-10 w-10 rounded-lg object-cover shrink-0"
           />
           <span className="font-display font-bold text-lg text-white">gang rec</span>
         </div>
