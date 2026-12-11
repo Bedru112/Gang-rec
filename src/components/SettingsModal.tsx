@@ -41,6 +41,7 @@ interface SettingsModalProps {
   settings: AppSettings;
   activeTheme: AppTheme;
   isSharingScreen?: boolean;
+  isQuickAccount?: boolean;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onApplyPerformancePreset: (mode: PerformanceMode) => void;
@@ -97,6 +98,7 @@ export function SettingsModal({
   settings,
   activeTheme,
   isSharingScreen = false,
+  isQuickAccount = false,
   onClose,
   onUpdateSettings,
   onApplyPerformancePreset,
@@ -106,15 +108,17 @@ export function SettingsModal({
   onOpenThemesStore,
   onOpenFeedback,
 }: SettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<SettingsTab>(
+    isQuickAccount && initialTab === 'appearance' ? 'performance' : initialTab
+  );
   const { isInstallable, isInstalled, install } = usePWAInstall();
   const [installingPwa, setInstallingPwa] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
-      setActiveTab(initialTab);
+      setActiveTab(isQuickAccount && initialTab === 'appearance' ? 'performance' : initialTab);
     }
-  }, [initialTab, isOpen]);
+  }, [initialTab, isOpen, isQuickAccount]);
 
   if (!isOpen) return null;
 
@@ -199,18 +203,20 @@ export function SettingsModal({
             <span>Áudio & Sons</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('appearance')}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'appearance'
-                ? 'bg-white text-black'
-                : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-            }`}
-          >
-            <Palette className="w-3.5 h-3.5" />
-            <span>Aparência</span>
-          </button>
+          {!isQuickAccount && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('appearance')}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'appearance'
+                  ? 'bg-white text-black'
+                  : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span>Aparência</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -446,7 +452,7 @@ export function SettingsModal({
             </div>
           )}
 
-          {activeTab === 'appearance' && (
+          {!isQuickAccount && activeTab === 'appearance' && (
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-[#070709] border border-zinc-800 space-y-3">
                 <div className="flex items-center justify-between gap-2">

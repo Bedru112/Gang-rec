@@ -4416,6 +4416,31 @@ async function startServer() {
     clearInterval(pingInterval);
   });
 
+  app.get('/sitemap.xml', (_req, res) => {
+    const publicSitemap = path.resolve(process.cwd(), 'public', 'sitemap.xml');
+    const distSitemap = path.resolve(process.cwd(), 'dist', 'sitemap.xml');
+    const target = fs.existsSync(publicSitemap) ? publicSitemap : distSitemap;
+    if (fs.existsSync(target)) {
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.sendFile(target);
+      return;
+    }
+    res.status(404).send('Sitemap not found');
+  });
+
+  app.get('/robots.txt', (_req, res) => {
+    const publicRobots = path.resolve(process.cwd(), 'public', 'robots.txt');
+    const distRobots = path.resolve(process.cwd(), 'dist', 'robots.txt');
+    const target = fs.existsSync(publicRobots) ? publicRobots : distRobots;
+    if (fs.existsSync(target)) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.sendFile(target);
+      return;
+    }
+    res.type('text/plain').send('User-agent: *\nAllow: /\nSitemap: https://gang-rec.onrender.com/sitemap.xml\n');
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

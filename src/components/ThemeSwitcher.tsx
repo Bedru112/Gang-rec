@@ -82,10 +82,8 @@ export function ThemeSwitcher({
               </span>
             </span>
             <span
-              className={`font-mono text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
-                isCustomThemeActive
-                  ? 'bg-black/15 text-black'
-                  : 'bg-zinc-900 text-zinc-400'
+              className={`text-[11px] font-mono shrink-0 ${
+                isCustomThemeActive ? 'text-black/70' : 'text-zinc-500'
               }`}
             >
               40
