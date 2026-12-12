@@ -12,6 +12,7 @@ import {
   Minimize2,
   Monitor,
   MonitorUp,
+  Pause,
   PictureInPicture2,
   RefreshCw,
   Settings,
@@ -428,24 +429,27 @@ export const MediaStage = memo(function MediaStage({
     }
   }, [streams, selectedOwnerId]);
 
-  useEffect(() => {
-    if (reactionCooldownUntil <= Date.now()) return;
-    setNowMs(Date.now());
-    const timer = window.setInterval(() => {
-      const curr = Date.now();
-      setNowMs(curr);
-      if (curr >= reactionCooldownUntil) {
-        clearInterval(timer);
-      }
-    }, 250);
-    return () => clearInterval(timer);
-  }, [reactionCooldownUntil]);
-
   const spotlight =
     streams.find((s) => s.owner.id === selectedOwnerId) ??
     streams.find((s) => !s.isLocal) ??
     streams[0] ??
     null;
+
+  const isSpotlightPaused = Boolean(spotlight?.owner.isScreenPaused);
+
+  useEffect(() => {
+    const cooldownActive = reactionCooldownUntil > Date.now();
+    if (!cooldownActive && !isSpotlightPaused) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      const curr = Date.now();
+      setNowMs(curr);
+      if (!isSpotlightPaused && curr >= reactionCooldownUntil) {
+        clearInterval(timer);
+      }
+    }, isSpotlightPaused ? 500 : 250);
+    return () => clearInterval(timer);
+  }, [isSpotlightPaused, reactionCooldownUntil]);
 
   const handleAutoplayBlocked = useCallback(() => {
     setAutoplayMuted(true);
@@ -884,6 +888,28 @@ export const MediaStage = memo(function MediaStage({
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {isSpotlightPaused && (
+            <div className="pointer-events-none absolute top-3 left-3 z-20 inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-amber-950/90 border border-amber-400/50 text-amber-200 text-xs font-semibold shadow-lg tabular-nums">
+              <Pause className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>
+                {t('stage.brbBadge', {
+                  time: formatTimer(
+                    Math.max(
+                      0,
+                      Math.ceil(
+                        (120_000 -
+                          (spotlight.owner.screenPausedAt
+                            ? Math.max(0, nowMs - spotlight.owner.screenPausedAt)
+                            : 0)) /
+                          1000
+                      )
+                    )
+                  ),
+                })}
+              </span>
             </div>
           )}
 

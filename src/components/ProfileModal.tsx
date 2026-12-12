@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Check, Copy, Eye, EyeOff, ImagePlus, Lock, Palette, RotateCcw, Trash2, X } from 'lucide-react';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
-import type {
-  LocalSavedAccountSlot,
-  NameEffect,
-  OAuthProvider,
-  SavedAccountProfile,
+import {
+  isStylizedNameEffect,
+  normalizeNameEffect,
+  type LocalSavedAccountSlot,
+  type NameEffect,
+  type OAuthProvider,
+  type SavedAccountProfile,
 } from '../types/room';
 import { useI18n } from '../i18n/LanguageContext';
 import { AccountSyncSection } from './AccountSyncSection';
 import { Avatar } from './Avatar';
+import { NameEffectPicker } from './NameEffectPicker';
+import { getNameEffectClassName } from './OwnerName';
 import {
   BANNER_PRESETS,
   checkNickAvailability,
@@ -108,13 +112,7 @@ export function ProfileModal({
         : sanitizePublicNameColor(initialNameColor);
       setColorEnabled(Boolean(resolvedHex));
       setDraftColor(resolvedHex ?? '#f87171');
-      setDraftEffect(
-        initialNameEffect === 'rainbow'
-          ? 'rainbow'
-          : initialNameEffect === 'glow'
-            ? 'glow'
-            : 'none'
-      );
+      setDraftEffect(normalizeNameEffect(initialNameEffect));
       setUploadError(null);
       setNickError(null);
       setSaving(false);
@@ -413,10 +411,10 @@ export function ProfileModal({
                     </div>
                     <span
                       className={`text-xs font-semibold truncate max-w-[140px] ${
-                        draftEffect === 'rainbow' ? 'gang-rainbow-name' : ''
+                        isStylizedNameEffect(draftEffect) ? getNameEffectClassName(draftEffect) : ''
                       }`}
                       style={
-                        draftEffect === 'rainbow'
+                        isStylizedNameEffect(draftEffect)
                           ? undefined
                           : colorEnabled
                             ? {
@@ -442,7 +440,7 @@ export function ProfileModal({
                             onClick={() => {
                               setDraftColor(swatch);
                               setColorEnabled(true);
-                              if (draftEffect === 'rainbow') setDraftEffect('none');
+                              if (isStylizedNameEffect(draftEffect)) setDraftEffect('none');
                             }}
                             className={`w-5 h-5 rounded border transition-transform ${
                               active
@@ -465,6 +463,7 @@ export function ProfileModal({
                           onChange={(e) => {
                             setDraftColor(e.target.value);
                             setColorEnabled(true);
+                            if (isStylizedNameEffect(draftEffect)) setDraftEffect('none');
                           }}
                           aria-label={t('lobby.chooseAnyColor')}
                           className="w-7 h-6 rounded border border-zinc-700 bg-transparent cursor-pointer"
@@ -488,28 +487,7 @@ export function ProfileModal({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1 p-1 rounded-md bg-[#0D0E13] border border-zinc-800">
-                    {(
-                      [
-                        { id: 'none', label: t('lobby.effectSolid') },
-                        { id: 'glow', label: t('lobby.effectGlow') },
-                        { id: 'rainbow', label: t('lobby.effectRainbow') },
-                      ] as const
-                    ).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setDraftEffect(item.id)}
-                        className={`py-1 px-2 rounded text-[11px] font-medium transition-colors ${
-                          draftEffect === item.id
-                            ? 'bg-white text-black font-semibold'
-                            : 'text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
+                  <NameEffectPicker value={draftEffect} onChange={setDraftEffect} />
                 </div>
               </>
             )}

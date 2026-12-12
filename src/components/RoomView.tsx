@@ -20,7 +20,9 @@ import {
   Palette,
   PanelRightClose,
   PanelRightOpen,
+  Pause,
   PhoneOff,
+  Play,
   ScanSearch,
   Send,
   Settings,
@@ -36,16 +38,17 @@ import {
 import { matchKnownGames } from '../data/gamesCatalog';
 import type { ConnectionStatus } from '../hooks/useGangRoom';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
-import type {
-  ChatMessage,
-  IncomingJoinRequest,
-  LocalSavedAccountSlot,
-  NameEffect,
-  OAuthProvider,
-  Participant,
-  SavedAccountProfile,
-  ScreenQualityPreset,
-  ScreenReaction,
+import {
+  isStylizedNameEffect,
+  type ChatMessage,
+  type IncomingJoinRequest,
+  type LocalSavedAccountSlot,
+  type NameEffect,
+  type OAuthProvider,
+  type Participant,
+  type SavedAccountProfile,
+  type ScreenQualityPreset,
+  type ScreenReaction,
 } from '../types/room';
 import {
   buildCurrentOriginRoomUrl,
@@ -95,6 +98,8 @@ interface RoomViewProps {
   screenBlockedByIframe: boolean;
   localScreenStream: MediaStream | null;
   hasLocalScreenAudio: boolean;
+  isScreenPaused?: boolean;
+  screenPausedAt?: number | null;
   localCameraStream: MediaStream | null;
   localMicStream: MediaStream | null;
   isDeafened: boolean;
@@ -114,6 +119,7 @@ interface RoomViewProps {
   onRequestPeerMediaSync?: (peerId: string) => void;
   startScreenShare: (preset?: ScreenQualityPreset) => Promise<boolean>;
   stopScreenShare: () => void;
+  togglePauseScreenShare?: () => Promise<void>;
   detectOpenGame: () => Promise<void>;
   toggleCamera: () => Promise<void>;
   toggleMic: () => Promise<void>;
@@ -240,6 +246,8 @@ export function RoomView({
   screenBlockedByIframe,
   localScreenStream,
   hasLocalScreenAudio,
+  isScreenPaused = false,
+  screenPausedAt = null,
   localCameraStream,
   localMicStream,
   isDeafened,
@@ -256,6 +264,7 @@ export function RoomView({
   onRequestPeerMediaSync,
   startScreenShare,
   stopScreenShare,
+  togglePauseScreenShare,
   detectOpenGame,
   toggleCamera,
   toggleMic,
@@ -304,9 +313,26 @@ export function RoomView({
     getCustomInviteBaseUrl()
   );
   const [inviteBaseError, setInviteBaseError] = useState<string | null>(null);
+  const [brbNowMs, setBrbNowMs] = useState(() => Date.now());
+  const [dismissedEchoBanner, setDismissedEchoBanner] = useState(false);
 
   const lastMessageCountRef = useRef(messages.length);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!localScreenStream || !hasLocalScreenAudio) {
+      setDismissedEchoBanner(false);
+    }
+  }, [hasLocalScreenAudio, localScreenStream]);
+
+  useEffect(() => {
+    if (!isScreenPaused || !screenPausedAt) return;
+    setBrbNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setBrbNowMs(Date.now());
+    }, 500);
+    return () => clearInterval(timer);
+  }, [isScreenPaused, screenPausedAt]);
 
   useEffect(() => {
     setGameDraft(currentGame ?? '');
@@ -902,6 +928,26 @@ export function RoomView({
             )}
           </div>
 
+          {isSharing && hasLocalScreenAudio && !dismissedEchoBanner && (
+            <div
+              role="status"
+              className="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-amber-950/50 border border-amber-500/35 text-xs text-amber-100"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>{t('room.externalAudioEchoWarning')}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDismissedEchoBanner(true)}
+                className="p-1 rounded text-amber-300 hover:text-white hover:bg-amber-900/50 transition-colors shrink-0"
+                aria-label={t('common.close')}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {isSharing && !hasLocalScreenAudio && (
             <div
               role="status"
@@ -1018,14 +1064,48 @@ export function RoomView({
               </select>
 
               {isSharing ? (
-                <button
-                  type="button"
-                  onClick={stopScreenShare}
-                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-500 transition-colors whitespace-nowrap"
-                >
-                  <MonitorOff className="w-4 h-4" />
-                  <span>{t('room.stopScreen')}</span>
-                </button>
+                <>
+                  {togglePauseScreenShare && (() => {
+                    const remainingSec =
+                      isScreenPaused && screenPausedAt
+                        ? Math.max(0, Math.ceil((120_000 - Math.max(0, brbNowMs - screenPausedAt)) / 1000))
+                        : 120;
+                    const mm = String(Math.floor(remainingSec / 60)).padStart(2, '0');
+                    const ss = String(remainingSec % 60).padStart(2, '0');
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => void togglePauseScreenShare()}
+                        title={isScreenPaused ? t('room.resumeScreenTitle') : t('room.pauseScreenTitle')}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap tabular-nums ${
+                          isScreenPaused
+                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 hover:bg-amber-500/30'
+                            : 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:bg-zinc-800'
+                        }`}
+                      >
+                        {isScreenPaused ? (
+                          <>
+                            <Play className="w-3.5 h-3.5" />
+                            <span>{t('room.resumeScreenBrb', { time: `${mm}:${ss}` })}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Pause className="w-3.5 h-3.5" />
+                            <span>{t('room.pauseScreenBrb')}</span>
+                          </>
+                        )}
+                      </button>
+                    );
+                  })()}
+                  <button
+                    type="button"
+                    onClick={stopScreenShare}
+                    className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-500 transition-colors whitespace-nowrap"
+                  >
+                    <MonitorOff className="w-4 h-4" />
+                    <span>{t('room.stopScreen')}</span>
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"
@@ -1056,7 +1136,7 @@ export function RoomView({
                 className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap ${
                   isMicOn
                     ? 'bg-emerald-600/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/30'
-                    : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
+                    : 'bg-red-600/20 border-red-500/40 text-red-300 hover:bg-red-600/30'
                 }`}
               >
                 {isMicOn ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
@@ -1401,7 +1481,7 @@ export function RoomView({
                                 type="button"
                                 onClick={() => setSelectedProfileParticipantId(p.id)}
                                 className={`p-1.5 rounded-md transition-colors ${
-                                  p.nameColor || p.nameEffect === 'rainbow' || p.hasRedName
+                                  p.nameColor || isStylizedNameEffect(p.nameEffect) || p.hasRedName
                                     ? 'bg-zinc-800 text-white border border-zinc-700 hover:bg-zinc-700'
                                     : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
                                 }`}

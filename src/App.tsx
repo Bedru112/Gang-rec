@@ -20,6 +20,7 @@ import { useAppTheme } from './hooks/useAppTheme';
 import { useGangRoom } from './hooks/useGangRoom';
 import { useI18n } from './i18n/LanguageContext';
 import {
+  normalizeNameEffect,
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
   type IncomingScreenRequest,
@@ -76,10 +77,21 @@ const SKIP_APP_PROMPT_SESSION_KEY = 'gangrec_skip_app_prompt_v1';
 const HIDE_APP_PROMPT_STORAGE_KEY = 'gangrec_hide_app_prompt_v1';
 const APPLIED_BUILD_SESSION_KEY = 'gangrec_applied_build_v1';
 const INBOX_SEEN_AT_STORAGE_KEY = 'gangrec_inbox_seen_at_v1';
+const INBOX_CLEARED_AT_STORAGE_KEY = 'gangrec_inbox_cleared_at_v1';
 
 function loadInboxSeenAt(): number {
   try {
     const raw = localStorage.getItem(INBOX_SEEN_AT_STORAGE_KEY);
+    const num = raw ? Number(raw) : 0;
+    return Number.isFinite(num) && num > 0 ? num : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function loadInboxClearedAt(): number {
+  try {
+    const raw = localStorage.getItem(INBOX_CLEARED_AT_STORAGE_KEY);
     const num = raw ? Number(raw) : 0;
     return Number.isFinite(num) && num > 0 ? num : 0;
   } catch {
@@ -123,10 +135,7 @@ function loadSavedProfile(): SavedProfile {
         banner: typeof parsed.banner === 'string' ? parsed.banner : null,
         bio: typeof parsed.bio === 'string' ? parsed.bio.slice(0, 120) : null,
         nameColor: sanitizeHexColor(parsed.nameColor),
-        nameEffect:
-          parsed.nameEffect === 'rainbow' || parsed.nameEffect === 'glow'
-            ? parsed.nameEffect
-            : 'none',
+        nameEffect: normalizeNameEffect(parsed.nameEffect),
       };
     }
   } catch {
@@ -214,6 +223,7 @@ export default function App() {
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
   const [feedbackInitialTab, setFeedbackInitialTab] = useState<'submit' | 'inbox'>('submit');
   const [inboxSeenAt, setInboxSeenAt] = useState<number>(() => loadInboxSeenAt());
+  const [inboxClearedAt, setInboxClearedAt] = useState<number>(() => loadInboxClearedAt());
   const [inboxActivityTimes, setInboxActivityTimes] = useState<number[]>([]);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('performance');
@@ -367,8 +377,7 @@ export default function App() {
       const sanitizedColor = effectiveIsAppOwner
         ? sanitizeHexColor(nextColor)
         : sanitizePublicNameColor(nextColor);
-      const sanitizedEffect: NameEffect =
-        nextEffect === 'rainbow' || nextEffect === 'glow' ? nextEffect : 'none';
+      const sanitizedEffect: NameEffect = normalizeNameEffect(nextEffect);
       setProfile((prev) => {
         if (prev.nameColor === sanitizedColor && prev.nameEffect === sanitizedEffect) {
           return prev;
@@ -473,10 +482,10 @@ export default function App() {
     };
   }, [effectiveUserCode, sessionAuthToken]);
 
-  const inboxUnreadCount = useMemo(
-    () => inboxActivityTimes.filter((ts) => ts > inboxSeenAt).length,
-    [inboxActivityTimes, inboxSeenAt]
-  );
+  const inboxUnreadCount = useMemo(() => {
+    const threshold = Math.max(inboxSeenAt, inboxClearedAt);
+    return inboxActivityTimes.filter((ts) => ts > threshold).length;
+  }, [inboxActivityTimes, inboxClearedAt, inboxSeenAt]);
 
   const handleInboxSeen = useCallback((latestAt: number) => {
     setInboxSeenAt((prev) => {
@@ -488,6 +497,25 @@ export default function App() {
       }
       return next;
     });
+  }, []);
+
+  const handleClearInbox = useCallback((clearedAt: number) => {
+    const next = Math.max(clearedAt, Date.now());
+    setInboxClearedAt(next);
+    setInboxSeenAt((prev) => {
+      const updated = Math.max(prev, next);
+      try {
+        localStorage.setItem(INBOX_SEEN_AT_STORAGE_KEY, String(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+    try {
+      localStorage.setItem(INBOX_CLEARED_AT_STORAGE_KEY, String(next));
+    } catch {
+      // ignore
+    }
   }, []);
 
   const replaceFriendCodesRef = useRef(roomState.replaceFriendCodes);
@@ -504,10 +532,7 @@ export default function App() {
     const sanitizedColor = saved.isAppOwner
       ? sanitizeHexColor(saved.nameColor)
       : sanitizePublicNameColor(saved.nameColor);
-    const sanitizedEffect: NameEffect =
-      saved.nameEffect === 'rainbow' || saved.nameEffect === 'glow'
-        ? saved.nameEffect
-        : 'none';
+    const sanitizedEffect: NameEffect = normalizeNameEffect(saved.nameEffect);
     const nextProfile: SavedProfile = {
       nick: saved.nick,
       avatar: saved.avatar,
@@ -815,11 +840,7 @@ export default function App() {
             : sanitizePublicNameColor(nextNameColor)
           : effectiveNameColor;
       const resolvedNameEffect: NameEffect =
-        nextNameEffect !== undefined
-          ? nextNameEffect === 'rainbow' || nextNameEffect === 'glow'
-            ? nextNameEffect
-            : 'none'
-          : effectiveNameEffect;
+        nextNameEffect !== undefined ? normalizeNameEffect(nextNameEffect) : effectiveNameEffect;
       const next: SavedProfile = {
         nick: nextNick,
         avatar: nextAvatar,
@@ -1237,6 +1258,8 @@ export default function App() {
               screenBlockedByIframe={roomState.screenBlockedByIframe}
               localScreenStream={roomState.localScreenStream}
               hasLocalScreenAudio={roomState.hasLocalScreenAudio}
+              isScreenPaused={roomState.isScreenPaused}
+              screenPausedAt={roomState.screenPausedAt}
               localCameraStream={roomState.localCameraStream}
               localMicStream={roomState.localMicStream}
               isDeafened={roomState.isDeafened}
@@ -1253,6 +1276,7 @@ export default function App() {
               onRequestPeerMediaSync={roomState.requestPeerMediaSync}
               startScreenShare={roomState.startScreenShare}
               stopScreenShare={roomState.stopScreenShare}
+              togglePauseScreenShare={roomState.togglePauseScreenShare}
               detectOpenGame={roomState.detectOpenGame}
               toggleCamera={roomState.toggleCamera}
               toggleMic={roomState.toggleMic}
@@ -1498,6 +1522,8 @@ export default function App() {
             roomId={isJoinedInRoom ? activeRoomId : null}
             isAppOwner={effectiveIsAppOwner}
             authToken={sessionAuthToken}
+            clearedAt={inboxClearedAt}
+            onClearInbox={handleClearInbox}
             onInboxSeen={handleInboxSeen}
             onClose={() => setFeedbackModalOpen(false)}
           />

@@ -8,6 +8,7 @@ import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafe
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   ALL_APP_THEMES,
+  ALL_NAME_EFFECTS,
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
   SCREEN_REACTION_EMOJIS,
@@ -286,8 +287,7 @@ function loadUsersFromDisk() {
           isAppOwner: Boolean(rec.isAppOwner),
           hasRedName: Boolean(rec.hasRedName),
           nameColor: typeof rec.nameColor === 'string' ? rec.nameColor : null,
-          nameEffect:
-            rec.nameEffect === 'glow' || rec.nameEffect === 'rainbow' ? rec.nameEffect : null,
+          nameEffect: sanitizeNameEffect(rec.nameEffect),
           nameTag: typeof rec.nameTag === 'string' ? rec.nameTag : null,
         });
       }
@@ -309,8 +309,7 @@ function loadAccountsFromDisk() {
         banner: typeof rec.banner === 'string' ? rec.banner : null,
         hasRedName: Boolean(rec.hasRedName),
         nameColor: typeof rec.nameColor === 'string' ? rec.nameColor : null,
-        nameEffect:
-          rec.nameEffect === 'glow' || rec.nameEffect === 'rainbow' ? rec.nameEffect : null,
+        nameEffect: sanitizeNameEffect(rec.nameEffect),
         nameTag: typeof rec.nameTag === 'string' ? rec.nameTag : null,
       });
       if (rec.providers?.discord?.id) {
@@ -548,8 +547,9 @@ function sanitizeClientNameColor(raw: unknown, isAppOwner: boolean, isQuick: boo
 }
 
 function sanitizeNameEffect(raw: unknown): NameEffect | null {
-  if (raw === 'glow' || raw === 'rainbow') return raw;
-  if (raw === 'none') return 'none';
+  if (typeof raw === 'string' && (ALL_NAME_EFFECTS as readonly string[]).includes(raw)) {
+    return raw as NameEffect;
+  }
   return null;
 }
 
@@ -1577,6 +1577,8 @@ function admitClientToRoom(client: ConnectedClient, room: RoomState) {
     hasDiscord: client.hasDiscord,
     isHost: room.hostId === client.id,
     isSharingScreen: false,
+    isScreenPaused: false,
+    screenPausedAt: null,
     isCameraOn: false,
     isMicOn: false,
     isDeafened: false,
@@ -2832,6 +2834,14 @@ async function startServer() {
 
   const RECENT_APP_UPDATES: InboxUpdateItem[] = [
     {
+      id: 'upd-brb-names-automic',
+      title: 'Modo "Já volto", Microfone automático e Nomes Degradê / Arco-íris',
+      description:
+        'Agora você entra na call com microfone ativo (botão vermelho quando desligado), pode pausar a tela no modo "Já volto" por até 2 min para dados pessoais, limpar a Caixa de entrada e usar novos estilos Arco-íris e Degradê no nome.',
+      createdAt: 1765600000000,
+      tag: 'Novo',
+    },
+    {
       id: 'upd-mic-200-inbox-settings',
       title: 'Microfone até 200%, Caixa de entrada e Configurações completas',
       description:
@@ -2960,6 +2970,28 @@ async function startServer() {
     writeReportsImmediately();
 
     res.json({ ok: true, report: target });
+  });
+
+  app.delete('/api/reports/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { usedBearer } = extractSessionAccountId(req);
+    if (!isAllowedMutationRequest(req, usedBearer)) {
+      res.status(403).json({ error: 'Origem não autorizada.' });
+      return;
+    }
+    if (!isRequestFromVerifiedOwner(req)) {
+      res.status(403).json({ error: 'Acesso restrito: entre com a conta verificada de dono.' });
+      return;
+    }
+    const reportId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const idx = reportsList.findIndex((r) => r.id === reportId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Relato não encontrado.' });
+      return;
+    }
+    reportsList.splice(idx, 1);
+    writeReportsImmediately();
+    res.json({ ok: true });
   });
 
   app.get('/api/rooms/public', (_req, res) => {
@@ -4456,9 +4488,19 @@ async function startServer() {
       if (!room) return;
 
       if (parsed.type === 'media:state') {
+        const sharing = Boolean(parsed.payload.isSharingScreen);
+        const screenPaused = sharing && Boolean(parsed.payload.isScreenPaused);
+        const rawPausedAt = parsed.payload.screenPausedAt;
+        const screenPausedAt = screenPaused
+          ? typeof rawPausedAt === 'number' && Number.isFinite(rawPausedAt)
+            ? rawPausedAt
+            : Date.now()
+          : null;
         client.participant = {
           ...client.participant,
-          isSharingScreen: Boolean(parsed.payload.isSharingScreen),
+          isSharingScreen: sharing,
+          isScreenPaused: screenPaused,
+          screenPausedAt,
           isCameraOn: Boolean(parsed.payload.isCameraOn),
           isMicOn: Boolean(parsed.payload.isMicOn),
           isDeafened: Boolean(parsed.payload.isDeafened),

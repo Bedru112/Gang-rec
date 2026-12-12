@@ -1,6 +1,62 @@
 import { useI18n } from '../i18n/LanguageContext';
-import type { NameEffect } from '../types/room';
+import {
+  isStylizedNameEffect,
+  normalizeNameEffect,
+  type NameEffect,
+} from '../types/room';
 import { sanitizeHexColor } from '../utils/avatar';
+
+export function getNameEffectClassName(effect: NameEffect | null | undefined): string {
+  switch (normalizeNameEffect(effect)) {
+    case 'rainbow':
+      return 'gang-rainbow-name';
+    case 'rainbow-pastel':
+      return 'gang-rainbow-pastel-name';
+    case 'rainbow-neon':
+      return 'gang-rainbow-neon-name';
+    case 'rainbow-fire':
+      return 'gang-rainbow-fire-name';
+    case 'gradient-sunset':
+      return 'gang-gradient-sunset-name';
+    case 'gradient-ocean':
+      return 'gang-gradient-ocean-name';
+    case 'gradient-aurora':
+      return 'gang-gradient-aurora-name';
+    case 'gradient-cyber':
+      return 'gang-gradient-cyber-name';
+    case 'gradient-gold':
+      return 'gang-gradient-gold-name';
+    case 'gradient-crimson':
+      return 'gang-gradient-crimson-name';
+    default:
+      return '';
+  }
+}
+
+export function getNameEffectTagClass(effect: NameEffect | null | undefined): string {
+  switch (normalizeNameEffect(effect)) {
+    case 'rainbow-pastel':
+      return 'bg-zinc-900/80 border-pink-300/50 text-pink-200';
+    case 'rainbow-neon':
+      return 'bg-zinc-900/80 border-cyan-400/50 text-cyan-200';
+    case 'rainbow-fire':
+      return 'bg-zinc-900/80 border-orange-400/50 text-orange-200';
+    case 'gradient-sunset':
+      return 'bg-zinc-900/80 border-rose-400/50 text-rose-200';
+    case 'gradient-ocean':
+      return 'bg-zinc-900/80 border-sky-400/50 text-sky-200';
+    case 'gradient-aurora':
+      return 'bg-zinc-900/80 border-emerald-400/50 text-emerald-200';
+    case 'gradient-cyber':
+      return 'bg-zinc-900/80 border-cyan-400/50 text-fuchsia-200';
+    case 'gradient-gold':
+      return 'bg-zinc-900/80 border-amber-400/50 text-amber-200';
+    case 'gradient-crimson':
+      return 'bg-zinc-900/80 border-red-400/50 text-red-200';
+    default:
+      return 'bg-zinc-900/80 border-fuchsia-400/50 text-fuchsia-200';
+  }
+}
 
 interface OwnerNameProps {
   nick: string;
@@ -43,16 +99,16 @@ export function OwnerName({
 }: OwnerNameProps) {
   const { t } = useI18n();
   const customHex = sanitizeHexColor(nameColor) ?? (hasRedName ? '#f87171' : null);
-  const resolvedEffect: NameEffect =
-    nameEffect === 'rainbow' ? 'rainbow' : nameEffect === 'glow' ? 'glow' : 'none';
+  const resolvedEffect = normalizeNameEffect(nameEffect);
   const effectiveHex = customHex ?? (isAppOwner ? '#c084fc' : null);
   const cleanTag = typeof nameTag === 'string' && nameTag.trim() ? nameTag.trim().slice(0, 12) : null;
   const showCustomTag = Boolean(cleanTag && !(isAppOwner && cleanTag.toUpperCase() === 'ADM'));
 
-  const isRainbow = resolvedEffect === 'rainbow';
+  const isStylized = isStylizedNameEffect(resolvedEffect);
+  const effectClassName = getNameEffectClassName(resolvedEffect);
   const isGlowing = resolvedEffect === 'glow';
 
-  const nameStyle = isRainbow
+  const nameStyle = isStylized
     ? undefined
     : effectiveHex
       ? {
@@ -62,7 +118,7 @@ export function OwnerName({
       : undefined;
 
   const tagStyle =
-    !isRainbow && effectiveHex
+    !isStylized && effectiveHex
       ? {
           color: effectiveHex,
           borderColor: `${effectiveHex}55`,
@@ -74,8 +130,8 @@ export function OwnerName({
     <>
       <span
         className={`truncate ${
-          isRainbow
-            ? 'gang-rainbow-name font-semibold'
+          isStylized
+            ? `${effectClassName} font-semibold`
             : effectiveHex || isAppOwner
               ? 'font-semibold'
               : ''
@@ -94,8 +150,8 @@ export function OwnerName({
       {showCustomTag && cleanTag && (
         <span
           className={`px-1.5 py-0.5 rounded text-[10px] font-semibold leading-none border shrink-0 ${
-            isRainbow
-              ? 'bg-zinc-900/80 border-fuchsia-400/50 text-fuchsia-200'
+            isStylized
+              ? getNameEffectTagClass(resolvedEffect)
               : effectiveHex
                 ? ''
                 : 'bg-zinc-900 border-zinc-700 text-zinc-200'
@@ -128,7 +184,7 @@ export function OwnerName({
 
   return (
     <span
-      title={customHex || isRainbow ? t('owner.customName') : undefined}
+      title={customHex || isStylized ? t('owner.customName') : undefined}
       className={`inline-flex items-center gap-1.5 min-w-0 max-w-full align-bottom ${className}`}
     >
       {content}

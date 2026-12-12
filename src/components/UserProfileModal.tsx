@@ -16,7 +16,12 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import type { NameEffect, Participant } from '../types/room';
+import {
+  isStylizedNameEffect,
+  normalizeNameEffect,
+  type NameEffect,
+  type Participant,
+} from '../types/room';
 import {
   getBannerStyle,
   NAME_COLOR_SWATCHES,
@@ -25,6 +30,7 @@ import {
 } from '../utils/avatar';
 import { useI18n } from '../i18n/LanguageContext';
 import { Avatar } from './Avatar';
+import { getNameEffectDisplayLabel, NameEffectPicker } from './NameEffectPicker';
 import { OwnerName } from './OwnerName';
 
 interface UserProfileModalProps {
@@ -96,13 +102,7 @@ export function UserProfileModal({
     const resolvedHex = allowAnyHex ? rawColor : sanitizePublicNameColor(rawColor);
     setColorEnabled(Boolean(resolvedHex));
     setDraftColor(resolvedHex ?? '#f87171');
-    setDraftEffect(
-      participant.nameEffect === 'rainbow'
-        ? 'rainbow'
-        : participant.nameEffect === 'glow'
-          ? 'glow'
-          : 'none'
-    );
+    setDraftEffect(normalizeNameEffect(participant.nameEffect));
     setDraftTag(participant.nameTag ?? '');
     setCopiedCode(false);
   }, [isOpen, isAppOwner, isQuickAccount, participant]);
@@ -429,13 +429,14 @@ export function UserProfileModal({
                         onChange={(e) => {
                           setDraftColor(e.target.value);
                           setColorEnabled(true);
+                          if (isStylizedNameEffect(draftEffect)) setDraftEffect('none');
                         }}
                         className="w-8 h-6 rounded border border-zinc-700 bg-transparent cursor-pointer"
                       />
                     )}
                     <span className="text-[11px] font-mono text-zinc-300 text-right">
-                      {draftEffect === 'rainbow'
-                        ? t('lobby.effectRainbow')
+                      {isStylizedNameEffect(draftEffect)
+                        ? getNameEffectDisplayLabel(draftEffect, t)
                         : colorEnabled
                           ? draftColor
                           : t('lobby.defaultColor')}
@@ -453,7 +454,7 @@ export function UserProfileModal({
                         onClick={() => {
                           setDraftColor(swatch);
                           setColorEnabled(true);
-                          if (draftEffect === 'rainbow') setDraftEffect('none');
+                          if (isStylizedNameEffect(draftEffect)) setDraftEffect('none');
                         }}
                         className={`w-6 h-6 rounded border transition-transform ${
                           active ? 'scale-110 border-white ring-2 ring-white/40' : 'border-zinc-700 hover:scale-105'
@@ -469,28 +470,7 @@ export function UserProfileModal({
 
               <div className="space-y-1.5">
                 <div className="text-[11px] font-medium text-zinc-400">{t('userModal.nameEffectLabel')}</div>
-                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-md bg-[#0D0E13] border border-zinc-800">
-                  {(
-                    [
-                      { id: 'none', label: t('lobby.effectSolid') },
-                      { id: 'glow', label: t('lobby.effectGlow') },
-                      { id: 'rainbow', label: t('lobby.effectRainbow') },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setDraftEffect(item.id)}
-                      className={`py-1.5 px-2 rounded text-[11px] font-medium transition-colors ${
-                        draftEffect === item.id
-                          ? 'bg-white text-black font-semibold'
-                          : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
+                <NameEffectPicker value={draftEffect} onChange={setDraftEffect} />
               </div>
 
               {canEditTag && (

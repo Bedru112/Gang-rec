@@ -33,6 +33,8 @@ import {
 } from 'lucide-react';
 import type { JoinStatus } from '../hooks/useGangRoom';
 import {
+  isStylizedNameEffect,
+  normalizeNameEffect,
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
   type AppTheme,
@@ -60,7 +62,8 @@ import { AccountSyncSection } from './AccountSyncSection';
 import { Avatar } from './Avatar';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import type { LegalTab } from './LegalModal';
-import { OwnerName } from './OwnerName';
+import { NameEffectPicker } from './NameEffectPicker';
+import { getNameEffectClassName, OwnerName } from './OwnerName';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { TopLeftFriendBar } from './TopLeftFriendBar';
@@ -1123,7 +1126,8 @@ export function LobbyView({
                               ? sanitizeHexColor(nameColor)
                               : sanitizePublicNameColor(nameColor)) ??
                             (hasRedName ? '#f87171' : isAppOwner ? '#c084fc' : null);
-                          const isRainbow = nameEffect === 'rainbow';
+                          const activeEffect = normalizeNameEffect(nameEffect);
+                          const isStylized = isStylizedNameEffect(activeEffect);
                           return (
                             <input
                               id="lobby-nick"
@@ -1142,18 +1146,18 @@ export function LobbyView({
                                   ? 'border-red-500/80 focus:border-red-400'
                                   : 'border-zinc-800 focus:border-zinc-500'
                               } ${
-                                isRainbow
-                                  ? 'gang-rainbow-name font-semibold'
+                                isStylized
+                                  ? `${getNameEffectClassName(activeEffect)} font-semibold`
                                   : resolvedHex
                                     ? 'font-semibold'
                                     : 'text-white'
                               }`}
                               style={
-                                !isRainbow && resolvedHex
+                                !isStylized && resolvedHex
                                   ? {
                                       color: resolvedHex,
                                       textShadow:
-                                        nameEffect === 'glow'
+                                        activeEffect === 'glow'
                                           ? `0 0 10px ${resolvedHex}`
                                           : undefined,
                                     }
@@ -1201,12 +1205,7 @@ export function LobbyView({
                         const activeHex = isAppOwner
                           ? sanitizeHexColor(nameColor)
                           : sanitizePublicNameColor(nameColor);
-                        const activeEffect: NameEffect =
-                          nameEffect === 'rainbow'
-                            ? 'rainbow'
-                            : nameEffect === 'glow'
-                              ? 'glow'
-                              : 'none';
+                        const activeEffect: NameEffect = normalizeNameEffect(nameEffect);
                         const hasCustomStyle = Boolean(activeHex) || activeEffect !== 'none';
                         return (
                           <div className="rounded-md bg-[#070709] border border-zinc-800 p-3 space-y-2.5">
@@ -1227,7 +1226,7 @@ export function LobbyView({
                                         bio,
                                         banner,
                                         e.target.value.toLowerCase(),
-                                        activeEffect
+                                        isStylizedNameEffect(activeEffect) ? 'none' : activeEffect
                                       )
                                     }
                                     aria-label={t('lobby.chooseAnyColor')}
@@ -1263,7 +1262,7 @@ export function LobbyView({
                                         bio,
                                         banner,
                                         swatch,
-                                        activeEffect === 'rainbow' ? 'none' : activeEffect
+                                        isStylizedNameEffect(activeEffect) ? 'none' : activeEffect
                                       )
                                     }
                                     className={`w-5 h-5 rounded border transition-transform ${
@@ -1278,37 +1277,19 @@ export function LobbyView({
                               })}
                             </div>
 
-                            <div className="grid grid-cols-3 gap-1 p-1 rounded-md bg-[#0D0E13] border border-zinc-800">
-                              {(
-                                [
-                                  { id: 'none', label: t('lobby.effectSolid') },
-                                  { id: 'glow', label: t('lobby.effectGlow') },
-                                  { id: 'rainbow', label: t('lobby.effectRainbow') },
-                                ] as const
-                              ).map((item) => (
-                                <button
-                                  key={item.id}
-                                  type="button"
-                                  onClick={() =>
-                                    onUpdateProfile(
-                                      nick,
-                                      avatar,
-                                      bio,
-                                      banner,
-                                      activeHex,
-                                      item.id
-                                    )
-                                  }
-                                  className={`py-1 px-2 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
-                                    activeEffect === item.id
-                                      ? 'bg-white text-black font-semibold'
-                                      : 'text-zinc-400 hover:text-white'
-                                  }`}
-                                >
-                                  {item.label}
-                                </button>
-                              ))}
-                            </div>
+                            <NameEffectPicker
+                              value={activeEffect}
+                              onChange={(nextEffect) =>
+                                onUpdateProfile(
+                                  nick,
+                                  avatar,
+                                  bio,
+                                  banner,
+                                  activeHex,
+                                  nextEffect
+                                )
+                              }
+                            />
                           </div>
                         );
                       })()}

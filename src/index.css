@@ -88,6 +88,111 @@
   font-weight: 700;
 }
 
+.gang-rainbow-pastel-name {
+  background: linear-gradient(
+    90deg,
+    #fda4af,
+    #fde68a,
+    #bbf7d0,
+    #bae6fd,
+    #ddd6fe,
+    #fbcfe8,
+    #fda4af
+  );
+  background-size: 220% 220%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: gang-rainbow-shift 5s linear infinite;
+  font-weight: 700;
+}
+
+.gang-rainbow-neon-name {
+  background: linear-gradient(
+    90deg,
+    #ff007f,
+    #00f5d4,
+    #00bbf9,
+    #9b5de5,
+    #f15bb5,
+    #fee440,
+    #ff007f
+  );
+  background-size: 240% 240%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: gang-rainbow-shift 2.8s linear infinite;
+  filter: drop-shadow(0 0 6px rgba(0, 240, 255, 0.35));
+  font-weight: 700;
+}
+
+.gang-rainbow-fire-name {
+  background: linear-gradient(
+    90deg,
+    #ef4444,
+    #f97316,
+    #facc15,
+    #fb7185,
+    #f97316,
+    #ef4444
+  );
+  background-size: 220% 220%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: gang-rainbow-shift 3.2s linear infinite;
+  font-weight: 700;
+}
+
+.gang-gradient-sunset-name {
+  background: linear-gradient(90deg, #ff7e5f, #feb47b, #fb7185);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  font-weight: 700;
+}
+
+.gang-gradient-ocean-name {
+  background: linear-gradient(90deg, #22d3ee, #3b82f6, #818cf8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  font-weight: 700;
+}
+
+.gang-gradient-aurora-name {
+  background: linear-gradient(90deg, #34d399, #2dd4bf, #a855f7);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  font-weight: 700;
+}
+
+.gang-gradient-cyber-name {
+  background: linear-gradient(90deg, #00f0ff, #c084fc, #ff3ea5);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  font-weight: 700;
+}
+
+.gang-gradient-gold-name {
+  background: linear-gradient(90deg, #fde68a, #f59e0b, #fffbeb, #eab308);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  font-weight: 700;
+}
+
+.gang-gradient-crimson-name {
+  background: linear-gradient(90deg, #f87171, #ef4444, #be123c, #fb7185);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  font-weight: 700;
+}
+
 /* Custom subtle dark scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
@@ -2600,7 +2705,10 @@ html.gang-perf-lite .shadow-lg {
 
 html.gang-perf-lite .animate-ping,
 html.gang-perf-lite .animate-pulse,
-html.gang-perf-lite .gang-rainbow-name {
+html.gang-perf-lite .gang-rainbow-name,
+html.gang-perf-lite .gang-rainbow-pastel-name,
+html.gang-perf-lite .gang-rainbow-neon-name,
+html.gang-perf-lite .gang-rainbow-fire-name {
   animation: none !important;
 }
 

@@ -1039,6 +1039,14 @@ export function SettingsModal({
                   checked={settings.screenAudioEchoGuard}
                   onChange={(next) => onUpdateSettings({ screenAudioEchoGuard: next })}
                 />
+                <div className="p-3 rounded-md bg-amber-950/35 border border-amber-500/35 space-y-1">
+                  <div className="text-xs font-semibold text-amber-200">
+                    {t('settings.externalEchoWarningTitle')}
+                  </div>
+                  <p className="text-[11px] text-amber-100/90 leading-relaxed">
+                    {t('settings.externalEchoWarningDesc')}
+                  </p>
+                </div>
                 <ToggleRow
                   title={t('settings.sfxTitle')}
                   description={t('settings.sfxDesc')}

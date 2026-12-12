@@ -6,8 +6,10 @@ import {
   Lightbulb,
   Loader2,
   Reply,
+  RotateCcw,
   Send,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
@@ -32,6 +34,8 @@ interface FeedbackModalProps {
   roomId?: string | null;
   isAppOwner: boolean;
   authToken?: string | null;
+  clearedAt?: number;
+  onClearInbox?: (clearedAt: number) => void;
   onInboxSeen?: (latestAt: number) => void;
   onClose: () => void;
 }
@@ -45,6 +49,8 @@ export function FeedbackModal({
   roomId = null,
   isAppOwner,
   authToken = null,
+  clearedAt = 0,
+  onClearInbox,
   onInboxSeen,
   onClose,
 }: FeedbackModalProps) {
@@ -61,6 +67,8 @@ export function FeedbackModal({
   const [reports, setReports] = useState<FeedbackInboxItem[]>([]);
   const [loadingReports, setLoadingReports] = useState(false);
   const [inboxError, setInboxError] = useState<string | null>(null);
+  const [showClearedHistory, setShowClearedHistory] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
@@ -142,6 +150,7 @@ export function FeedbackModal({
       setTab(initialTab);
       setReplyingId(null);
       setReplyError(null);
+      setShowClearedHistory(false);
     }
   }, [initialTab, isOpen]);
 
@@ -273,6 +282,43 @@ export function FeedbackModal({
     }
   };
 
+  const handleDeleteReport = async (reportId: string) => {
+    if (!isAppOwner || deletingId) return;
+    setDeletingId(reportId);
+    try {
+      const headers: Record<string, string> = {
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
+      const res = await fetch(`/api/reports/${encodeURIComponent(reportId)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers,
+      });
+      if (res.ok) {
+        setReports((prev) => prev.filter((item) => item.id !== reportId));
+        if (replyingId === reportId) {
+          setReplyingId(null);
+        }
+      }
+    } catch {
+      // ignore
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const visibleUpdates = showClearedHistory
+    ? updates
+    : updates.filter((upd) => upd.createdAt > clearedAt);
+  const visibleReports = showClearedHistory
+    ? reports
+    : reports.filter((item) => Math.max(item.ownerReplyAt ?? 0, item.createdAt) > clearedAt);
+  const hiddenByClearCount =
+    updates.length - visibleUpdates.length + (reports.length - visibleReports.length);
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
@@ -359,15 +405,45 @@ export function FeedbackModal({
                 </div>
               ) : (
                 <>
+                  {(visibleUpdates.length > 0 || visibleReports.length > 0 || hiddenByClearCount > 0) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-zinc-800/70">
+                      <div className="flex items-center gap-2">
+                        {hiddenByClearCount > 0 && !showClearedHistory && (
+                          <button
+                            type="button"
+                            onClick={() => setShowClearedHistory(true)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-900 border border-zinc-700 text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>{t('feedback.showOlder', { count: hiddenByClearCount })}</span>
+                          </button>
+                        )}
+                      </div>
+                      {onClearInbox && (visibleUpdates.length > 0 || visibleReports.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowClearedHistory(false);
+                            onClearInbox(Date.now());
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-900 border border-zinc-800 text-[11px] font-medium text-zinc-300 hover:text-red-300 hover:border-red-500/40 transition-colors ml-auto"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>{t('feedback.clearInbox')}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {/* Recent Updates */}
-                  {updates.length > 0 && (
+                  {visibleUpdates.length > 0 && (
                     <section className="space-y-2.5">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
                         <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                         <span>{t('feedback.updatesHeading')}</span>
                       </div>
                       <div className="space-y-2">
-                        {updates.map((upd) => (
+                        {visibleUpdates.map((upd) => (
                           <div
                             key={upd.id}
                             className="p-3.5 rounded-md bg-[#070709] border border-zinc-800 space-y-1.5"
@@ -404,17 +480,19 @@ export function FeedbackModal({
                           : t('feedback.repliesHeading')}
                       </span>
                       <span className="text-[11px] font-mono text-zinc-500">
-                        {reports.length}
+                        {visibleReports.length}
                       </span>
                     </div>
 
-                    {reports.length === 0 ? (
+                    {visibleReports.length === 0 ? (
                       <div className="py-6 text-center rounded-md bg-[#070709] border border-zinc-800/80 text-xs text-zinc-500">
-                        {t('feedback.empty')}
+                        {hiddenByClearCount > 0 && visibleUpdates.length === 0
+                          ? t('feedback.inboxClearedEmpty')
+                          : t('feedback.empty')}
                       </div>
                     ) : (
                       <div className="space-y-2.5">
-                        {reports.map((item) => (
+                        {visibleReports.map((item) => (
                           <div
                             key={item.id}
                             className="p-3.5 rounded-md bg-[#070709] border border-zinc-800 space-y-2"
@@ -472,18 +550,30 @@ export function FeedbackModal({
                               </span>
 
                               {isAppOwner && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenReplyEditor(item)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-zinc-900 border border-zinc-700 text-[11px] font-semibold text-white hover:bg-zinc-800 transition-colors"
-                                >
-                                  <Reply className="w-3 h-3" />
-                                  <span>
-                                    {item.ownerReply
-                                      ? t('feedback.editReplyBtn')
-                                      : t('feedback.replyBtn')}
-                                  </span>
-                                </button>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenReplyEditor(item)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-zinc-900 border border-zinc-700 text-[11px] font-semibold text-white hover:bg-zinc-800 transition-colors"
+                                  >
+                                    <Reply className="w-3 h-3" />
+                                    <span>
+                                      {item.ownerReply
+                                        ? t('feedback.editReplyBtn')
+                                        : t('feedback.replyBtn')}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={deletingId === item.id}
+                                    onClick={() => void handleDeleteReport(item.id)}
+                                    title={t('feedback.deleteReport')}
+                                    aria-label={t('feedback.deleteReport')}
+                                    className="p-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-red-300 hover:border-red-500/40 disabled:opacity-50 transition-colors"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </div>
                               )}
                             </div>
 

@@ -83,7 +83,45 @@ export const ALL_APP_THEMES: AppTheme[] = [
   'aurora',
 ];
 
-export type NameEffect = 'none' | 'glow' | 'rainbow';
+export type NameEffect =
+  | 'none'
+  | 'glow'
+  | 'rainbow'
+  | 'rainbow-pastel'
+  | 'rainbow-neon'
+  | 'rainbow-fire'
+  | 'gradient-sunset'
+  | 'gradient-ocean'
+  | 'gradient-aurora'
+  | 'gradient-cyber'
+  | 'gradient-gold'
+  | 'gradient-crimson';
+
+export const ALL_NAME_EFFECTS: readonly NameEffect[] = [
+  'none',
+  'glow',
+  'rainbow',
+  'rainbow-pastel',
+  'rainbow-neon',
+  'rainbow-fire',
+  'gradient-sunset',
+  'gradient-ocean',
+  'gradient-aurora',
+  'gradient-cyber',
+  'gradient-gold',
+  'gradient-crimson',
+];
+
+export function normalizeNameEffect(raw: unknown): NameEffect {
+  if (typeof raw === 'string' && (ALL_NAME_EFFECTS as readonly string[]).includes(raw)) {
+    return raw as NameEffect;
+  }
+  return 'none';
+}
+
+export function isStylizedNameEffect(effect: NameEffect | null | undefined): boolean {
+  return Boolean(effect && effect !== 'none' && effect !== 'glow');
+}
 
 export const SCREEN_REACTION_EMOJIS = ['🔥', '😢', '😡', '😎', '😂', '👏', '💀', '❤️'] as const;
 
@@ -137,6 +175,8 @@ export interface Participant {
   hasDiscord?: boolean;
   isHost: boolean;
   isSharingScreen: boolean;
+  isScreenPaused?: boolean;
+  screenPausedAt?: number | null;
   isCameraOn: boolean;
   isMicOn: boolean;
   isDeafened: boolean;
@@ -540,6 +580,8 @@ export type ClientToServerMessage =
       type: 'media:state';
       payload: {
         isSharingScreen: boolean;
+        isScreenPaused?: boolean;
+        screenPausedAt?: number | null;
         isCameraOn: boolean;
         isMicOn: boolean;
         isDeafened: boolean;
