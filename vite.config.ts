@@ -14,6 +14,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: [
           'favicon.ico',
+          'favicon.png',
           'favicon-48x48.png',
           'favicon-96x96.png',
           'apple-touch-icon.png',
@@ -54,7 +55,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'favicon-*.png', 'pwa-*.png', 'apple-touch-icon.png', 'assets/aistudio/REC_preview_rev_1_6d6be4fe.png', 'assets/gang_server_banner.png'],
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'favicon.png', 'favicon-*.png', 'pwa-*.png', 'apple-touch-icon.png', 'assets/aistudio/REC_preview_rev_1_6d6be4fe.png', 'assets/gang_server_banner.png'],
           globIgnores: ['assets/aistudio/_*', 'assets/aistudio/WhatsApp_*', 'assets/aistudio/gang_2_*'],
           navigateFallbackDenylist: [
             /^\/api\//,

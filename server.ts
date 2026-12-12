@@ -4474,8 +4474,24 @@ async function startServer() {
     res.status(200).send('User-agent: *\nAllow: /\nSitemap: https://gang-rec.onrender.com/sitemap.xml\n');
   });
 
+  const INDEXNOW_KEY = '8190e2b05759445282b0fca50a268124';
+  app.get([`/${INDEXNOW_KEY}.txt`, `/${INDEXNOW_KEY}.txt/`], (_req, res) => {
+    const publicKeyFile = path.resolve(process.cwd(), 'public', `${INDEXNOW_KEY}.txt`);
+    const distKeyFile = path.resolve(process.cwd(), 'dist', `${INDEXNOW_KEY}.txt`);
+    const target = fs.existsSync(publicKeyFile) ? publicKeyFile : distKeyFile;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('X-Robots-Tag', 'all');
+    if (fs.existsSync(target)) {
+      res.sendFile(target);
+      return;
+    }
+    res.status(200).send(INDEXNOW_KEY);
+  });
+
   const ICON_FILES: Record<string, string> = {
     '/favicon.ico': 'favicon.ico',
+    '/favicon.png': 'favicon.png',
     '/favicon-48x48.png': 'favicon-48x48.png',
     '/favicon-96x96.png': 'favicon-96x96.png',
     '/pwa-192x192.png': 'pwa-192x192.png',
