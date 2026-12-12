@@ -13,6 +13,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useI18n } from '../i18n/LanguageContext';
 import type {
   FriendProfile,
   IncomingFriendRequest,
@@ -53,6 +54,7 @@ export function TopLeftFriendBar({
   screenRequestCooldowns,
   onClearFeedback,
 }: TopLeftFriendBarProps) {
+  const { t } = useI18n();
   const [codeInput, setCodeInput] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [copiedSelf, setCopiedSelf] = useState(false);
@@ -61,11 +63,11 @@ export function TopLeftFriendBar({
     return (
       <div
         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0D0E13] border border-zinc-800 text-xs text-zinc-500 whitespace-nowrap"
-        title="Conta rápida não pode adicionar amigos"
+        title={t('friends.ghostDisabledTitle')}
       >
         <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-        <span className="hidden sm:inline">Sem amigos na conta rápida</span>
-        <span className="sm:hidden">Sem amigos</span>
+        <span className="hidden sm:inline">{t('friends.ghostDisabledLong')}</span>
+        <span className="sm:hidden">{t('friends.ghostDisabledShort')}</span>
       </div>
     );
   }
@@ -108,17 +110,17 @@ export function TopLeftFriendBar({
             setCodeInput(e.target.value.toUpperCase());
           }}
           maxLength={16}
-          placeholder="Código (com ou sem -)"
-          aria-label="Adicionar amigo por código"
+          placeholder={t('friends.codePlaceholder')}
+          aria-label={t('friends.addAria')}
           className="w-36 sm:w-44 px-2 py-1 bg-transparent text-xs font-mono text-white placeholder:text-zinc-500 placeholder:font-sans focus:outline-none"
         />
         <button
           type="submit"
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
-          title="Adicionar amigo pelo código"
+          title={t('friends.addTitle')}
         >
           <UserPlus className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Adicionar</span>
+          <span className="hidden sm:inline">{t('friends.addBtn')}</span>
         </button>
       </form>
 
@@ -130,10 +132,10 @@ export function TopLeftFriendBar({
             ? 'bg-zinc-800 border-zinc-600 text-white'
             : 'bg-[#0D0E13] border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700'
         }`}
-        title="Ver lista de amigos"
+        title={t('friends.listTitle')}
       >
         <Users className="w-3.5 h-3.5" />
-        <span className="hidden md:inline">Amigos</span>
+        <span className="hidden md:inline">{t('friends.friendsBtn')}</span>
         <span className="font-mono text-[11px] text-zinc-400">
           {onlineCount > 0 ? `${onlineCount}/${friends.length}` : friends.length}
         </span>
@@ -144,10 +146,10 @@ export function TopLeftFriendBar({
           <div className="px-4 py-3 border-b border-zinc-800/80 flex items-center justify-between">
             <div>
               <h3 className="text-sm font-display font-semibold text-white">
-                Amigos por código
+                {t('friends.drawerTitle')}
               </h3>
               <p className="text-[11px] text-zinc-500">
-                Seu código fixo:{' '}
+                {t('friends.yourFixedCode')}{' '}
                 <span className="font-mono text-zinc-300">{userCode}</span>
               </p>
             </div>
@@ -155,9 +157,9 @@ export function TopLeftFriendBar({
               <button
                 type="button"
                 onClick={handleCopySelfCode}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-                title="Copiar seu código"
-                aria-label="Copiar seu código"
+                className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                title={t('friends.copyCodeTitle')}
+                aria-label={t('friends.copyCodeTitle')}
               >
                 {copiedSelf ? (
                   <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -168,8 +170,8 @@ export function TopLeftFriendBar({
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-                aria-label="Fechar amigos"
+                className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                aria-label={t('friends.closeAria')}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -189,7 +191,7 @@ export function TopLeftFriendBar({
                 type="button"
                 onClick={onClearFeedback}
                 className="text-zinc-300 hover:text-white shrink-0"
-                aria-label="Fechar aviso"
+                aria-label={t('auth.discordSetupCloseAria')}
               >
                 <X className="w-3 h-3" />
               </button>
@@ -200,10 +202,10 @@ export function TopLeftFriendBar({
             {friends.length === 0 ? (
               <div className="p-5 text-center space-y-2">
                 <p className="text-xs text-zinc-400">
-                  Você ainda não tem amigos adicionados.
+                  {t('friends.emptyTitle')}
                 </p>
                 <p className="text-[11px] text-zinc-500 leading-relaxed">
-                  Digite o código fixo do seu amigo (pode digitar com ou sem o traço) para enviar um convite de amizade.
+                  {t('friends.emptyDesc')}
                 </p>
               </div>
             ) : (
@@ -231,7 +233,12 @@ export function TopLeftFriendBar({
                             friend.online ? 'text-emerald-400' : 'text-zinc-500'
                           }`}
                         >
-                          · {friend.online ? (friend.currentRoomId ? `Sala ${friend.currentRoomId}` : 'Online') : 'Offline'}
+                          ·{' '}
+                          {friend.online
+                            ? friend.currentRoomId
+                              ? t('friends.roomLabel', { roomId: friend.currentRoomId })
+                              : t('friends.online')
+                            : t('friends.offline')}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 text-[11px] font-mono text-zinc-500">
@@ -260,20 +267,20 @@ export function TopLeftFriendBar({
                           type="button"
                           disabled={cooldownSec > 0}
                           onClick={() => onRequestFriendScreen(friend.userCode)}
-                          className={`inline-flex items-center gap-1 p-1.5 rounded-lg transition-colors ${
+                          className={`inline-flex items-center gap-1 p-1.5 rounded-md transition-colors ${
                             cooldownSec > 0
                               ? 'bg-zinc-900 text-zinc-500 cursor-not-allowed border border-zinc-800'
                               : 'bg-zinc-800 text-zinc-200 hover:text-white hover:bg-zinc-700'
                           }`}
                           title={
                             cooldownSec > 0
-                              ? `Aguarde ${cooldownSec}s para pedir a tela novamente`
-                              : `Pedir para ${friend.nick} compartilhar a tela`
+                              ? t('friends.waitSecTitle', { sec: cooldownSec })
+                              : t('friends.askScreenTitle', { nick: friend.nick })
                           }
                           aria-label={
                             cooldownSec > 0
-                              ? `Aguarde ${cooldownSec} segundos para pedir tela`
-                              : 'Pedir para compartilhar tela'
+                              ? t('friends.waitSecTitle', { sec: cooldownSec })
+                              : t('friends.askScreenAria')
                           }
                         >
                           <MonitorUp className="w-3.5 h-3.5" />
@@ -290,11 +297,11 @@ export function TopLeftFriendBar({
                       <button
                         type="button"
                         onClick={() => onInviteFriend(friend.userCode, activeRoomId)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
-                        title="Chamar para esta sala"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+                        title={t('friends.inviteTitle')}
                       >
                         <Send className="w-3 h-3" />
-                        <span>Chamar</span>
+                        <span>{t('friends.inviteBtn')}</span>
                       </button>
                     )}
 
@@ -305,20 +312,20 @@ export function TopLeftFriendBar({
                           setDrawerOpen(false);
                           onJoinFriendRoom(friend.currentRoomId!);
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800 text-white text-[11px] font-medium hover:bg-zinc-700 transition-colors whitespace-nowrap"
-                        title={`Pedir para entrar na sala ${friend.currentRoomId}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-zinc-800 text-white text-[11px] font-medium hover:bg-zinc-700 transition-colors whitespace-nowrap"
+                        title={t('friends.requestJoinTitle', { roomId: friend.currentRoomId })}
                       >
                         <DoorOpen className="w-3 h-3" />
-                        <span>Pedir p/ entrar</span>
+                        <span>{t('friends.requestJoinBtn')}</span>
                       </button>
                     )}
 
                     <button
                       type="button"
                       onClick={() => onRemoveFriend(friend.userCode)}
-                      className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition-colors"
-                      title="Remover amigo"
-                      aria-label="Remover amigo"
+                      className="p-1.5 rounded-md text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition-colors"
+                      title={t('friends.removeTitle')}
+                      aria-label={t('friends.removeTitle')}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -358,6 +365,8 @@ export function IncomingNotificationsStack({
   onAcceptScreenRequest: (req: IncomingScreenRequest) => void;
   onDismissScreenRequest: (requestId: string) => void;
 }) {
+  const { t } = useI18n();
+
   if (
     friendRequests.length === 0 &&
     roomInvites.length === 0 &&
@@ -380,7 +389,7 @@ export function IncomingNotificationsStack({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300">
                 <MonitorUp className="w-3.5 h-3.5 shrink-0" />
-                <span>Pedido para compartilhar tela</span>
+                <span>{t('notif.screenRequestTitle')}</span>
               </div>
               <div className="text-xs font-medium text-white truncate mt-0.5">
                 <OwnerName
@@ -392,10 +401,10 @@ export function IncomingNotificationsStack({
                   nameTag={req.fromNameTag}
                   hasDiscord={req.fromHasDiscord}
                 />{' '}
-                pediu sua tela
+                {t('notif.requestedYourScreen')}
               </div>
               <div className="text-[11px] font-mono text-zinc-400">
-                {req.roomId ? `Sala ${req.roomId}` : req.fromUserCode}
+                {req.roomId ? t('friends.roomLabel', { roomId: req.roomId }) : req.fromUserCode}
               </div>
             </div>
           </div>
@@ -406,13 +415,17 @@ export function IncomingNotificationsStack({
               onClick={() => onAcceptScreenRequest(req)}
               className="px-3 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
             >
-              {activeRoomId ? 'Compartilhar' : req.roomId ? 'Entrar' : 'Ok'}
+              {activeRoomId
+                ? t('notif.shareBtn')
+                : req.roomId
+                  ? t('common.enter')
+                  : t('common.ok')}
             </button>
             <button
               type="button"
               onClick={() => onDismissScreenRequest(req.id)}
               className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-              aria-label="Fechar pedido de tela"
+              aria-label={t('notif.closeScreenRequestAria')}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -431,7 +444,7 @@ export function IncomingNotificationsStack({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>Pedido para entrar na sala</span>
+                <span>{t('notif.joinRequestTitle')}</span>
               </div>
               <div className="text-xs font-medium text-white truncate mt-0.5">
                 <OwnerName
@@ -456,14 +469,14 @@ export function IncomingNotificationsStack({
               onClick={() => onRespondJoinRequest(req.requestId, true)}
               className="px-3 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
             >
-              Aceitar
+              {t('notif.accept')}
             </button>
             <button
               type="button"
               onClick={() => onRespondJoinRequest(req.requestId, false)}
               className="px-2.5 py-1.5 rounded-md bg-zinc-800 text-zinc-300 text-xs font-medium hover:bg-zinc-700 hover:text-white transition-colors whitespace-nowrap"
             >
-              Recusar
+              {t('notif.decline')}
             </button>
           </div>
         </div>
@@ -478,7 +491,7 @@ export function IncomingNotificationsStack({
           <div className="flex items-center gap-2.5 min-w-0">
             <Avatar src={req.fromAvatar} nick={req.fromNick} size="sm" />
             <div className="min-w-0">
-              <p className="text-[11px] text-zinc-400">Convite de amizade</p>
+              <p className="text-[11px] text-zinc-400">{t('notif.friendRequestTitle')}</p>
               <div className="text-xs font-semibold text-white truncate">
                 <OwnerName
                   nick={req.fromNick}
@@ -502,13 +515,13 @@ export function IncomingNotificationsStack({
               onClick={() => onRespondFriendRequest(req.id, true)}
               className="px-3 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
             >
-              Aceitar
+              {t('notif.accept')}
             </button>
             <button
               type="button"
               onClick={() => onRespondFriendRequest(req.id, false)}
               className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-              aria-label="Recusar amizade"
+              aria-label={t('notif.declineFriendAria')}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -526,7 +539,7 @@ export function IncomingNotificationsStack({
             <Avatar src={inv.fromAvatar} nick={inv.fromNick} size="sm" />
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white truncate">
-                {inv.fromNick} te chamou para a sala
+                {t('notif.invitedYouToRoom', { nick: inv.fromNick })}
               </p>
               <p className="text-[11px] font-mono text-zinc-400">
                 {inv.roomId} · {inv.fromUserCode}
@@ -540,13 +553,13 @@ export function IncomingNotificationsStack({
               onClick={() => onAcceptRoomInvite(inv.roomId, inv.id)}
               className="px-3 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
             >
-              Entrar
+              {t('common.enter')}
             </button>
             <button
               type="button"
               onClick={() => onDismissRoomInvite(inv.id)}
               className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-              aria-label="Recusar convite"
+              aria-label={t('notif.declineInviteAria')}
             >
               <X className="w-3.5 h-3.5" />
             </button>

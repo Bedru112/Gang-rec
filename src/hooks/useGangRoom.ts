@@ -39,6 +39,8 @@ declare global {
     gangRecDesktop?: {
       isDesktop?: boolean;
       detectGame?: () => Promise<string | null>;
+      reloadApp?: () => Promise<boolean>;
+      getVersion?: () => Promise<string>;
     };
   }
 }

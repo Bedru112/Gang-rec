@@ -3,8 +3,15 @@ name: Gerar App PC (.exe)
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+    paths:
+      - 'desktop/**'
     tags:
       - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
   build-windows:
@@ -34,3 +41,14 @@ jobs:
           name: gang-rec-pc-windows
           path: desktop/release/*.exe
           if-no-files-found: error
+
+      - name: Atualizar release exe no GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view exe >/dev/null 2>&1; then
+            gh release upload exe desktop/release/*.exe --clobber
+          else
+            gh release create exe desktop/release/*.exe --title "gang rec PC (.exe)" --notes "Build automático do aplicativo Windows (.exe)"
+          fi

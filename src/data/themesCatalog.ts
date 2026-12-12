@@ -624,3 +624,270 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
 export function getThemeDefinition(themeId: AppTheme): ThemePackDefinition {
   return THEME_CATALOG.find((t) => t.id === themeId) ?? THEME_CATALOG[0];
 }
+
+const EN_THEME_TEXT: Record<
+  AppTheme,
+  { name: string; tagline: string; description: string; badge: string }
+> = {
+  dark: {
+    name: 'Dark',
+    tagline: 'gang rec default',
+    description: 'High-contrast obsidian look built for long calls and screen focus.',
+    badge: 'Default',
+  },
+  light: {
+    name: 'Light',
+    tagline: 'Minimal daylight',
+    description: 'Crisp bright surfaces while keeping video stages dark.',
+    badge: 'Default',
+  },
+  cyber: {
+    name: 'Cyber',
+    tagline: 'Neon cyan + grid',
+    description: 'Futuristic digital grid with cyan neon accents and night contrast.',
+    badge: 'Default',
+  },
+  pink: {
+    name: 'Pink Theme',
+    tagline: 'Soft neon sakura',
+    description: 'Deep wine panels with vibrant pink highlights for stylish calls.',
+    badge: 'Pink',
+  },
+  gaming: {
+    name: 'Gaming Theme',
+    tagline: 'Esports RGB purple & green',
+    description: 'Competitive gaming vibe with lime-green and arcade-purple accents.',
+    badge: 'Gamer',
+  },
+  cs2: {
+    name: 'CS2 Theme',
+    tagline: 'Navy, yellow & white',
+    description: 'Official tactical navy blue, yellow, and crisp white palette inspired by CS2.',
+    badge: 'CS2',
+  },
+  blue: {
+    name: 'Blue Theme',
+    tagline: 'Deep cobalt ocean',
+    description: 'Sleek cobalt blue tuned for comfortable late-night calls.',
+    badge: 'Blue',
+  },
+  christmas: {
+    name: 'Christmas Theme',
+    tagline: 'Pine green, red & gold',
+    description: 'Cozy holiday style with evergreen, festive red, and gold accents.',
+    badge: 'Holiday',
+  },
+  gang: {
+    name: 'GANG Theme',
+    tagline: 'Official purple bat edition',
+    description: 'Official GANG identity in deep black, electric purple, and silver.',
+    badge: 'GANG',
+  },
+  red: {
+    name: 'Red Theme',
+    tagline: 'Deep crimson & ruby',
+    description: 'Dark burgundy panels with sharp ruby-red highlights.',
+    badge: 'Red',
+  },
+  orange: {
+    name: 'Orange Theme',
+    tagline: 'Solar amber & copper',
+    description: 'Warm dark copper surfaces with vibrant orange accents and clear contrast.',
+    badge: 'Orange',
+  },
+  gtavi: {
+    name: 'GTA VI Theme',
+    tagline: 'Leonida Vice neon sunset',
+    description: 'Vice City sunset palette with deep purple, neon coral, and Miami blue.',
+    badge: 'GTA VI',
+  },
+  emerald: {
+    name: 'Emerald Theme',
+    tagline: 'Mint digital forest',
+    description: 'Deep emerald tones with soothing luminous mint highlights.',
+    badge: 'Emerald',
+  },
+  gold: {
+    name: 'Gold Theme',
+    tagline: 'Obsidian black & gold',
+    description: 'Matte black paired with high-contrast metallic gold accents.',
+    badge: 'Gold',
+  },
+  violet: {
+    name: 'Amethyst Theme',
+    tagline: 'Crystal violet & lilac',
+    description: 'Refined crystal purple with soft lilac accents across the UI.',
+    badge: 'Amethyst',
+  },
+  synthwave: {
+    name: 'Synthwave Theme',
+    tagline: '80s magenta & neon',
+    description: 'Retro 80s aesthetic with magenta horizon, night purple, and cyan glow.',
+    badge: '80s Retro',
+  },
+  matrix: {
+    name: 'Matrix Theme',
+    tagline: 'Green code terminal',
+    description: 'Dark grid canvas with classic phosphor-green terminal styling.',
+    badge: 'Terminal',
+  },
+  arctic: {
+    name: 'Arctic Theme',
+    tagline: 'Glacial ice-blue light',
+    description: 'Clean ice-blue and deep cyan light theme for daytime calls.',
+    badge: 'Light',
+  },
+  sakura: {
+    name: 'Sakura Theme',
+    tagline: 'Cherry blossom light',
+    description: 'Delicate rose-tinted light theme with crisp text legibility.',
+    badge: 'Light',
+  },
+  minecraft: {
+    name: 'Minecraft Theme',
+    tagline: 'Block green & dark stone',
+    description: 'Deep stone shades with vibrant emerald green for gaming calls.',
+    badge: 'Craft',
+  },
+  valorant: {
+    name: 'Valorant Theme',
+    tagline: 'Tactical slate & red',
+    description: 'Dark tactical slate blue with sharp red accents for competitive play.',
+    badge: 'Tactical',
+  },
+  lol: {
+    name: 'Hextech Theme',
+    tagline: 'Runic blue & ancient gold',
+    description: 'Arcane-tech style with abyssal blue and gilded accents.',
+    badge: 'Hextech',
+  },
+  fortnite: {
+    name: 'Storm Theme',
+    tagline: 'Electric blue & yellow',
+    description: 'Arcade energy with storm purple, electric blue, and yellow buttons.',
+    badge: 'Battle',
+  },
+  halloween: {
+    name: 'Halloween Theme',
+    tagline: 'Dark night & pumpkin',
+    description: 'Cozy darkness with bright pumpkin-orange and mystic accents.',
+    badge: 'Spooky',
+  },
+  coffee: {
+    name: 'Coffee Theme',
+    tagline: 'Espresso & warm caramel',
+    description: 'Roasted espresso brown with warm caramel-amber highlights.',
+    badge: 'Coffee',
+  },
+  dracula: {
+    name: 'Dracula Theme',
+    tagline: 'Classic dev purple & pink',
+    description: 'Iconic dark slate palette with neon pink and lavender accents.',
+    badge: 'Dracula',
+  },
+  nord: {
+    name: 'Nord Theme',
+    tagline: 'Cool slate & polar blue',
+    description: 'Scandinavian minimalism with soft polar gray and aurora blue.',
+    badge: 'Nord',
+  },
+  matcha: {
+    name: 'Matcha Theme',
+    tagline: 'Zen green tea & pistachio',
+    description: 'Calm natural green with balanced contrast for long sessions.',
+    badge: 'Matcha',
+  },
+  lavender: {
+    name: 'Lavender Theme',
+    tagline: 'Pastel night lilac',
+    description: 'Deep indigo base paired with soothing soft lavender accents.',
+    badge: 'Lavender',
+  },
+  royal: {
+    name: 'Royal Theme',
+    tagline: 'Imperial burgundy & gold',
+    description: 'Deep burgundy surfaces paired with bright gold highlights.',
+    badge: 'Imperial',
+  },
+  midnight: {
+    name: 'Midnight Theme',
+    tagline: 'Abyssal indigo & starlight',
+    description: 'Deep indigo night sky with clean starlight-blue accents.',
+    badge: 'Night',
+  },
+  toxic: {
+    name: 'Toxic Theme',
+    tagline: 'Charcoal & acid green',
+    description: 'Charcoal black with high-visibility radioactive acid green.',
+    badge: 'Acid',
+  },
+  obsidian_rose: {
+    name: 'Obsidian Rose',
+    tagline: 'Deep onyx & bright rose',
+    description: 'Sleek onyx black with vibrant coral-rose accents and clean contrast.',
+    badge: 'Rose',
+  },
+  crimson_gold: {
+    name: 'Crimson & Gold',
+    tagline: 'Dark ruby & noble gold',
+    description: 'Dark ruby backdrop paired with standout gold buttons.',
+    badge: 'Noble',
+  },
+  oceanic: {
+    name: 'Abyssal Ocean',
+    tagline: 'Turquoise & deep navy',
+    description: 'Dark ocean hues with smooth turquoise accents for night calls.',
+    badge: 'Ocean',
+  },
+  slate_mono: {
+    name: 'Slate Mono',
+    tagline: 'Minimal titanium gray',
+    description: 'Monochrome graphite and silver palette for distraction-free focus.',
+    badge: 'Mono',
+  },
+  cobalt: {
+    name: 'Electric Cobalt',
+    tagline: 'Vibrant royal blue',
+    description: 'Deep navy with bright electric-blue accents and crisp contrast.',
+    badge: 'Cobalt',
+  },
+  sunset: {
+    name: 'Sunset',
+    tagline: 'Dusk purple & coral',
+    description: 'Warm blend of twilight purple and luminous coral across the UI.',
+    badge: 'Twilight',
+  },
+  cherry: {
+    name: 'Cherry Theme',
+    tagline: 'Burgundy & bright cherry',
+    description: 'Rich burgundy paired with crisp cherry-red highlights.',
+    badge: 'Cherry',
+  },
+  aurora: {
+    name: 'Aurora Borealis',
+    tagline: 'Polar mint & emerald',
+    description: 'Aurora-green glow over a comfortable dark arctic background.',
+    badge: 'Aurora',
+  },
+};
+
+export function getLocalizedThemeText(
+  pack: ThemePackDefinition,
+  language: string
+): { name: string; tagline: string; description: string; badge: string } {
+  if (language === 'en') {
+    return EN_THEME_TEXT[pack.id] ?? {
+      name: pack.name,
+      tagline: pack.tagline,
+      description: pack.description,
+      badge: pack.badge,
+    };
+  }
+  return {
+    name: pack.name,
+    tagline: pack.tagline,
+    description: pack.description,
+    badge: pack.badge,
+  };
+}
+

@@ -41,11 +41,11 @@ export function AppDownloadPromptScreen({
   return (
     <div className="min-h-screen bg-[#070709] text-zinc-100 flex flex-col">
       <header className="border-b border-zinc-800/80 bg-[#070709]">
-        <div className="max-w-5xl mx-auto px-4 h-13 flex items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-4 min-h-14 py-2 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             <img
               src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
-              alt="Logotipo do gang rec"
+              alt="gang rec logo"
               width={28}
               height={28}
               decoding="async"

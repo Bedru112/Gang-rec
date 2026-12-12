@@ -168,6 +168,31 @@ function openSourcePicker(sources) {
   });
 }
 
+async function clearStaleWebCaches() {
+  try {
+    await session.defaultSession.clearCache();
+  } catch {
+    // ignore
+  }
+  try {
+    await session.defaultSession.clearStorageData({
+      storages: ['serviceworkers', 'cachestorage', 'shadercache'],
+    });
+  } catch {
+    // ignore
+  }
+}
+
+function loadFreshTargetUrl(win, target = TARGET_URL) {
+  if (!win || win.isDestroyed()) return;
+  win
+    .loadURL(target, {
+      extraHeaders:
+        'pragma: no-cache\nCache-Control: no-cache, no-store, must-revalidate\n',
+    })
+    .catch(() => {});
+}
+
 function createMainWindow() {
   Menu.setApplicationMenu(null);
 
@@ -189,9 +214,23 @@ function createMainWindow() {
     },
   });
 
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    const key = (input.key || '').toLowerCase();
+    const isHardReload =
+      key === 'f5' || ((input.control || input.meta) && key === 'r');
+    if (input.type === 'keyDown' && isHardReload) {
+      event.preventDefault();
+      clearStaleWebCaches().finally(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.reloadIgnoringCache();
+        }
+      });
+    }
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isTrustedOrigin(url)) {
-      mainWindow.loadURL(url);
+      loadFreshTargetUrl(mainWindow, url);
       return { action: 'deny' };
     }
     try {
@@ -214,10 +253,10 @@ function createMainWindow() {
     }
   });
 
-  mainWindow.loadURL(TARGET_URL);
+  loadFreshTargetUrl(mainWindow, TARGET_URL);
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   app.setName('gang rec');
 
   const allowedPermissions = new Set([
@@ -281,7 +320,21 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('gangrec:detect-game', () => detectRunningWindowsGame());
+  ipcMain.handle('gangrec:get-version', () => app.getVersion());
+  ipcMain.handle('gangrec:reload-app', async () => {
+    await clearStaleWebCaches();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const currentUrl = mainWindow.webContents.getURL();
+      if (currentUrl.startsWith('http') && isTrustedOrigin(currentUrl)) {
+        mainWindow.webContents.reloadIgnoringCache();
+      } else {
+        loadFreshTargetUrl(mainWindow, TARGET_URL);
+      }
+    }
+    return true;
+  });
 
+  await clearStaleWebCaches();
   createMainWindow();
 
   app.on('activate', () => {

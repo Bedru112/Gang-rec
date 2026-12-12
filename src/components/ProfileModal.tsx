@@ -7,6 +7,7 @@ import type {
   OAuthProvider,
   SavedAccountProfile,
 } from '../types/room';
+import { useI18n } from '../i18n/LanguageContext';
 import { AccountSyncSection } from './AccountSyncSection';
 import { Avatar } from './Avatar';
 import {
@@ -81,6 +82,7 @@ export function ProfileModal({
   onToggleAppearOffline,
   accountAuth,
 }: ProfileModalProps) {
+  const { t } = useI18n();
   const [nick, setNick] = useState(initialNick);
   const [avatar, setAvatar] = useState<string | null>(initialAvatar);
   const [banner, setBanner] = useState<string | null>(initialBanner);
@@ -122,7 +124,7 @@ export function ProfileModal({
   useEffect(() => {
     if (!isOpen || isQuickAccount) return;
     const trimmed = nick.trim();
-    if (!trimmed || trimmed.toLowerCase() === 'convidado') {
+    if (!trimmed || trimmed.toLowerCase() === 'convidado' || trimmed.toLowerCase() === 'guest') {
       setNickError(null);
       return;
     }
@@ -131,7 +133,7 @@ export function ProfileModal({
       const check = await checkNickAvailability(trimmed, userCode);
       if (!cancelled) {
         setNickError(
-          check.available ? null : check.error || 'Esse nome de usuário já está em uso.'
+          check.available ? null : check.error || t('lobby.nickInUse')
         );
       }
     }, 260);
@@ -139,7 +141,7 @@ export function ProfileModal({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isOpen, isQuickAccount, nick, userCode]);
+  }, [isOpen, isQuickAccount, nick, t, userCode]);
 
   if (!isOpen) return null;
 
@@ -147,7 +149,7 @@ export function ProfileModal({
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setUploadError('Escolha um arquivo de imagem válido (PNG, JPG ou WebP).');
+      setUploadError(t('lobby.invalidImage'));
       return;
     }
     try {
@@ -155,7 +157,7 @@ export function ProfileModal({
       const dataUrl = await resizeImageToDataUrl(file, 112);
       setAvatar(dataUrl);
     } catch {
-      setUploadError('Não foi possível carregar essa imagem.');
+      setUploadError(t('lobby.failedImage'));
     }
     e.target.value = '';
   };
@@ -164,7 +166,7 @@ export function ProfileModal({
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setUploadError('Escolha uma imagem PNG, JPG ou WebP para o banner.');
+      setUploadError(t('lobby.invalidBanner'));
       return;
     }
     try {
@@ -172,7 +174,7 @@ export function ProfileModal({
       const dataUrl = await resizeBannerToDataUrl(file, 720, 220);
       setBanner(dataUrl);
     } catch {
-      setUploadError('Não foi possível carregar o banner.');
+      setUploadError(t('lobby.failedBanner'));
     }
     e.target.value = '';
   };
@@ -193,13 +195,13 @@ export function ProfileModal({
       onClose();
       return;
     }
-    const trimmed = nick.trim() || 'Convidado';
-    if (trimmed.toLowerCase() !== 'convidado') {
+    const trimmed = nick.trim() || t('common.guest');
+    if (trimmed.toLowerCase() !== 'convidado' && trimmed.toLowerCase() !== 'guest') {
       setSaving(true);
       const check = await checkNickAvailability(trimmed, userCode);
       setSaving(false);
       if (!check.available) {
-        setNickError(check.error || 'Esse nome de usuário já está em uso. Escolha outro.');
+        setNickError(check.error || t('lobby.nickInUseOther'));
         return;
       }
     }
@@ -220,33 +222,33 @@ export function ProfileModal({
       aria-modal="true"
       aria-labelledby="profile-modal-title"
     >
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-[#101116] border border-zinc-800 p-6 shadow-2xl">
-        <div className="flex items-center justify-between mb-6">
-          <h2 id="profile-modal-title" className="text-lg font-display font-semibold text-white">
-            Editar perfil na sala
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-lg bg-[#0D0E13] border border-zinc-800 p-5 sm:p-6 shadow-xl">
+        <div className="flex items-center justify-between mb-5 pb-3 border-b border-zinc-800/80">
+          <h2 id="profile-modal-title" className="text-base sm:text-lg font-display font-semibold text-white">
+            {t('profile.modalTitle')}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors"
-            aria-label="Fechar"
+            className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+            aria-label={t('common.close')}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {isQuickAccount && (
-            <div className="rounded-xl bg-zinc-950 border border-zinc-800 px-3.5 py-2.5 text-xs text-zinc-300 leading-relaxed">
-              Conta rápida ativa: foto padrão da gang, nome fixo <strong className="text-white">gang ghost</strong> e sem bio. Não é possível alterar o perfil neste modo.
+            <div className="rounded-md bg-[#070709] border border-zinc-800 px-3.5 py-2.5 text-xs text-zinc-300 leading-relaxed">
+              {t('profile.quickNotice')}
             </div>
           )}
 
           {/* Banner preview & customization */}
           {!isQuickAccount && (
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               <div
-                className="relative h-24 rounded-xl border border-zinc-800 overflow-hidden"
+                className="relative h-24 rounded-lg border border-zinc-800 overflow-hidden"
                 style={getBannerStyle(banner)}
               >
                 <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
@@ -261,17 +263,18 @@ export function ProfileModal({
                   <button
                     type="button"
                     onClick={() => bannerInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/75 border border-white/15 text-[11px] font-medium text-white hover:bg-black transition-colors"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-black/80 border border-white/15 text-[11px] font-medium text-white hover:bg-black transition-colors"
                   >
                     <ImagePlus className="w-3 h-3" />
-                    <span>{banner ? 'Trocar banner' : 'Banner foto'}</span>
+                    <span>{banner ? t('lobby.changeBanner') : t('profile.bannerPhoto')}</span>
                   </button>
                   {banner && (
                     <button
                       type="button"
                       onClick={() => setBanner(null)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/75 border border-white/15 text-[11px] font-medium text-zinc-300 hover:text-red-300 transition-colors"
-                      title="Remover banner"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-black/80 border border-white/15 text-[11px] font-medium text-zinc-300 hover:text-red-300 transition-colors"
+                      title={t('lobby.removeBanner')}
+                      aria-label={t('lobby.removeBanner')}
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -287,12 +290,12 @@ export function ProfileModal({
                       key={preset.id}
                       type="button"
                       onClick={() => setBanner(preset.id)}
-                      className={`h-5 w-8 rounded-md border transition-transform ${
+                      className={`h-5 w-8 rounded border transition-transform ${
                         selected ? 'border-white scale-105 ring-1 ring-white/50' : 'border-zinc-700 hover:scale-105'
                       }`}
                       style={{ background: preset.gradient }}
-                      title={`Banner ${preset.label}`}
-                      aria-label={`Banner ${preset.label}`}
+                      title={`${t('lobby.addBanner')} ${preset.label}`}
+                      aria-label={`${t('lobby.addBanner')} ${preset.label}`}
                     />
                   );
                 })}
@@ -300,7 +303,7 @@ export function ProfileModal({
             </div>
           )}
 
-          <div className="flex flex-col items-center gap-4">
+          <div className="flex flex-col items-center gap-3.5">
             <div className="relative group">
               <Avatar src={avatar} nick={nick} size="xl" />
               {!isQuickAccount && (
@@ -308,8 +311,8 @@ export function ProfileModal({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   className="absolute bottom-0 right-0 p-2 rounded-full bg-white text-black hover:bg-zinc-200 transition-colors shadow-lg"
-                  title="Alterar foto de perfil"
-                  aria-label="Alterar foto de perfil"
+                  title={t('lobby.uploadPhotoTitle')}
+                  aria-label={t('lobby.uploadPhotoTitle')}
                 >
                   <Camera className="w-4 h-4" />
                 </button>
@@ -326,22 +329,22 @@ export function ProfileModal({
                   className="hidden"
                 />
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-zinc-800 text-zinc-200 hover:bg-zinc-700 transition-colors whitespace-nowrap"
+                    className="px-3.5 py-1.5 text-xs font-medium rounded-md bg-zinc-800 text-zinc-200 hover:bg-zinc-700 transition-colors whitespace-nowrap"
                   >
-                    Escolher foto
+                    {t('lobby.choosePhoto')}
                   </button>
                   {avatar && (
                     <button
                       type="button"
                       onClick={() => setAvatar(null)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-red-400 hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      Remover
+                      {t('profile.remove')}
                     </button>
                   )}
                 </div>
@@ -353,10 +356,10 @@ export function ProfileModal({
           <div className="space-y-3">
             <div>
               <label htmlFor="modal-nick-input" className="block text-xs font-medium text-zinc-400 mb-1.5">
-                Seu nick
+                {t('lobby.yourNick')}
               </label>
               {isQuickAccount ? (
-                <div className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-zinc-300 flex items-center justify-between gap-2">
+                <div className="w-full px-3.5 py-2.5 rounded-md bg-[#070709] border border-zinc-800 text-sm text-zinc-300 flex items-center justify-between gap-2">
                   <span className="font-medium text-white">{nick}</span>
                   <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                 </div>
@@ -371,8 +374,8 @@ export function ProfileModal({
                       setNick(e.target.value);
                     }}
                     maxLength={24}
-                    placeholder="Como quer ser chamado"
-                    className={`w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border text-sm text-white placeholder:text-zinc-600 focus:outline-none transition-colors ${
+                    placeholder={t('profile.chooseCallName')}
+                    className={`w-full px-3.5 py-2.5 rounded-md bg-[#070709] border text-sm text-white placeholder:text-zinc-600 focus:outline-none transition-colors ${
                       nickError ? 'border-red-500/80 focus:border-red-400' : 'border-zinc-800 focus:border-zinc-500'
                     }`}
                     required
@@ -387,7 +390,7 @@ export function ProfileModal({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label htmlFor="modal-bio-input" className="block text-xs font-medium text-zinc-400">
-                      Bio (opcional)
+                      {t('lobby.bioOptional')}
                     </label>
                     <span className="text-[11px] font-mono text-zinc-600">{bio.length}/120</span>
                   </div>
@@ -397,16 +400,16 @@ export function ProfileModal({
                     onChange={(e) => setBio(e.target.value.slice(0, 120))}
                     maxLength={120}
                     rows={2}
-                    placeholder="Conte algo sobre você ou o que joga..."
-                    className="w-full px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
+                    placeholder={t('profile.bioPlaceholderLong')}
+                    className="w-full px-3.5 py-2 rounded-md bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
                   />
                 </div>
 
-                <div className="rounded-xl bg-zinc-950/90 border border-zinc-800/90 p-3.5 space-y-2.5">
+                <div className="rounded-lg bg-[#070709] border border-zinc-800 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-200">
                       <Palette className="w-3.5 h-3.5 text-zinc-400" />
-                      <span>Cor e efeito do meu nome</span>
+                      <span>{t('profile.colorAndEffect')}</span>
                     </div>
                     <span
                       className={`text-xs font-semibold truncate max-w-[140px] ${
@@ -424,7 +427,7 @@ export function ProfileModal({
                             : undefined
                       }
                     >
-                      {nick.trim() || 'Convidado'}
+                      {nick.trim() || t('common.guest')}
                     </span>
                   </div>
 
@@ -441,14 +444,14 @@ export function ProfileModal({
                               setColorEnabled(true);
                               if (draftEffect === 'rainbow') setDraftEffect('none');
                             }}
-                            className={`w-5 h-5 rounded-md border transition-transform ${
+                            className={`w-5 h-5 rounded border transition-transform ${
                               active
                                 ? 'scale-110 border-white ring-2 ring-white/40'
                                 : 'border-zinc-700 hover:scale-105'
                             }`}
                             style={{ backgroundColor: swatch }}
-                            title={`Usar cor ${swatch}`}
-                            aria-label={`Usar cor ${swatch}`}
+                            title={t('profile.useColorTitle', { color: swatch })}
+                            aria-label={t('profile.useColorTitle', { color: swatch })}
                           />
                         );
                       })}
@@ -463,7 +466,7 @@ export function ProfileModal({
                             setDraftColor(e.target.value);
                             setColorEnabled(true);
                           }}
-                          aria-label="Escolher qualquer cor para o nome"
+                          aria-label={t('lobby.chooseAnyColor')}
                           className="w-7 h-6 rounded border border-zinc-700 bg-transparent cursor-pointer"
                         />
                       )}
@@ -474,30 +477,30 @@ export function ProfileModal({
                             setColorEnabled(false);
                             setDraftEffect('none');
                           }}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] font-medium text-zinc-300 hover:text-white transition-colors"
-                          title="Voltar para cor padrão"
-                          aria-label="Voltar para cor padrão"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-medium text-zinc-300 hover:text-white transition-colors"
+                          title={t('profile.resetColorTitle')}
+                          aria-label={t('profile.resetColorTitle')}
                         >
                           <RotateCcw className="w-3 h-3" />
-                          <span>Padrão</span>
+                          <span>{t('lobby.defaultColor')}</span>
                         </button>
                       )}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#0D0E13] border border-zinc-800">
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-md bg-[#0D0E13] border border-zinc-800">
                     {(
                       [
-                        { id: 'none', label: 'Sólido' },
-                        { id: 'glow', label: 'Neon Glow' },
-                        { id: 'rainbow', label: 'Arco-íris' },
+                        { id: 'none', label: t('lobby.effectSolid') },
+                        { id: 'glow', label: t('lobby.effectGlow') },
+                        { id: 'rainbow', label: t('lobby.effectRainbow') },
                       ] as const
                     ).map((item) => (
                       <button
                         key={item.id}
                         type="button"
                         onClick={() => setDraftEffect(item.id)}
-                        className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors ${
+                        className={`py-1 px-2 rounded text-[11px] font-medium transition-colors ${
                           draftEffect === item.id
                             ? 'bg-white text-black font-semibold'
                             : 'text-zinc-400 hover:text-white'
@@ -511,28 +514,28 @@ export function ProfileModal({
               </>
             )}
 
-            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-md bg-[#070709] border border-zinc-800">
               <div className="flex items-center gap-2 min-w-0">
                 <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-[11px] text-zinc-500">Seu código fixo</div>
+                  <div className="text-[11px] text-zinc-500">{t('lobby.fixedCode')}</div>
                   <div className="text-xs font-mono font-semibold text-zinc-200">{userCode}</div>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleCopyCode}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700 transition-colors shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700 transition-colors shrink-0"
               >
                 {copiedCode ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                <span>{copiedCode ? 'Copiado' : 'Copiar'}</span>
+                <span>{copiedCode ? t('common.copied') : t('common.copy')}</span>
               </button>
             </div>
 
             <button
               type="button"
               onClick={() => onToggleAppearOffline(!appearOffline)}
-              className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 hover:border-zinc-700 transition-colors text-left"
+              className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-md bg-[#070709] border border-zinc-800 hover:border-zinc-700 transition-colors text-left"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 {appearOffline ? (
@@ -542,44 +545,46 @@ export function ProfileModal({
                 )}
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-white">
-                    {appearOffline ? 'Invisível (escondendo status online)' : 'Online visível para amigos'}
+                    {appearOffline ? t('profile.invisibleFull') : t('profile.visibleFull')}
                   </div>
                   <div className="text-[11px] text-zinc-500">
                     {appearOffline
-                      ? 'Seus amigos veem você como Offline'
-                      : 'Seus amigos veem quando você está online'}
+                      ? t('profile.invisibleSub')
+                      : t('profile.visibleSub')}
                   </div>
                 </div>
               </div>
               <span
-                className={`text-[11px] font-medium px-2 py-1 rounded-md shrink-0 ${
+                className={`text-[11px] font-medium px-2 py-1 rounded shrink-0 ${
                   appearOffline
                     ? 'bg-zinc-800 text-zinc-200'
                     : 'bg-emerald-950/60 text-emerald-300'
                 }`}
               >
-                {appearOffline ? 'Invisível' : 'Visível'}
+                {appearOffline ? t('lobby.invisible') : t('profile.visibleShort')}
               </span>
             </button>
 
             {accountAuth && !isQuickAccount && (
-              <AccountSyncSection
-                compact
-                account={accountAuth.account}
-                activeSlot={accountAuth.activeSlot}
-                savedAccounts={accountAuth.savedAccounts}
-                maxSavedAccounts={accountAuth.maxSavedAccounts}
-                syncing={accountAuth.syncing}
-                connectingProvider={accountAuth.connectingProvider}
-                setupPrompt={accountAuth.setupPrompt}
-                onConnect={accountAuth.connectWithProvider}
-                onCreateLocalAccount={accountAuth.createLocalAccount}
-                onSwitchAccount={accountAuth.switchAccount}
-                onSyncNow={accountAuth.syncAccountNow}
-                onLogout={accountAuth.logoutAccount}
-                onDeleteAccount={accountAuth.deleteSavedAccount}
-                onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
-              />
+              <div className="rounded-lg bg-[#070709] border border-zinc-800 p-3.5">
+                <AccountSyncSection
+                  compact
+                  account={accountAuth.account}
+                  activeSlot={accountAuth.activeSlot}
+                  savedAccounts={accountAuth.savedAccounts}
+                  maxSavedAccounts={accountAuth.maxSavedAccounts}
+                  syncing={accountAuth.syncing}
+                  connectingProvider={accountAuth.connectingProvider}
+                  setupPrompt={accountAuth.setupPrompt}
+                  onConnect={accountAuth.connectWithProvider}
+                  onCreateLocalAccount={accountAuth.createLocalAccount}
+                  onSwitchAccount={accountAuth.switchAccount}
+                  onSyncNow={accountAuth.syncAccountNow}
+                  onLogout={accountAuth.logoutAccount}
+                  onDeleteAccount={accountAuth.deleteSavedAccount}
+                  onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
+                />
+              </div>
             )}
           </div>
 
@@ -588,25 +593,25 @@ export function ProfileModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2 text-sm font-semibold rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors whitespace-nowrap"
+                className="px-5 py-2 text-sm font-semibold rounded-md bg-white text-black hover:bg-zinc-200 transition-colors whitespace-nowrap"
               >
-                Fechar
+                {t('common.close')}
               </button>
             ) : (
               <>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 text-sm font-medium rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
+                  className="px-4 py-2 text-sm font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/70 transition-colors whitespace-nowrap"
                 >
-                  Cancelar
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={saving || Boolean(nickError)}
-                  className="px-5 py-2 text-sm font-semibold rounded-xl bg-white text-black hover:bg-zinc-200 disabled:opacity-50 transition-colors whitespace-nowrap"
+                  className="px-5 py-2 text-sm font-semibold rounded-md bg-white text-black hover:bg-zinc-200 disabled:opacity-50 transition-colors whitespace-nowrap"
                 >
-                  {saving ? 'Verificando...' : 'Salvar alterações'}
+                  {saving ? t('profile.checkingNick') : t('profile.saveChanges')}
                 </button>
               </>
             )}

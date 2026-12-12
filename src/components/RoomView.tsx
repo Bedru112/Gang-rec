@@ -54,6 +54,7 @@ import {
   normalizeUserCode,
   setCustomInviteBaseUrl,
 } from '../utils/avatar';
+import { useI18n } from '../i18n/LanguageContext';
 import { Avatar } from './Avatar';
 import {
   MediaStage,
@@ -174,6 +175,7 @@ const RoomChatForm = memo(function RoomChatForm({
 }: {
   onSend: (text: string) => void;
 }) {
+  const { t } = useI18n();
   const [text, setText] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -186,21 +188,21 @@ const RoomChatForm = memo(function RoomChatForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="p-3 border-t border-zinc-800/80 flex items-center gap-2 bg-[#090A0D]"
+      className="p-3 border-t border-zinc-800/80 flex items-center gap-2 bg-[#070709]"
     >
       <input
         type="text"
         value={text}
         onChange={(e) => setText(e.target.value)}
         maxLength={500}
-        placeholder="Mensagem na call..."
-        className="flex-1 min-w-0 px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+        placeholder={t('room.chatPlaceholder')}
+        className="flex-1 min-w-0 px-3 py-2 rounded-md bg-[#0D0E13] border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
       />
       <button
         type="submit"
         disabled={!text.trim()}
-        className="p-2 rounded-xl bg-white text-black hover:bg-zinc-200 disabled:opacity-40 transition-colors shrink-0"
-        aria-label="Enviar mensagem"
+        className="p-2 rounded-md bg-white text-black hover:bg-zinc-200 disabled:opacity-40 transition-colors shrink-0"
+        aria-label={t('room.sendMessageAria')}
       >
         <Send className="w-4 h-4" />
       </button>
@@ -277,6 +279,7 @@ export function RoomView({
   onLeaveRoom,
   accountAuth,
 }: RoomViewProps) {
+  const { t, language } = useI18n();
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 640 : true
   );
@@ -335,8 +338,8 @@ export function RoomView({
     if (showInvalidMessage) {
       setGameFeedback(
         res.suggestions.length > 0
-          ? 'Esse jogo não existe na lista. Você quis dizer um destes?'
-          : 'Jogo não reconhecido. Digite o nome de um jogo real.'
+          ? t('room.gameNotFoundSuggestions')
+          : t('room.gameNotFound')
       );
     }
   };
@@ -577,18 +580,18 @@ export function RoomView({
           <button
             type="button"
             onClick={onMinimizeRoom}
-            title="Voltar para a tela inicial sem fechar a call"
-            aria-label="Voltar para a tela inicial mantendo a call ativa"
-            className="flex items-center gap-2 shrink-0 rounded-xl px-1.5 py-1 hover:bg-zinc-900/80 transition-colors"
+            title={t('room.minimizeTitle')}
+            aria-label={t('room.minimizeTitle')}
+            className="flex items-center gap-2 shrink-0 rounded-md px-1.5 py-1 hover:bg-zinc-900/80 transition-colors"
           >
             <img
               src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
-              alt="Logotipo do gang rec"
-              width={32}
-              height={32}
+              alt="gang rec logo"
+              width={28}
+              height={28}
               decoding="async"
               referrerPolicy="no-referrer"
-              className="h-8 w-8 rounded-lg object-cover shrink-0"
+              className="h-7 w-7 rounded-md object-cover shrink-0"
             />
             <span className="font-display font-bold text-white tracking-tight hidden sm:inline">
               gang rec
@@ -604,7 +607,7 @@ export function RoomView({
               type="button"
               onClick={handleCopyRoomCode}
               className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-mono font-semibold text-white hover:text-zinc-300 transition-colors"
-              title="Copiar código da sala"
+              title={t('room.copyCodeTitle')}
             >
               <span>{roomId}</span>
               {copiedRoomCode ? (
@@ -614,22 +617,22 @@ export function RoomView({
               )}
             </button>
             <span
-              className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${
+              className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium ${
                 isRoomPublic
                   ? 'bg-emerald-950/50 border-emerald-800/60 text-emerald-300'
                   : 'bg-zinc-900 border-zinc-800 text-zinc-400'
               }`}
-              title={roomTitle ? `${isRoomPublic ? 'Pública' : 'Privada'} · ${roomTitle}` : undefined}
+              title={roomTitle ? `${isRoomPublic ? t('lobby.public') : t('lobby.private')} · ${roomTitle}` : undefined}
             >
               {isRoomPublic ? (
                 <>
                   <Globe className="w-3 h-3" />
-                  <span className="max-w-[140px] truncate">{roomTitle || 'Pública'}</span>
+                  <span className="max-w-[140px] truncate">{roomTitle || t('lobby.public')}</span>
                 </>
               ) : (
                 <>
                   <Lock className="w-3 h-3" />
-                  <span>Privada</span>
+                  <span>{t('lobby.private')}</span>
                 </>
               )}
             </span>
@@ -646,10 +649,10 @@ export function RoomView({
               />
               <span className="text-zinc-400 hidden sm:inline">
                 {connectionStatus === 'connected'
-                  ? 'Conectado'
+                  ? t('room.connected')
                   : connectionStatus === 'reconnecting'
-                    ? 'Reconectando...'
-                    : 'Conectando...'}
+                    ? t('room.reconnecting')
+                    : t('room.connecting')}
               </span>
             </span>
           </div>
@@ -659,18 +662,18 @@ export function RoomView({
           <button
             type="button"
             onClick={handleCopyInvite}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
           >
             {copiedInvite ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-700" />
-                <span>Link copiado</span>
+                <span>{t('room.linkCopied')}</span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Copiar link</span>
-                <span className="sm:hidden">Link</span>
+                <span className="hidden sm:inline">{t('room.copyLink')}</span>
+                <span className="sm:hidden">{t('room.linkShort')}</span>
               </>
             )}
           </button>
@@ -679,23 +682,23 @@ export function RoomView({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
-              title="Configurações de desempenho, tela, áudio e App PC"
-              aria-label="Configurações"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
+              title={t('room.settingsTitle')}
+              aria-label={t('common.settings')}
             >
               <Settings className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Configurações</span>
+              <span className="hidden sm:inline">{t('common.settings')}</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={() => setProfileModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
-            title="Editar nick e foto"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
+            title={t('room.profileTitle')}
           >
             <Users className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Perfil</span>
+            <span className="hidden sm:inline">{t('room.profileBtn')}</span>
           </button>
         </div>
       </header>
@@ -729,7 +732,7 @@ export function RoomView({
 
           {/* Compact Corner Game Presence & Autocomplete Suggestions */}
           <div className="shrink-0 flex flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B0C10] border border-zinc-800/80 text-xs relative">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0B0C10] border border-zinc-800/80 text-xs relative">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -737,7 +740,7 @@ export function RoomView({
                 }}
                 className="flex items-center gap-1.5 min-w-0 relative"
               >
-                <Gamepad2 className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                <Gamepad2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                 <div className="relative">
                   <input
                     type="text"
@@ -765,27 +768,27 @@ export function RoomView({
                       } else if (gameDraft.trim() !== (currentGame ?? '')) {
                         setGameFeedback(
                           res.suggestions.length > 0
-                            ? 'Esse jogo não existe na lista. Você quis dizer um destes?'
-                            : 'Digite ou selecione um jogo real da lista.'
+                            ? t('room.gameNotFoundSuggestions')
+                            : t('room.gameTypeFromList')
                         );
                       }
                     }}
                     maxLength={40}
-                    placeholder="Qual jogo você está jogando?"
-                    aria-label="Nome do jogo que você está jogando"
-                    className="w-44 sm:w-52 px-2 py-1 rounded-lg bg-[#070709] border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+                    placeholder={t('room.gamePlaceholder')}
+                    aria-label={t('room.gameAria')}
+                    className="w-44 sm:w-52 px-2 py-1 rounded-md bg-[#070709] border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
                   />
 
                   {gameFocused && gameMatch.suggestions.length > 0 && !gameMatch.isExactRealGame && (
                     <div
                       role="listbox"
-                      aria-label="Sugestões de jogos reais"
-                      className="absolute left-0 bottom-full mb-1.5 w-72 max-h-60 overflow-y-auto rounded-xl bg-[#0D0E13] border border-zinc-700/90 shadow-2xl p-1.5 z-40 space-y-0.5"
+                      aria-label={t('room.suggestedRealGames')}
+                      className="absolute left-0 bottom-full mb-1.5 w-72 max-h-60 overflow-y-auto rounded-lg bg-[#0D0E13] border border-zinc-700/90 shadow-2xl p-1.5 z-40 space-y-0.5"
                     >
                       <div className="px-2 py-1 text-[10px] font-medium text-zinc-400">
                         {gameMatch.isLikelyFakeSequel
-                          ? 'Jogo parecido real:'
-                          : 'Jogos reais sugeridos:'}
+                          ? t('room.similarRealGame')
+                          : t('room.suggestedRealGames')}
                       </div>
                       {gameMatch.suggestions.map((suggestion) => (
                         <button
@@ -798,10 +801,10 @@ export function RoomView({
                             setGameFocused(false);
                             onUpdateGame(suggestion);
                           }}
-                          className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-zinc-800 hover:text-white transition-colors flex items-center justify-between gap-2"
+                          className="w-full text-left px-2.5 py-1.5 rounded-md text-xs text-zinc-200 hover:bg-zinc-800 hover:text-white transition-colors flex items-center justify-between gap-2"
                         >
                           <span className="truncate">{suggestion}</span>
-                          <span className="text-[10px] text-emerald-400 shrink-0">Escolher</span>
+                          <span className="text-[10px] text-emerald-400 shrink-0">{t('room.chooseGame')}</span>
                         </button>
                       ))}
                     </div>
@@ -817,8 +820,8 @@ export function RoomView({
                       onUpdateGame(null);
                     }}
                     className="p-1 rounded-md text-zinc-500 hover:text-white"
-                    title="Limpar jogo"
-                    aria-label="Limpar jogo"
+                    title={t('room.clearGame')}
+                    aria-label={t('room.clearGame')}
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -826,11 +829,11 @@ export function RoomView({
                 <button
                   type="button"
                   onClick={() => void detectOpenGame()}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200 hover:bg-zinc-800 transition-colors whitespace-nowrap"
-                  title="Detectar automaticamente pela janela aberta do jogo"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-200 hover:bg-zinc-800 transition-colors whitespace-nowrap"
+                  title={t('room.detectGameTitle')}
                 >
-                  <ScanSearch className="w-3 h-3 text-violet-400" />
-                  <span>Detectar jogo</span>
+                  <ScanSearch className="w-3 h-3 text-zinc-400" />
+                  <span>{t('room.detectGame')}</span>
                 </button>
               </form>
 
@@ -838,12 +841,12 @@ export function RoomView({
                 {playingEntries.map((entry) => (
                   <div
                     key={entry.userCode}
-                    className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#070709] border border-zinc-800 shrink-0"
+                    className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#070709] border border-zinc-800 shrink-0"
                   >
                     <span className="text-zinc-300 font-medium truncate max-w-[90px]">
                       {entry.nick}
                     </span>
-                    <span className="text-violet-300 truncate max-w-[120px]">
+                    <span className="text-zinc-200 truncate max-w-[120px]">
                       {entry.game}
                     </span>
                     {!entry.isSharing && (() => {
@@ -861,12 +864,12 @@ export function RoomView({
                           }`}
                           title={
                             cooldownSec > 0
-                              ? `Aguarde ${cooldownSec}s para pedir a tela novamente`
-                              : `Pedir para ${entry.nick} compartilhar a tela`
+                              ? t('friends.waitSecTitle', { sec: cooldownSec })
+                              : t('friends.askScreenTitle', { nick: entry.nick })
                           }
                         >
                           <MonitorUp className="w-3 h-3" />
-                          <span>{cooldownSec > 0 ? `Aguarde ${cooldownSec}s` : 'Pedir tela'}</span>
+                          <span>{cooldownSec > 0 ? t('userModal.waitSec', { sec: cooldownSec }) : t('room.askScreen')}</span>
                         </button>
                       );
                     })()}
@@ -876,7 +879,7 @@ export function RoomView({
             </div>
 
             {gameFeedback && (
-              <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-950/40 border border-amber-500/35 text-[11px] text-amber-200">
+              <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-950/40 border border-amber-500/35 text-[11px] text-amber-200">
                 <span>{gameFeedback}</span>
                 {gameMatch.suggestions.slice(0, 6).map((suggestion) => (
                   <button
@@ -887,7 +890,7 @@ export function RoomView({
                       setGameFeedback(null);
                       onUpdateGame(suggestion);
                     }}
-                    className="px-2 py-0.5 rounded-md bg-white text-black font-semibold hover:bg-zinc-200 transition-colors"
+                    className="px-2 py-0.5 rounded bg-white text-black font-semibold hover:bg-zinc-200 transition-colors"
                   >
                     {suggestion}
                   </button>
@@ -899,20 +902,20 @@ export function RoomView({
           {isSharing && !hasLocalScreenAudio && (
             <div
               role="status"
-              className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-zinc-900/90 border border-zinc-700/80 text-xs text-zinc-200"
+              className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-zinc-900/90 border border-zinc-700/80 text-xs text-zinc-200"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <VolumeX className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>
-                  Sua tela está sem áudio. No Chrome, para jogos com som ou ao usar call em outro app, escolha <strong>Tela inteira</strong> e marque <strong>Compartilhar áudio do sistema</strong>.
+                  {t('room.noAudioBannerPre')} <strong>{t('room.noAudioBannerFullScreen')}</strong> {t('room.noAudioBannerAnd')} <strong>{t('room.noAudioBannerSystemAudio')}</strong>.
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => void startScreenShare()}
-                className="px-2.5 py-1 rounded-lg bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
+                className="px-2.5 py-1 rounded-md bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
               >
-                Recompartilhar com áudio
+                {t('room.reshareWithAudio')}
               </button>
             </div>
           )}
@@ -920,42 +923,40 @@ export function RoomView({
           {screenQuality === '1080p60' && (
             <div
               role="alert"
-              className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-amber-950/70 border border-amber-500/40 text-xs text-amber-100"
+              className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-amber-950/70 border border-amber-500/40 text-xs text-amber-100"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>
-                  <strong>Dica:</strong> 1080p · 60fps exige mais do PC e internet. Se travar, mude para <strong>720p · 30fps</strong> ou use <strong>PC Fraco</strong> em Configurações.
-                </span>
+                <span>{t('room.tip1080p')}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setScreenQuality('720p30')}
-                className="px-2.5 py-1 rounded-lg bg-amber-400 text-black text-[11px] font-semibold hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0"
+                className="px-2.5 py-1 rounded-md bg-amber-400 text-black text-[11px] font-semibold hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0"
               >
-                Usar 720p · 30fps
+                {t('room.use720p30')}
               </button>
             </div>
           )}
 
           {/* Bottom Control Bar */}
-          <div className="shrink-0 rounded-2xl bg-[#0D0E13] border border-zinc-800/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="shrink-0 rounded-lg bg-[#0D0E13] border border-zinc-800 px-3.5 py-2 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => selfId && setSelectedProfileParticipantId(selfId)}
-                className="flex items-center gap-2.5 text-left rounded-lg hover:opacity-85 transition-opacity"
-                title="Ver seu card de perfil"
+                className="flex items-center gap-2.5 text-left rounded-md hover:opacity-85 transition-opacity"
+                title={t('room.viewProfileCardTitle')}
               >
                 <Avatar src={avatar} nick={nick} size="sm" />
                 <div className="min-w-0 hidden sm:block">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-white max-w-[190px]">
                     {isSelfHost && (
-                      <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-label="Anfitrião" />
+                      <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-label={t('userModal.host')} />
                     )}
                     <OwnerName
                       nick={nick}
-                      isAppOwner={isAppOwner}
+                      isAppOwner={!isQuickAccount && isAppOwner}
                       hasRedName={selfEffectiveHasRedName}
                       nameColor={selfEffectiveNameColor}
                       nameEffect={selfEffectiveNameEffect}
@@ -973,26 +974,26 @@ export function RoomView({
               <button
                 type="button"
                 onClick={() => onToggleAppearOffline(!appearOffline)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap ${
                   appearOffline
                     ? 'bg-zinc-900 border-zinc-700 text-amber-300 hover:bg-zinc-800'
-                    : 'bg-zinc-950 border-zinc-800 text-zinc-300 hover:bg-zinc-900'
+                    : 'bg-[#070709] border-zinc-800 text-zinc-300 hover:bg-zinc-900'
                 }`}
                 title={
                   appearOffline
-                    ? 'Você está escondendo que está online (clique para ficar visível)'
-                    : 'Clique para esconder que você está online'
+                    ? t('room.hideOnlineTitle')
+                    : t('room.showOnlineTitle')
                 }
               >
                 {appearOffline ? (
                   <>
                     <EyeOff className="w-3.5 h-3.5" />
-                    <span className="hidden md:inline">Invisível</span>
+                    <span className="hidden md:inline">{t('lobby.invisible')}</span>
                   </>
                 ) : (
                   <>
                     <Eye className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="hidden md:inline">Visível</span>
+                    <span className="hidden md:inline">{t('room.visible')}</span>
                   </>
                 )}
               </button>
@@ -1002,80 +1003,80 @@ export function RoomView({
               <select
                 value={screenQuality}
                 onChange={(e) => setScreenQuality(e.target.value as ScreenQualityPreset)}
-                aria-label="Qualidade da transmissão"
-                title="Qualidade da transmissão (altera em tempo real)"
-                className="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-600 cursor-pointer"
+                aria-label={t('room.streamQualityAria')}
+                title={t('room.streamQualityTitle')}
+                className="px-2.5 py-1.5 rounded-md bg-[#070709] border border-zinc-800 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-600 cursor-pointer"
               >
                 <option value="1080p60">1080p · 60fps</option>
                 <option value="1080p30">1080p · 30fps</option>
                 <option value="720p60">720p · 60fps</option>
                 <option value="720p30">720p · 30fps</option>
-                <option value="480p24">480p · 24fps (Leve)</option>
+                <option value="480p24">{t('room.quality480Light')}</option>
               </select>
 
               {isSharing ? (
                 <button
                   type="button"
                   onClick={stopScreenShare}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-500 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-500 transition-colors whitespace-nowrap"
                 >
                   <MonitorOff className="w-4 h-4" />
-                  <span>Parar tela</span>
+                  <span>{t('room.stopScreen')}</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => void startScreenShare()}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white text-black text-xs sm:text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-white text-black text-xs sm:text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
                 >
                   <MonitorUp className="w-4 h-4" />
-                  <span>Compartilhar tela</span>
+                  <span>{t('room.shareScreen')}</span>
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={() => void toggleCamera()}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap ${
                   isCameraOn
                     ? 'bg-emerald-600/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/30'
                     : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
                 }`}
               >
                 {isCameraOn ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
-                <span className="hidden sm:inline">{isCameraOn ? 'Câmera ativa' : 'Câmera'}</span>
+                <span className="hidden sm:inline">{isCameraOn ? t('room.cameraActive') : t('room.camera')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => void toggleMic()}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap ${
                   isMicOn
                     ? 'bg-emerald-600/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/30'
                     : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
                 }`}
               >
                 {isMicOn ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
-                <span className="hidden sm:inline">{isMicOn ? 'Mic ligado' : 'Microfone'}</span>
+                <span className="hidden sm:inline">{isMicOn ? t('room.micOn') : t('room.microphone')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={toggleDeafen}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap ${
                   isDeafened
                     ? 'bg-red-600/20 border-red-500/40 text-red-300 hover:bg-red-600/30'
                     : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
                 }`}
-                title={isDeafened ? 'Desmutar seu fone' : 'Mutar seu próprio fone'}
-                aria-label={isDeafened ? 'Desmutar fone' : 'Mutar fone'}
+                title={isDeafened ? t('room.unmuteHeadphoneTitle') : t('room.muteHeadphoneTitle')}
+                aria-label={isDeafened ? t('room.unmuteHeadphoneTitle') : t('room.muteHeadphoneTitle')}
               >
                 {isDeafened ? (
                   <HeadphoneOff className="w-4 h-4" />
                 ) : (
                   <Headphones className="w-4 h-4" />
                 )}
-                <span className="hidden sm:inline">{isDeafened ? 'Fone mutado' : 'Fone'}</span>
+                <span className="hidden sm:inline">{isDeafened ? t('room.headphoneMuted') : t('room.headphone')}</span>
               </button>
             </div>
 
@@ -1083,8 +1084,8 @@ export function RoomView({
               <button
                 type="button"
                 onClick={() => setSidebarOpen((open) => !open)}
-                className="relative inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
-                title={sidebarOpen ? 'Recolher painel' : 'Abrir call e minichat'}
+                className="relative inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
+                title={sidebarOpen ? t('room.collapsePanel') : t('room.openPanel')}
               >
                 {sidebarOpen ? (
                   <PanelRightClose className="w-4 h-4" />
@@ -1092,11 +1093,12 @@ export function RoomView({
                   <PanelRightOpen className="w-4 h-4" />
                 )}
                 <span className="hidden md:inline font-mono tabular-nums">
-                  {participants.length}
-                  {maxParticipants !== null ? `/${maxParticipants}` : ''} na call
+                  {t('room.inCallCount', {
+                    count: `${participants.length}${maxParticipants !== null ? `/${maxParticipants}` : ''}`,
+                  })}
                 </span>
                 {!sidebarOpen && (unreadCount > 0 || incomingJoinRequests.length > 0) && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-white text-black text-[10px] font-mono font-bold tabular-nums">
+                  <span className="px-1.5 py-0.5 rounded bg-white text-black text-[10px] font-mono font-bold tabular-nums">
                     {unreadCount + incomingJoinRequests.length}
                   </span>
                 )}
@@ -1105,25 +1107,25 @@ export function RoomView({
               <button
                 type="button"
                 onClick={onLeaveRoom}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-500 transition-colors whitespace-nowrap shadow-sm"
-                title="Encerrar e sair da call"
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-500 transition-colors whitespace-nowrap"
+                title={t('room.leaveCallTitle')}
               >
                 <PhoneOff className="w-4 h-4 shrink-0" />
-                <span>Sair da call</span>
+                <span>{t('room.leaveCall')}</span>
               </button>
             </div>
           </div>
         </div>
 
-        {/* Right Sidebar: Call | Minichat (Amigos fica na barra superior) */}
+        {/* Right Sidebar: Call | Minichat */}
         {sidebarOpen && (
-          <aside className="w-full sm:w-88 shrink-0 border-l border-zinc-800/80 bg-[#0B0C10] flex flex-col absolute sm:static inset-0 z-20">
+          <aside className="w-full sm:w-88 shrink-0 border-l border-zinc-800/80 bg-[#0A0B0F] flex flex-col absolute sm:static inset-0 z-20">
             <div className="p-3 border-b border-zinc-800/80 flex items-center justify-between gap-2">
-              <div className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-950 border border-zinc-800/80">
+              <div className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#070709] border border-zinc-800/80">
                 <button
                   type="button"
                   onClick={() => setActiveTab('participants')}
-                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                     activeTab === 'participants'
                       ? 'bg-zinc-800 text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
@@ -1131,7 +1133,7 @@ export function RoomView({
                 >
                   <Users className="w-3.5 h-3.5 shrink-0" />
                   <span>
-                    Call ({participants.length}
+                    {t('room.tabCall')} ({participants.length}
                     {maxParticipants !== null ? `/${maxParticipants}` : ''})
                   </span>
                 </button>
@@ -1139,14 +1141,14 @@ export function RoomView({
                 <button
                   type="button"
                   onClick={() => setActiveTab('chat')}
-                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                     activeTab === 'chat'
                       ? 'bg-zinc-800 text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                  <span>Minichat</span>
+                  <span>{t('room.tabMinichat')}</span>
                   {unreadCount > 0 && activeTab !== 'chat' && (
                     <span className="font-mono text-[10px] text-white">({unreadCount})</span>
                   )}
@@ -1156,8 +1158,8 @@ export function RoomView({
               <button
                 type="button"
                 onClick={() => setSidebarOpen(false)}
-                className="sm:hidden p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800"
-                aria-label="Fechar painel"
+                className="sm:hidden p-2 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800"
+                aria-label={t('room.closePanelAria')}
               >
                 <PanelRightClose className="w-4 h-4" />
               </button>
@@ -1173,9 +1175,9 @@ export function RoomView({
                       <span>
                         {isSelfHost
                           ? isActualHost
-                            ? 'Você é o anfitrião'
-                            : 'Anfitrião (Dono)'
-                          : 'Limite da sala'}
+                            ? t('room.youAreHost')
+                            : t('room.hostOwner')
+                          : t('room.roomLimit')}
                       </span>
                     </div>
 
@@ -1186,22 +1188,22 @@ export function RoomView({
                           const v = Number(e.target.value);
                           setRoomLimit(v === 0 ? null : v);
                         }}
-                        aria-label="Limite máximo de pessoas na sala"
-                        className="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-200 focus:outline-none focus:border-zinc-600 cursor-pointer"
+                        aria-label={t('room.limitAria')}
+                        className="px-2.5 py-1 rounded-md bg-[#070709] border border-zinc-800 text-[11px] font-mono text-zinc-200 focus:outline-none focus:border-zinc-600 cursor-pointer"
                       >
-                        <option value={0}>Sem limite</option>
-                        <option value={2}>Máx 2 pessoas</option>
-                        <option value={3}>Máx 3 pessoas</option>
-                        <option value={4}>Máx 4 pessoas</option>
-                        <option value={5}>Máx 5 pessoas</option>
-                        <option value={8}>Máx 8 pessoas</option>
-                        <option value={10}>Máx 10 pessoas</option>
-                        <option value={15}>Máx 15 pessoas</option>
-                        <option value={20}>Máx 20 pessoas</option>
+                        <option value={0}>{t('room.noLimit')}</option>
+                        <option value={2}>{t('room.maxPeople', { n: 2 })}</option>
+                        <option value={3}>{t('room.maxPeople', { n: 3 })}</option>
+                        <option value={4}>{t('room.maxPeople', { n: 4 })}</option>
+                        <option value={5}>{t('room.maxPeople', { n: 5 })}</option>
+                        <option value={8}>{t('room.maxPeople', { n: 8 })}</option>
+                        <option value={10}>{t('room.maxPeople', { n: 10 })}</option>
+                        <option value={15}>{t('room.maxPeople', { n: 15 })}</option>
+                        <option value={20}>{t('room.maxPeople', { n: 20 })}</option>
                       </select>
                     ) : (
                       <span className="font-mono text-[11px] text-zinc-300">
-                        {maxParticipants === null ? 'Sem limite' : `Máx ${maxParticipants}`}
+                        {maxParticipants === null ? t('room.noLimit') : t('room.maxShort', { n: maxParticipants })}
                       </span>
                     )}
                   </div>
@@ -1214,18 +1216,18 @@ export function RoomView({
                         ) : (
                           <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                         )}
-                        <span>Visibilidade</span>
+                        <span>{t('room.visibility')}</span>
                       </span>
                       <button
                         type="button"
                         onClick={() => setRoomVisibility(!isRoomPublic, roomTitle)}
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+                        className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                           isRoomPublic
                             ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300 hover:bg-emerald-900/50'
-                            : 'bg-zinc-950 border-zinc-800 text-zinc-300 hover:bg-zinc-900'
+                            : 'bg-[#070709] border-zinc-800 text-zinc-300 hover:bg-zinc-900'
                         }`}
                       >
-                        {isRoomPublic ? 'Pública (mudar para privada)' : 'Privada (abrir como pública)'}
+                        {isRoomPublic ? t('room.publicSwitchToPrivate') : t('room.privateOpenPublic')}
                       </button>
                     </div>
                   )}
@@ -1236,12 +1238,12 @@ export function RoomView({
                   <div className="p-3 border-b border-amber-500/30 bg-amber-950/20 space-y-2">
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>Pedidos para entrar ({incomingJoinRequests.length})</span>
+                      <span>{t('room.joinRequestsTitle', { count: incomingJoinRequests.length })}</span>
                     </div>
                     {incomingJoinRequests.map((req) => (
                       <div
                         key={req.requestId}
-                        className="flex items-center justify-between gap-2 p-2 rounded-xl bg-[#0D0E13] border border-zinc-800"
+                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0D0E13] border border-zinc-800"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <Avatar src={req.avatar} nick={req.nick} size="xs" />
@@ -1265,16 +1267,16 @@ export function RoomView({
                           <button
                             type="button"
                             onClick={() => respondToJoinRequest(req.requestId, true)}
-                            className="px-2 py-1 rounded-md bg-white text-black text-[11px] font-semibold hover:bg-zinc-200"
+                            className="px-2 py-1 rounded bg-white text-black text-[11px] font-semibold hover:bg-zinc-200"
                           >
-                            Aceitar
+                            {t('notif.accept')}
                           </button>
                           <button
                             type="button"
                             onClick={() => respondToJoinRequest(req.requestId, false)}
-                            className="px-2 py-1 rounded-md bg-zinc-800 text-zinc-300 text-[11px] hover:bg-zinc-700"
+                            className="px-2 py-1 rounded bg-zinc-800 text-zinc-300 text-[11px] hover:bg-zinc-700"
                           >
-                            Recusar
+                            {t('notif.decline')}
                           </button>
                         </div>
                       </div>
@@ -1296,20 +1298,20 @@ export function RoomView({
                     return (
                       <div
                         key={p.id}
-                        className="p-2.5 rounded-xl hover:bg-zinc-900/70 transition-colors space-y-2"
+                        className="p-2.5 rounded-lg hover:bg-zinc-900/70 transition-colors space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <button
                             type="button"
                             onClick={() => setSelectedProfileParticipantId(p.id)}
-                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-lg focus:outline-none group/card"
-                            title={`Ver perfil completo de ${p.nick}`}
+                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-md focus:outline-none group/card"
+                            title={t('room.viewFullProfileTitle', { nick: p.nick })}
                           >
                             <Avatar src={p.avatar} nick={p.nick} size="md" />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
                                 {isParticipantHost && (
-                                  <span title="Anfitrião da sala" className="shrink-0">
+                                  <span title={t('userModal.host')} className="shrink-0">
                                     <Crown className="w-3.5 h-3.5 text-amber-400" />
                                   </span>
                                 )}
@@ -1324,7 +1326,7 @@ export function RoomView({
                                   className="text-sm font-medium text-white"
                                 />
                                 {isSelf && (
-                                  <span className="text-[11px] text-zinc-500 shrink-0">(você)</span>
+                                  <span className="text-[11px] text-zinc-500 shrink-0">{t('room.you')}</span>
                                 )}
                               </div>
                               <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 flex-wrap">
@@ -1333,16 +1335,16 @@ export function RoomView({
                                 </span>
                                 <span aria-hidden="true">·</span>
                                 {p.isSharingScreen ? (
-                                  <span className="text-zinc-200">Tela</span>
+                                  <span className="text-zinc-200">{t('room.statusScreen')}</span>
                                 ) : p.isCameraOn ? (
-                                  <span className="text-emerald-400">Câmera</span>
+                                  <span className="text-emerald-400">{t('room.statusCamera')}</span>
                                 ) : p.isMicOn ? (
-                                  <span className="text-emerald-400">Mic</span>
+                                  <span className="text-emerald-400">{t('room.statusMic')}</span>
                                 ) : (
-                                  <span>Na call</span>
+                                  <span>{t('room.statusInCall')}</span>
                                 )}
                                 {p.currentGame && (
-                                  <span className="inline-flex items-center gap-1 text-violet-300 truncate max-w-[130px]">
+                                  <span className="inline-flex items-center gap-1 text-zinc-300 truncate max-w-[130px]">
                                     · <Gamepad2 className="w-3 h-3 shrink-0" /> {p.currentGame}
                                   </span>
                                 )}
@@ -1356,7 +1358,6 @@ export function RoomView({
                           </button>
 
                           <div className="flex items-center gap-1 shrink-0">
-
                             {!isSelf && !p.isSharingScreen && p.userCode && (() => {
                               const until = screenRequestCooldowns?.[normalizedCode] ?? 0;
                               const cooldownSec = until > Date.now() ? Math.max(1, Math.ceil((until - Date.now()) / 1000)) : 0;
@@ -1365,20 +1366,20 @@ export function RoomView({
                                   type="button"
                                   disabled={cooldownSec > 0}
                                   onClick={() => onRequestFriendScreen(p.userCode)}
-                                  className={`inline-flex items-center gap-1 p-1.5 rounded-lg transition-colors ${
+                                  className={`inline-flex items-center gap-1 p-1.5 rounded-md transition-colors ${
                                     cooldownSec > 0
                                       ? 'text-zinc-500 bg-zinc-900 cursor-not-allowed'
                                       : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
                                   }`}
                                   title={
                                     cooldownSec > 0
-                                      ? `Aguarde ${cooldownSec}s para pedir novamente`
-                                      : `Pedir para ${p.nick} compartilhar a tela`
+                                      ? t('friends.waitSecTitle', { sec: cooldownSec })
+                                      : t('friends.askScreenTitle', { nick: p.nick })
                                   }
                                   aria-label={
                                     cooldownSec > 0
-                                      ? `Aguarde ${cooldownSec} segundos para pedir tela de ${p.nick}`
-                                      : `Pedir tela de ${p.nick}`
+                                      ? t('friends.waitSecTitle', { sec: cooldownSec })
+                                      : t('friends.askScreenTitle', { nick: p.nick })
                                   }
                                 >
                                   <MonitorUp className="w-3.5 h-3.5" />
@@ -1396,20 +1397,20 @@ export function RoomView({
                               <button
                                 type="button"
                                 onClick={() => setSelectedProfileParticipantId(p.id)}
-                                className={`p-1.5 rounded-lg transition-colors ${
+                                className={`p-1.5 rounded-md transition-colors ${
                                   p.nameColor || p.nameEffect === 'rainbow' || p.hasRedName
-                                    ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 hover:bg-purple-500/30'
-                                    : 'text-zinc-400 hover:text-purple-300 hover:bg-zinc-800'
+                                    ? 'bg-zinc-800 text-white border border-zinc-700 hover:bg-zinc-700'
+                                    : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
                                 }`}
                                 title={
                                   isSelf
-                                    ? 'Personalizar cor e efeito do seu nome'
-                                    : `Personalizar cor, efeito e tag de ${p.nick}`
+                                    ? t('room.styleSelfTitle')
+                                    : t('room.styleOtherTitle', { nick: p.nick })
                                 }
                                 aria-label={
                                   isSelf
-                                    ? 'Personalizar cor e efeito do seu nome'
-                                    : `Personalizar cor, efeito e tag de ${p.nick}`
+                                    ? t('room.styleSelfTitle')
+                                    : t('room.styleOtherTitle', { nick: p.nick })
                                 }
                               >
                                 <Palette className="w-3.5 h-3.5" />
@@ -1421,9 +1422,9 @@ export function RoomView({
                               <button
                                 type="button"
                                 onClick={() => transferHost(p.id)}
-                                className="p-1.5 rounded-lg text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition-colors"
-                                title={`Passar anfitrião para ${p.nick}`}
-                                aria-label={`Passar anfitrião para ${p.nick}`}
+                                className="p-1.5 rounded-md text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition-colors"
+                                title={t('room.transferHostTitle', { nick: p.nick })}
+                                aria-label={t('room.transferHostTitle', { nick: p.nick })}
                               >
                                 <Crown className="w-3.5 h-3.5" />
                               </button>
@@ -1434,9 +1435,9 @@ export function RoomView({
                               <button
                                 type="button"
                                 onClick={() => muteParticipant(p.id)}
-                                className="p-1.5 rounded-lg text-red-400 hover:text-red-300 hover:bg-red-950/60 transition-colors"
-                                title={`Mutar microfone de ${p.nick} para todos`}
-                                aria-label={`Mutar microfone de ${p.nick}`}
+                                className="p-1.5 rounded-md text-red-400 hover:text-red-300 hover:bg-red-950/60 transition-colors"
+                                title={t('room.muteMicAllTitle', { nick: p.nick })}
+                                aria-label={t('room.muteMicAllTitle', { nick: p.nick })}
                               >
                                 <MicOff className="w-3.5 h-3.5" />
                               </button>
@@ -1447,28 +1448,28 @@ export function RoomView({
                               <button
                                 type="button"
                                 onClick={() => kickParticipant(p.id)}
-                                className="p-1.5 rounded-lg text-red-400 hover:text-white hover:bg-red-600/80 transition-colors"
-                                title={`Expulsar ${p.nick} da sala`}
-                                aria-label={`Expulsar ${p.nick} da sala`}
+                                className="p-1.5 rounded-md text-red-400 hover:text-white hover:bg-red-600/80 transition-colors"
+                                title={t('room.kickTitle', { nick: p.nick })}
+                                aria-label={t('room.kickTitle', { nick: p.nick })}
                               >
                                 <UserX className="w-3.5 h-3.5" />
                               </button>
                             )}
 
                             {p.isSharingScreen && (
-                              <span className="p-1 text-zinc-200" title="Transmitindo tela">
+                              <span className="p-1 text-zinc-200" title={t('room.transmittingScreenTitle')}>
                                 <MonitorUp className="w-3.5 h-3.5" />
                               </span>
                             )}
 
                             {p.isCameraOn && (
-                              <span className="p-1 text-emerald-400" title="Câmera ligada">
+                              <span className="p-1 text-emerald-400" title={t('userModal.cameraOn')}>
                                 <Video className="w-3.5 h-3.5" />
                               </span>
                             )}
 
                             {p.isDeafened && (
-                              <span className="p-1 text-red-400" title="Fone mutado">
+                              <span className="p-1 text-red-400" title={t('room.headphoneMuted')}>
                                 <HeadphoneOff className="w-3.5 h-3.5" />
                               </span>
                             )}
@@ -1479,14 +1480,14 @@ export function RoomView({
                         {!isSelf && (
                           <div
                             className="flex items-center gap-2 pl-1 pt-1 border-t border-zinc-800/50"
-                            title="Ajustar volume deste usuário apenas para você"
+                            title={t('userModal.volumeForYou')}
                           >
                             <button
                               type="button"
                               onClick={() => togglePeerMicMute(p.id)}
-                              className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
-                              title={peerMuted || peerVol === 0 ? 'Desmutar só para você' : 'Silenciar só para você'}
-                              aria-label={peerMuted || peerVol === 0 ? `Desmutar ${p.nick} para você` : `Silenciar ${p.nick} para você`}
+                              className="p-1 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
+                              title={peerMuted || peerVol === 0 ? t('userModal.unmuteForYou') : t('userModal.muteForYou')}
+                              aria-label={peerMuted || peerVol === 0 ? t('userModal.unmuteForYou') : t('userModal.muteForYou')}
                             >
                               {peerMuted || peerVol === 0 ? (
                                 <VolumeX className="w-3.5 h-3.5 text-red-400" />
@@ -1502,7 +1503,7 @@ export function RoomView({
                               step={5}
                               value={effectivePercent}
                               onChange={(e) => setPeerVolume(p.id, Number(e.target.value) / 100)}
-                              aria-label={`Volume de ${p.nick} só para você`}
+                              aria-label={`${t('userModal.volumeForYou')} — ${p.nick}`}
                               className="flex-1 min-w-0 accent-white h-1 cursor-pointer"
                             />
 
@@ -1518,7 +1519,7 @@ export function RoomView({
 
                 <div className="p-3.5 border-t border-zinc-800/80 space-y-2.5 bg-[#090A0D]">
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-zinc-400">Convite da sala</span>
+                    <span className="font-medium text-zinc-400">{t('room.roomInvite')}</span>
                     <div className="flex items-center gap-2.5">
                       <button
                         type="button"
@@ -1528,17 +1529,17 @@ export function RoomView({
                           setEditingInviteBase((v) => !v);
                         }}
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-300 hover:text-white transition-colors"
-                        title="Alterar domínio/link base usado nos convites das calls"
+                        title={t('room.changeLinkTitle')}
                       >
                         <Link2 className="w-3 h-3" />
-                        <span>{editingInviteBase ? 'Fechar' : 'Mudar link'}</span>
+                        <span>{editingInviteBase ? t('common.close') : t('room.changeLink')}</span>
                       </button>
                       <button
                         type="button"
                         onClick={handleCopyRoomCode}
                         className="font-mono text-zinc-200 hover:text-white"
                       >
-                        {copiedRoomCode ? 'Código copiado' : `Código: ${roomId}`}
+                        {copiedRoomCode ? t('room.codeCopied') : t('room.codeLabel', { roomId })}
                       </button>
                     </div>
                   </div>
@@ -1555,14 +1556,14 @@ export function RoomView({
                           setEditingInviteBase(false);
                         } catch (err) {
                           setInviteBaseError(
-                            err instanceof Error ? err.message : 'URL inválida.'
+                            err instanceof Error ? err.message : t('room.invalidUrl')
                           );
                         }
                       }}
-                      className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2"
+                      className="p-2.5 rounded-lg bg-[#070709] border border-zinc-800 space-y-2"
                     >
                       <label className="block text-[11px] text-zinc-400">
-                        Site base para os links de convite
+                        {t('room.baseSiteLabel')}
                       </label>
                       <input
                         type="text"
@@ -1571,8 +1572,8 @@ export function RoomView({
                           setInviteBaseError(null);
                           setInviteBaseDraft(e.target.value);
                         }}
-                        placeholder="Ex: https://gangrec.onrender.com"
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#070709] border border-zinc-800 text-xs font-mono text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+                        placeholder="Ex: https://gang-rec.onrender.com"
+                        className="w-full px-2.5 py-1.5 rounded-md bg-[#0A0B0F] border border-zinc-800 text-xs font-mono text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
                       />
                       {inviteBaseError && (
                         <p className="text-[11px] text-red-400">{inviteBaseError}</p>
@@ -1589,13 +1590,13 @@ export function RoomView({
                           }}
                           className="text-[11px] text-zinc-400 hover:text-white"
                         >
-                          Usar automático
+                          {t('room.useAuto')}
                         </button>
                         <button
                           type="submit"
-                          className="px-3 py-1 rounded-lg bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 transition-colors"
+                          className="px-3 py-1 rounded-md bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 transition-colors"
                         >
-                          Salvar link
+                          {t('room.saveLink')}
                         </button>
                       </div>
                     </form>
@@ -1607,15 +1608,15 @@ export function RoomView({
                       readOnly
                       value={inviteUrl}
                       onFocus={(e) => e.currentTarget.select()}
-                      aria-label="Link de convite da sala"
-                      className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-300 focus:outline-none"
+                      aria-label={t('room.inviteUrlAria')}
+                      className="flex-1 min-w-0 px-3 py-2 rounded-md bg-[#070709] border border-zinc-800 text-xs font-mono text-zinc-300 focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={handleCopyInvite}
-                      className="p-2 rounded-xl bg-zinc-800 text-white hover:bg-zinc-700 transition-colors shrink-0"
-                      title="Copiar link"
-                      aria-label="Copiar link"
+                      className="p-2 rounded-md bg-zinc-800 text-white hover:bg-zinc-700 transition-colors shrink-0"
+                      title={t('room.copyLink')}
+                      aria-label={t('room.copyLink')}
                     >
                       {copiedInvite ? (
                         <Check className="w-4 h-4 text-emerald-400" />
@@ -1627,7 +1628,7 @@ export function RoomView({
 
                   {isAiStudioUrl && (
                     <p className="text-[11px] text-amber-300/90 leading-snug">
-                      Links do AI Studio podem dar erro 403 para quem não tem acesso ao projeto. Hospede fora do AI Studio ou clique em <strong className="text-amber-200">Mudar link</strong> para usar seu próprio domínio.
+                      {t('room.aiStudioUrlWarning')}
                     </p>
                   )}
                 </div>
@@ -1637,13 +1638,13 @@ export function RoomView({
             {activeTab === 'chat' && (
               <div className="flex-1 flex flex-col min-h-0">
                 <div className="px-3.5 py-2 border-b border-zinc-800/60 bg-[#090A0D] text-[11px] text-zinc-500">
-                  Minichat temporário · mensagens excluídas quando a call acabar
+                  {t('room.minichatTempNotice')}
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
                   {messages.length === 0 ? (
                     <div className="text-center py-10 text-xs text-zinc-500">
-                      Nenhuma mensagem ainda. Mande um oi na call.
+                      {t('room.noMessagesYet')}
                     </div>
                   ) : (
                     messages.map((m) =>
@@ -1670,10 +1671,19 @@ export function RoomView({
                                 className="text-xs font-semibold text-zinc-200"
                               />
                               <span className="text-[10px] font-mono text-zinc-600 shrink-0">
-                                {new Date(m.createdAt).toLocaleTimeString('pt-BR', {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
+                                {new Date(m.createdAt).toLocaleTimeString(
+                                  language === 'en'
+                                    ? 'en-US'
+                                    : language === 'es'
+                                      ? 'es-ES'
+                                      : language === 'fr'
+                                        ? 'fr-FR'
+                                        : 'pt-BR',
+                                  {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  }
+                                )}
                               </span>
                             </div>
                             <p className="text-xs text-zinc-300 leading-relaxed break-words mt-0.5">

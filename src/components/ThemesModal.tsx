@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react';
 import { Check, Download, Palette, Search, Sparkles, Trash2, X } from 'lucide-react';
 import {
   BUILTIN_THEME_IDS,
+  getLocalizedThemeText,
   THEME_CATALOG,
   type ThemePackDefinition,
 } from '../data/themesCatalog';
+import { useI18n } from '../i18n/LanguageContext';
 import type { AppTheme } from '../types/room';
 
 interface ThemesModalProps {
@@ -26,13 +28,14 @@ export function ThemesModal({
   onInstallTheme,
   onUninstallTheme,
 }: ThemesModalProps) {
+  const { language, t } = useI18n();
   const [tab, setTab] = useState<'store' | 'installed'>('store');
   const [search, setSearch] = useState('');
   const [downloadingId, setDownloadingId] = useState<AppTheme | null>(null);
 
-  const storePacks = useMemo(() => THEME_CATALOG.filter((t) => !t.builtIn), []);
+  const storePacks = useMemo(() => THEME_CATALOG.filter((item) => !item.builtIn), []);
   const installedPacks = useMemo(
-    () => THEME_CATALOG.filter((t) => t.builtIn || installedThemes.includes(t.id)),
+    () => THEME_CATALOG.filter((item) => item.builtIn || installedThemes.includes(item.id)),
     [installedThemes]
   );
 
@@ -40,14 +43,17 @@ export function ThemesModal({
     const base = tab === 'store' ? storePacks : installedPacks;
     const q = search.trim().toLowerCase();
     if (!q) return base;
-    return base.filter(
-      (pack) =>
-        pack.name.toLowerCase().includes(q) ||
-        pack.tagline.toLowerCase().includes(q) ||
-        pack.badge.toLowerCase().includes(q) ||
-        pack.description.toLowerCase().includes(q)
-    );
-  }, [installedPacks, search, storePacks, tab]);
+    return base.filter((pack) => {
+      const loc = getLocalizedThemeText(pack, language);
+      return (
+        loc.name.toLowerCase().includes(q) ||
+        loc.tagline.toLowerCase().includes(q) ||
+        loc.badge.toLowerCase().includes(q) ||
+        loc.description.toLowerCase().includes(q) ||
+        pack.name.toLowerCase().includes(q)
+      );
+    });
+  }, [installedPacks, language, search, storePacks, tab]);
 
   if (!isOpen) return null;
 
@@ -60,10 +66,11 @@ export function ThemesModal({
   };
 
   const handleExportThemeFile = (pack: ThemePackDefinition) => {
+    const loc = getLocalizedThemeText(pack, language);
     const data = {
-      name: pack.name,
+      name: loc.name,
       id: pack.id,
-      tagline: pack.tagline,
+      tagline: loc.tagline,
       palette: {
         background: pack.previewBg,
         surface: pack.previewSurface,
@@ -77,7 +84,7 @@ export function ThemesModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `gang-rec-tema-${pack.id}.json`;
+    a.download = `gang-rec-theme-${pack.id}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -86,26 +93,30 @@ export function ThemesModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="themes-modal-title"
+      onClick={onClose}
     >
-      <div className="w-full max-w-4xl max-h-[88dvh] rounded-2xl bg-[#0D0E13] border border-zinc-800 shadow-2xl flex flex-col overflow-hidden">
-        <div className="px-5 py-4 border-b border-zinc-800/80 flex items-center justify-between gap-3">
+      <div
+        className="w-full max-w-4xl max-h-[88dvh] rounded-lg bg-[#0D0E13] border border-zinc-800 shadow-xl flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-5 py-4 border-b border-zinc-800/80 bg-[#0A0B0F] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
-              <Palette className="w-4 h-4 text-purple-400" />
+            <div className="w-9 h-9 rounded-md bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+              <Palette className="w-4 h-4 text-zinc-200" />
             </div>
             <div className="min-w-0">
               <h2
                 id="themes-modal-title"
                 className="text-base sm:text-lg font-display font-bold text-white truncate"
               >
-                Central de Temas ({THEME_CATALOG.length})
+                {t('themes.title', { count: THEME_CATALOG.length })}
               </h2>
               <p className="text-xs text-zinc-400 truncate">
-                Baixe pacotes visuais gratuitos e aplique na hora em todo o gang rec.
+                {t('themes.subtitle')}
               </p>
             </div>
           </div>
@@ -113,14 +124,14 @@ export function ThemesModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
-            aria-label="Fechar central de temas"
+            className="p-2 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
+            aria-label={t('themes.closeAria')}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="px-5 py-2.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+        <div className="px-5 py-2.5 border-b border-zinc-800/80 bg-[#070709] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -132,7 +143,7 @@ export function ThemesModal({
               }`}
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Baixar temas ({storePacks.length})</span>
+              <span>{t('themes.tabStore', { count: storePacks.length })}</span>
             </button>
             <button
               type="button"
@@ -144,7 +155,7 @@ export function ThemesModal({
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Meus temas ({installedPacks.length})</span>
+              <span>{t('themes.tabInstalled', { count: installedPacks.length })}</span>
             </button>
           </div>
 
@@ -154,9 +165,9 @@ export function ThemesModal({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar tema (ex: Valorant, Ouro...)"
-              aria-label="Buscar tema"
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-zinc-500 transition-colors"
+              placeholder={t('themes.searchPlaceholder')}
+              aria-label={t('themes.searchAria')}
+              className="w-full pl-8 pr-3 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-zinc-500 transition-colors"
             />
           </div>
         </div>
@@ -165,14 +176,14 @@ export function ThemesModal({
           {visiblePacks.length === 0 ? (
             <div className="py-12 text-center space-y-2">
               <p className="text-sm font-medium text-zinc-300">
-                Nenhum tema encontrado para "{search.trim()}".
+                {t('themes.noResults', { query: search.trim() })}
               </p>
               <button
                 type="button"
                 onClick={() => setSearch('')}
                 className="text-xs text-zinc-400 hover:text-white underline"
               >
-                Limpar busca
+                {t('themes.clearSearch')}
               </button>
             </div>
           ) : (
@@ -181,20 +192,20 @@ export function ThemesModal({
                 const isInstalled = pack.builtIn || installedThemes.includes(pack.id);
                 const isActive = activeTheme === pack.id;
                 const isDownloading = downloadingId === pack.id;
+                const loc = getLocalizedThemeText(pack, language);
 
                 return (
                   <div
                     key={pack.id}
-                    className={`rounded-xl border p-4 flex flex-col justify-between gap-4 transition-colors ${
+                    className={`rounded-lg border p-4 flex flex-col justify-between gap-4 transition-colors ${
                       isActive
-                        ? 'bg-[#12131A] border-white ring-1 ring-white/30'
+                        ? 'bg-[#12131A] border-white'
                         : 'bg-[#090A0D] border-zinc-800/90 hover:border-zinc-700'
                     }`}
                   >
                     <div className="space-y-3">
-                      {/* Live miniature theme preview card */}
                       <div
-                        className="h-20 rounded-lg p-2.5 flex flex-col justify-between overflow-hidden"
+                        className="h-20 rounded-md p-2.5 flex flex-col justify-between overflow-hidden"
                         style={{
                           backgroundColor: pack.previewBg,
                           border: `1px solid ${pack.previewBorder}`,
@@ -210,17 +221,17 @@ export function ThemesModal({
                               color: pack.badgeTextColor,
                             }}
                           >
-                            {pack.badge}
+                            {loc.badge}
                           </span>
                         </div>
                         <div
-                          className="rounded-md px-2 py-1.5 flex items-center justify-between gap-2"
+                          className="rounded px-2 py-1.5 flex items-center justify-between gap-2"
                           style={{
                             backgroundColor: pack.previewSurface,
                             border: `1px solid ${pack.previewBorder}`,
                           }}
                         >
-                          <span className="text-[10px] opacity-85 truncate">{pack.tagline}</span>
+                          <span className="text-[10px] opacity-85 truncate">{loc.tagline}</span>
                           <span
                             className="w-2.5 h-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: pack.previewAccent }}
@@ -228,77 +239,77 @@ export function ThemesModal({
                         </div>
                       </div>
 
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-display font-semibold text-white truncate">
-                        {pack.name}
-                      </h3>
-                      {isActive && (
-                        <span className="text-[11px] font-medium text-emerald-400 shrink-0">
-                          Ativo
-                        </span>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-sm font-display font-semibold text-white truncate">
+                            {loc.name}
+                          </h3>
+                          {isActive && (
+                            <span className="text-[11px] font-medium text-emerald-400 shrink-0">
+                              {t('themes.active')}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-zinc-400 leading-relaxed">
+                          {loc.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      {!isInstalled ? (
+                        <button
+                          type="button"
+                          disabled={isDownloading}
+                          onClick={() => handleDownloadAndApply(pack)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
+                        >
+                          <Download className="w-3.5 h-3.5 shrink-0" />
+                          <span>{isDownloading ? t('themes.downloading') : t('themes.downloadAndUse')}</span>
+                        </button>
+                      ) : isActive ? (
+                        <button
+                          type="button"
+                          onClick={onClose}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold whitespace-nowrap"
+                        >
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                          <span>{t('themes.inUse')}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onSelectTheme(pack.id)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                        >
+                          <span>{t('themes.apply')}</span>
+                        </button>
+                      )}
+
+                      {!pack.builtIn && isInstalled && !BUILTIN_THEME_IDS.includes(pack.id) && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleExportThemeFile(pack)}
+                            className="p-2 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
+                            title={t('themes.exportJsonTitle', { name: loc.name })}
+                            aria-label={t('themes.exportJsonTitle', { name: loc.name })}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onUninstallTheme(pack.id)}
+                            className="p-2 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-red-400 hover:bg-zinc-800 transition-colors shrink-0"
+                            title={t('themes.removeTitle', { name: loc.name })}
+                            aria-label={t('themes.removeTitle', { name: loc.name })}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
                       )}
                     </div>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      {pack.description}
-                    </p>
                   </div>
-                </div>
-
-                <div className="flex items-center gap-2 pt-1">
-                  {!isInstalled ? (
-                    <button
-                      type="button"
-                      disabled={isDownloading}
-                      onClick={() => handleDownloadAndApply(pack)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
-                    >
-                      <Download className="w-3.5 h-3.5 shrink-0" />
-                      <span>{isDownloading ? 'Baixando...' : 'Baixar e usar'}</span>
-                    </button>
-                  ) : isActive ? (
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold whitespace-nowrap"
-                    >
-                      <Check className="w-3.5 h-3.5 shrink-0" />
-                      <span>Em uso</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onSelectTheme(pack.id)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold transition-colors whitespace-nowrap"
-                    >
-                      <span>Aplicar</span>
-                    </button>
-                  )}
-
-                  {!pack.builtIn && isInstalled && !BUILTIN_THEME_IDS.includes(pack.id) && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleExportThemeFile(pack)}
-                        className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
-                        title={`Salvar arquivo JSON do ${pack.name}`}
-                        aria-label={`Baixar arquivo JSON do ${pack.name}`}
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onUninstallTheme(pack.id)}
-                        className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-red-400 hover:bg-zinc-800 transition-colors shrink-0"
-                        title={`Remover ${pack.name}`}
-                        aria-label={`Remover ${pack.name}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
                 );
               })}
             </div>

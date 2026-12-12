@@ -233,7 +233,7 @@ export function LobbyView({
       return;
     }
     const trimmed = nick.trim();
-    if (!trimmed || trimmed.toLowerCase() === 'convidado') {
+    if (!trimmed || trimmed.toLowerCase() === 'convidado' || trimmed.toLowerCase() === 'guest') {
       setLiveNickError(null);
       return;
     }
@@ -242,7 +242,7 @@ export function LobbyView({
       const check = await checkNickAvailability(trimmed, userCode);
       if (!cancelled) {
         setLiveNickError(
-          check.available ? null : check.error || 'Esse nome de usuário já está em uso.'
+          check.available ? null : check.error || t('lobby.nickInUse')
         );
       }
     }, 260);
@@ -250,7 +250,7 @@ export function LobbyView({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isQuickAccount, nick, userCode]);
+  }, [isQuickAccount, nick, t, userCode]);
 
   useEffect(() => {
     if (isQuickAccount) return;
@@ -286,7 +286,7 @@ export function LobbyView({
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setUploadError('Escolha uma imagem PNG, JPG ou WebP.');
+      setUploadError(t('lobby.invalidImage'));
       return;
     }
     try {
@@ -294,7 +294,7 @@ export function LobbyView({
       const dataUrl = await resizeImageToDataUrl(file, 112);
       onUpdateProfile(nick, dataUrl, bio, banner);
     } catch {
-      setUploadError('Não foi possível processar a imagem.');
+      setUploadError(t('lobby.failedImage'));
     }
     e.target.value = '';
   };
@@ -303,7 +303,7 @@ export function LobbyView({
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setUploadError('Escolha uma imagem PNG, JPG ou WebP para o banner.');
+      setUploadError(t('lobby.invalidBanner'));
       return;
     }
     try {
@@ -311,7 +311,7 @@ export function LobbyView({
       const dataUrl = await resizeBannerToDataUrl(file, 720, 220);
       onUpdateProfile(nick, avatar, bio, dataUrl);
     } catch {
-      setUploadError('Não foi possível processar o banner.');
+      setUploadError(t('lobby.failedBanner'));
     }
     e.target.value = '';
   };
@@ -333,12 +333,12 @@ export function LobbyView({
       return true;
     }
     if (!nick.trim()) {
-      setFormError('Digite seu nick antes de entrar na sala.');
+      setFormError(t('lobby.nickRequired'));
       return false;
     }
     const check = await checkNickAvailability(nick, userCode);
     if (!check.available) {
-      const msg = check.error || 'Esse nome de usuário já está em uso. Escolha outro.';
+      const msg = check.error || t('lobby.nickInUseOther');
       setLiveNickError(msg);
       setFormError(msg);
       return false;
@@ -363,7 +363,7 @@ export function LobbyView({
 
   const handleJoinPublicRoom = async (roomId: string) => {
     if (isQuickAccount) {
-      setFormError('Conta rápida não tem acesso a servidores públicos.');
+      setFormError(t('lobby.publicGhostError'));
       return;
     }
     if (!(await ensureValidNick())) return;
@@ -380,7 +380,7 @@ export function LobbyView({
     if (!(await ensureValidNick())) return;
     const rawTrimmed = roomCodeInput.trim();
     if (!rawTrimmed) {
-      setFormError('Digite o código da sala (ex: GANG-4X9K).');
+      setFormError(t('lobby.codeRequired'));
       return;
     }
 
@@ -391,7 +391,7 @@ export function LobbyView({
       rawTrimmed.includes('/sala/') ||
       rawTrimmed.includes('/room/');
     if (looksLikeUrl) {
-      setFormError('Cole links de convite no campo "Entrar com link" abaixo.');
+      setFormError(t('lobby.linkMustUseLinkField'));
       return;
     }
 
@@ -401,7 +401,7 @@ export function LobbyView({
       extracted = cleanSuffix ? `GANG-${cleanSuffix}` : '';
     }
     if (!extracted || extracted.length < 2) {
-      setFormError('Código inválido (ex: GANG-4X9K).');
+      setFormError(t('lobby.invalidCode'));
       return;
     }
     onEnterRoom(extracted, 'link');
@@ -412,7 +412,7 @@ export function LobbyView({
     if (!(await ensureValidNick())) return;
     const rawTrimmed = roomLinkInput.trim();
     if (!rawTrimmed) {
-      setFormError('Cole o link de convite da sala.');
+      setFormError(t('lobby.linkRequired'));
       return;
     }
 
@@ -424,13 +424,13 @@ export function LobbyView({
       rawTrimmed.includes('/room/') ||
       rawTrimmed.includes('.');
     if (!looksLikeUrl) {
-      setFormError('Cole um link válido ou use "Entrar com código".');
+      setFormError(t('lobby.mustUseCodeField'));
       return;
     }
 
     const extracted = extractRoomCode(rawTrimmed);
     if (!extracted || extracted.length < 2) {
-      setFormError('Não foi possível ler a sala nesse link.');
+      setFormError(t('lobby.linkUnreadable'));
       return;
     }
     onEnterRoom(extracted, 'link');
@@ -448,60 +448,61 @@ export function LobbyView({
   const needsNickSetup = !isQuickAccount && (!nick.trim() || Boolean(liveNickError || nickError));
 
   const renderSidebarContent = (isDrawer = false) => (
-    <div className="flex flex-col h-full justify-between p-3.5 gap-4 overflow-y-auto">
-      <div className="space-y-4">
-        {/* Clean Brand Header */}
-        <div className="flex items-center justify-between gap-2 px-1">
-          <a
-            href="/"
-            onClick={(e) => {
-              e.preventDefault();
-              onClearInvite();
-              selectTab('profile');
-            }}
-            className="flex items-center gap-2 min-w-0 hover:opacity-85 transition-opacity"
-          >
-            <img
-              src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
-              alt="Logotipo do gang rec"
-              width={28}
-              height={28}
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="h-7 w-7 rounded-md object-cover shrink-0"
-            />
-            <span className="text-sm font-display font-bold tracking-tight text-white">
-              gang rec
-            </span>
-          </a>
-
-          {isDrawer && (
-            <button
-              type="button"
-              onClick={() => setMobileSidebarOpen(false)}
-              className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-              aria-label={t('common.close')}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {/* Primary Action */}
-        <button
-          type="button"
-          onClick={() => {
-            setMobileSidebarOpen(false);
-            void handleCreateRoom();
+    <div className="flex flex-col h-full">
+      {/* Clean Brand Header aligned with main top bar (h-14) */}
+      <div className="h-14 shrink-0 px-4 border-b border-zinc-800/80 flex items-center justify-between gap-2">
+        <a
+          href="/"
+          onClick={(e) => {
+            e.preventDefault();
+            onClearInvite();
+            selectTab('profile');
           }}
-          className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-md bg-white text-black text-xs sm:text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
+          className="flex items-center gap-2.5 min-w-0 hover:opacity-85 transition-opacity"
         >
-          <Plus className="w-4 h-4 shrink-0" />
-          <span>{isQuickAccount ? t('lobby.createCall') : t('lobby.createRoom')}</span>
-        </button>
+          <img
+            src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
+            alt="gang rec logo"
+            width={28}
+            height={28}
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className="h-7 w-7 rounded-md object-cover shrink-0"
+          />
+          <span className="text-sm font-display font-bold tracking-tight text-white">
+            gang rec
+          </span>
+        </a>
 
-        {/* Clean 2-Tab Navigation — Profile FIRST */}
-        <nav aria-label="Navegação principal" className="space-y-1">
+        {isDrawer && (
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(false)}
+            className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+            aria-label={t('common.close')}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      <div className="flex-1 flex flex-col justify-between p-3.5 gap-4 overflow-y-auto">
+        <div className="space-y-4">
+          {/* Primary Action */}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSidebarOpen(false);
+              void handleCreateRoom();
+            }}
+            className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-md bg-white text-black text-xs sm:text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>{isQuickAccount ? t('lobby.createCall') : t('lobby.createRoom')}</span>
+          </button>
+
+          {/* Clean 2-Tab Navigation — Profile FIRST */}
+          <nav aria-label={t('lobby.navAria')} className="space-y-1">
           <button
             type="button"
             onClick={() => selectTab('profile')}
@@ -633,39 +634,40 @@ export function LobbyView({
             <PWAInstallButton />
           </div>
         </div>
-      </div>
+        </div>
 
-      {/* Simple Clickable Bottom Profile Row */}
-      <div className="pt-3 border-t border-zinc-800/80">
-        <button
-          type="button"
-          onClick={() => selectTab('profile')}
-          className="w-full flex items-center gap-2.5 p-2 rounded-md hover:bg-zinc-900/70 transition-colors text-left"
-          title="Abrir Meu perfil"
-        >
-          <Avatar
-            src={isQuickAccount ? QUICK_ACCOUNT_AVATAR : avatar}
-            nick={isQuickAccount ? QUICK_ACCOUNT_NICK : nick || 'GR'}
-            size="sm"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="truncate">
-              <OwnerName
-                nick={isQuickAccount ? QUICK_ACCOUNT_NICK : nick.trim() || 'Sem nick'}
-                isAppOwner={!isQuickAccount && isAppOwner}
-                hasRedName={!isQuickAccount && hasRedName}
-                nameColor={!isQuickAccount ? nameColor : null}
-                nameEffect={!isQuickAccount ? nameEffect : 'none'}
-                nameTag={!isQuickAccount ? nameTag : null}
-                hasDiscord={!isQuickAccount && hasDiscord}
-                className="text-xs font-semibold text-white"
-              />
+        {/* Simple Clickable Bottom Profile Row */}
+        <div className="pt-3 border-t border-zinc-800/80">
+          <button
+            type="button"
+            onClick={() => selectTab('profile')}
+            className="w-full flex items-center gap-2.5 p-2 rounded-md hover:bg-zinc-900/70 transition-colors text-left"
+            title={t('lobby.openProfileTitle')}
+          >
+            <Avatar
+              src={isQuickAccount ? QUICK_ACCOUNT_AVATAR : avatar}
+              nick={isQuickAccount ? QUICK_ACCOUNT_NICK : nick || 'GR'}
+              size="sm"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="truncate">
+                <OwnerName
+                  nick={isQuickAccount ? QUICK_ACCOUNT_NICK : nick.trim() || t('lobby.noNick')}
+                  isAppOwner={!isQuickAccount && isAppOwner}
+                  hasRedName={!isQuickAccount && hasRedName}
+                  nameColor={!isQuickAccount ? nameColor : null}
+                  nameEffect={!isQuickAccount ? nameEffect : 'none'}
+                  nameTag={!isQuickAccount ? nameTag : null}
+                  hasDiscord={!isQuickAccount && hasDiscord}
+                  className="text-xs font-semibold text-white"
+                />
+              </div>
+              <div className="text-[11px] font-mono text-zinc-500 truncate">
+                {userCode}
+              </div>
             </div>
-            <div className="text-[11px] font-mono text-zinc-500 truncate">
-              {userCode}
-            </div>
-          </div>
-        </button>
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -687,11 +689,11 @@ export function LobbyView({
                 </div>
                 <div className="space-y-1">
                   <h2 className="text-base font-display font-semibold text-white">
-                    Pedindo para entrar na sala{' '}
+                    {t('lobby.pendingJoinTitle')}{' '}
                     <span className="font-mono">{pendingRoomId}</span>
                   </h2>
                   <p className="text-xs text-zinc-400">
-                    Aguardando o anfitrião da call aceitar o seu pedido de entrada.
+                    {t('lobby.pendingJoinDesc')}
                   </p>
                 </div>
                 <button
@@ -699,7 +701,7 @@ export function LobbyView({
                   onClick={onCancelPendingJoin}
                   className="px-4 py-2 rounded-md bg-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-700 transition-colors"
                 >
-                  Cancelar pedido
+                  {t('lobby.cancelRequest')}
                 </button>
               </>
             ) : (
@@ -709,10 +711,10 @@ export function LobbyView({
                 </div>
                 <div className="space-y-1">
                   <h2 className="text-base font-display font-semibold text-white">
-                    Não foi possível entrar na sala
+                    {t('lobby.declinedTitle')}
                   </h2>
                   <p className="text-xs text-zinc-400">
-                    {joinDeclinedReason || 'O anfitrião recusou seu pedido.'}
+                    {joinDeclinedReason || t('lobby.declinedDefault')}
                   </p>
                 </div>
                 <button
@@ -720,7 +722,7 @@ export function LobbyView({
                   onClick={onCancelPendingJoin}
                   className="px-4 py-2 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors"
                 >
-                  Voltar
+                  {t('common.back')}
                 </button>
               </>
             )}
@@ -730,7 +732,7 @@ export function LobbyView({
 
       {/* Desktop Left Sidebar */}
       <aside
-        aria-label="Barra lateral"
+        aria-label={t('lobby.sidebarAria')}
         className="hidden lg:flex lg:flex-col lg:w-60 shrink-0 border-r border-zinc-800/80 bg-[#0A0B0F] sticky top-0 h-screen z-20"
       >
         {renderSidebarContent(false)}
@@ -742,7 +744,7 @@ export function LobbyView({
           className="fixed inset-0 z-50 lg:hidden flex"
           role="dialog"
           aria-modal="true"
-          aria-label="Menu lateral"
+          aria-label={t('lobby.mobileMenuAria')}
         >
           <div
             className="fixed inset-0 bg-black/75"
@@ -756,15 +758,15 @@ export function LobbyView({
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean Single-Row Top Bar */}
-        <header className="h-12 border-b border-zinc-800/80 bg-[#070709] sticky top-0 z-30">
+        {/* Clean Single-Row Top Bar aligned with sidebar brand bar */}
+        <header className="h-14 border-b border-zinc-800/80 bg-[#070709] sticky top-0 z-30">
           <div className="h-full max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileSidebarOpen(true)}
                 className="lg:hidden p-1.5 rounded-md bg-[#0D0E13] border border-zinc-800 text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
-                aria-label="Abrir menu lateral"
+                aria-label={t('lobby.openMenuAria')}
               >
                 <Menu className="w-4 h-4" />
               </button>
@@ -780,7 +782,7 @@ export function LobbyView({
                 onInviteFriend={() => {}}
                 onJoinFriendRoom={async (targetRoomId) => {
                   if (isQuickAccount) {
-                    setFormError('Conta rápida só entra em calls por código ou link.');
+                    setFormError(t('lobby.friendsGhostError'));
                     return;
                   }
                   if (!(await ensureValidNick())) return;
@@ -797,7 +799,7 @@ export function LobbyView({
                 type="button"
                 onClick={handleCopyUserCode}
                 className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0D0E13] border border-zinc-800 text-xs font-mono text-zinc-300 hover:text-white transition-colors whitespace-nowrap"
-                title="Copiar seu código fixo"
+                title={t('lobby.copyCodeTitle')}
               >
                 <span>{userCode}</span>
                 {copiedCode ? (
@@ -822,7 +824,7 @@ export function LobbyView({
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
           {activeCallRoomId && (
             <section
-              aria-label="Chamada em andamento"
+              aria-label={t('lobby.ongoingCallAria')}
               className="rounded-lg bg-[#0D0E13] border border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2.5 min-w-0">
@@ -889,7 +891,7 @@ export function LobbyView({
           {activeTab === 'profile' ? (
             /* Profile FIRST: Clean, Focused Identity + Account View */
             <div className="max-w-4xl space-y-5">
-              <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-zinc-800/80">
                 <div>
                   <h1 className="text-xl sm:text-2xl font-display font-semibold tracking-tight text-white">
                     {isQuickAccount ? t('lobby.ghostTitle') : t('lobby.profileTitle')}
@@ -977,18 +979,18 @@ export function LobbyView({
                           <button
                             type="button"
                             onClick={() => bannerInputRef.current?.click()}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/75 border border-white/15 text-[11px] font-medium text-white hover:bg-black transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-black/80 border border-white/15 text-[11px] font-medium text-white hover:bg-black transition-colors whitespace-nowrap"
                           >
                             <ImagePlus className="w-3 h-3" />
-                            <span>{banner ? 'Trocar banner' : 'Banner'}</span>
+                            <span>{banner ? t('lobby.changeBanner') : t('lobby.addBanner')}</span>
                           </button>
                           {banner && (
                             <button
                               type="button"
                               onClick={() => onUpdateProfile(nick, avatar, bio, null)}
-                              className="p-1.5 rounded-lg bg-black/75 border border-white/15 text-zinc-300 hover:text-red-300 transition-colors"
-                              title="Remover banner"
-                              aria-label="Remover banner"
+                              className="p-1.5 rounded-md bg-black/80 border border-white/15 text-zinc-300 hover:text-red-300 transition-colors"
+                              title={t('lobby.removeBanner')}
+                              aria-label={t('lobby.removeBanner')}
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
@@ -1003,8 +1005,8 @@ export function LobbyView({
                             type="button"
                             onClick={() => fileInputRef.current?.click()}
                             className="absolute -bottom-0.5 -right-0.5 p-2 rounded-full bg-white text-black hover:bg-zinc-200 transition-colors shadow-md"
-                            title="Enviar foto de perfil"
-                            aria-label="Enviar foto de perfil"
+                            title={t('lobby.uploadPhotoTitle')}
+                            aria-label={t('lobby.uploadPhotoTitle')}
                           >
                             <Camera className="w-3.5 h-3.5" />
                           </button>
@@ -1021,17 +1023,17 @@ export function LobbyView({
                           <button
                             type="button"
                             onClick={() => fileInputRef.current?.click()}
-                            className="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors whitespace-nowrap"
+                            className="px-3 py-1.5 rounded-md bg-zinc-800 text-zinc-100 text-xs font-medium hover:bg-zinc-700 transition-colors whitespace-nowrap"
                           >
-                            {avatar ? 'Trocar foto' : 'Escolher foto'}
+                            {avatar ? t('lobby.changePhoto') : t('lobby.choosePhoto')}
                           </button>
                           {avatar && (
                             <button
                               type="button"
                               onClick={() => onUpdateProfile(nick, null, bio, banner)}
-                              className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800/80 transition-colors"
-                              title="Remover foto"
-                              aria-label="Remover foto"
+                              className="p-1.5 rounded-md text-zinc-400 hover:text-red-400 hover:bg-zinc-800/80 transition-colors"
+                              title={t('lobby.removePhoto')}
+                              aria-label={t('lobby.removePhoto')}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1056,7 +1058,7 @@ export function LobbyView({
                               className="text-base font-semibold"
                             />
                           ) : (
-                            <span className="text-sm text-zinc-500">Sem nick</span>
+                            <span className="text-sm text-zinc-500">{t('lobby.noNick')}</span>
                           )}
                         </div>
 
@@ -1072,8 +1074,8 @@ export function LobbyView({
                                   : 'border-zinc-700 hover:scale-105'
                               }`}
                               style={{ background: preset.gradient }}
-                              title={`Banner ${preset.label}`}
-                              aria-label={`Banner ${preset.label}`}
+                              title={`${t('lobby.addBanner')} ${preset.label}`}
+                              aria-label={`${t('lobby.addBanner')} ${preset.label}`}
                             />
                           ))}
                         </div>
@@ -1087,7 +1089,7 @@ export function LobbyView({
                           htmlFor="lobby-nick"
                           className="block text-xs font-medium text-zinc-400 mb-1.5"
                         >
-                          Seu nick
+                          {t('lobby.yourNick')}
                         </label>
                         {(() => {
                           const resolvedHex =
@@ -1108,7 +1110,7 @@ export function LobbyView({
                                 onUpdateProfile(e.target.value, avatar, bio, banner);
                               }}
                               maxLength={24}
-                              placeholder="Digite seu nick"
+                              placeholder={t('auth.nickPlaceholder')}
                               className={`w-full px-3 py-2 rounded-md bg-[#070709] border text-sm placeholder:text-zinc-600 focus:outline-none transition-colors ${
                                 liveNickError || nickError
                                   ? 'border-red-500/80 focus:border-red-400'
@@ -1148,7 +1150,7 @@ export function LobbyView({
                             htmlFor="lobby-bio"
                             className="block text-xs font-medium text-zinc-400"
                           >
-                            Bio (opcional)
+                            {t('lobby.bioOptional')}
                           </label>
                           <span className="text-[11px] font-mono tabular-nums text-zinc-600">
                             {(bio ?? '').length}/120
@@ -1163,7 +1165,7 @@ export function LobbyView({
                           }}
                           maxLength={120}
                           rows={2}
-                          placeholder="Conte algo sobre você..."
+                          placeholder={t('lobby.bioPlaceholder')}
                           className="w-full px-3 py-2 rounded-md bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 transition-colors resize-none"
                         />
                       </div>
@@ -1185,7 +1187,7 @@ export function LobbyView({
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
                                 <Palette className="w-3.5 h-3.5 text-zinc-400" />
-                                <span>{isAppOwner ? 'Cor do nome (livre)' : 'Cor do nome'}</span>
+                                <span>{isAppOwner ? t('lobby.nameColorFree') : t('lobby.nameColor')}</span>
                               </div>
                               <div className="flex items-center gap-1.5">
                                 {isAppOwner && (
@@ -1202,7 +1204,7 @@ export function LobbyView({
                                         activeEffect
                                       )
                                     }
-                                    aria-label="Escolher qualquer cor"
+                                    aria-label={t('lobby.chooseAnyColor')}
                                     className="w-7 h-5 rounded border border-zinc-700 bg-transparent cursor-pointer"
                                   />
                                 )}
@@ -1215,7 +1217,7 @@ export function LobbyView({
                                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-medium text-zinc-300 hover:text-white transition-colors"
                                   >
                                     <RotateCcw className="w-2.5 h-2.5" />
-                                    <span>Padrão</span>
+                                    <span>{t('lobby.defaultColor')}</span>
                                   </button>
                                 )}
                               </div>
@@ -1238,24 +1240,24 @@ export function LobbyView({
                                         activeEffect === 'rainbow' ? 'none' : activeEffect
                                       )
                                     }
-                                    className={`w-5 h-5 rounded-md border transition-transform ${
+                                    className={`w-5 h-5 rounded border transition-transform ${
                                       isSelected
                                         ? 'scale-110 border-white ring-2 ring-white/40'
                                         : 'border-zinc-700 hover:scale-105'
                                     }`}
                                     style={{ backgroundColor: swatch }}
-                                    aria-label={`Cor ${swatch}`}
+                                    aria-label={t('profile.useColorTitle', { color: swatch })}
                                   />
                                 );
                               })}
                             </div>
 
-                            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#0D0E13] border border-zinc-800">
+                            <div className="grid grid-cols-3 gap-1 p-1 rounded-md bg-[#0D0E13] border border-zinc-800">
                               {(
                                 [
-                                  { id: 'none', label: 'Sólido' },
-                                  { id: 'glow', label: 'Neon Glow' },
-                                  { id: 'rainbow', label: 'Arco-íris' },
+                                  { id: 'none', label: t('lobby.effectSolid') },
+                                  { id: 'glow', label: t('lobby.effectGlow') },
+                                  { id: 'rainbow', label: t('lobby.effectRainbow') },
                                 ] as const
                               ).map((item) => (
                                 <button
@@ -1271,7 +1273,7 @@ export function LobbyView({
                                       item.id
                                     )
                                   }
-                                  className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+                                  className={`py-1 px-2 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
                                     activeEffect === item.id
                                       ? 'bg-white text-black font-semibold'
                                       : 'text-zinc-400 hover:text-white'
@@ -1292,7 +1294,7 @@ export function LobbyView({
                     <div className="rounded-lg bg-[#0D0E13] border border-zinc-800 p-4 space-y-3">
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
-                          <div className="text-xs text-zinc-400">Código fixo</div>
+                          <div className="text-xs text-zinc-400">{t('lobby.fixedCode')}</div>
                           <div className="text-base font-mono font-semibold text-white tracking-wide select-all mt-0.5">
                             {userCode}
                           </div>
@@ -1305,12 +1307,12 @@ export function LobbyView({
                           {copiedCode ? (
                             <>
                               <Check className="w-3.5 h-3.5 text-emerald-400" />
-                              <span>Copiado</span>
+                              <span>{t('common.copied')}</span>
                             </>
                           ) : (
                             <>
                               <Copy className="w-3.5 h-3.5" />
-                              <span>Copiar</span>
+                              <span>{t('common.copy')}</span>
                             </>
                           )}
                         </button>
@@ -1327,10 +1329,10 @@ export function LobbyView({
                           ) : (
                             <Eye className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           )}
-                          <span>{appearOffline ? 'Invisível' : 'Online visível'}</span>
+                          <span>{appearOffline ? t('lobby.invisible') : t('lobby.onlineVisible')}</span>
                         </span>
                         <span className="text-[11px] text-zinc-400">
-                          {appearOffline ? 'Trocar p/ Online' : 'Trocar p/ Invisível'}
+                          {appearOffline ? t('lobby.switchOnline') : t('lobby.switchInvisible')}
                         </span>
                       </button>
                     </div>
@@ -1361,7 +1363,7 @@ export function LobbyView({
           ) : (
             /* Rooms & Join View */
             <>
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-zinc-800/80">
                 <div>
                   <h1 className="text-xl sm:text-2xl font-display font-semibold tracking-tight text-white">
                     {t('lobby.roomsTitle')}
@@ -1376,7 +1378,7 @@ export function LobbyView({
                     type="button"
                     onClick={() => selectTab('profile')}
                     className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[#0D0E13] border border-zinc-800 hover:border-zinc-700 transition-colors self-start sm:self-auto"
-                    title="Editar meu perfil"
+                    title={t('lobby.editMyProfileTitle')}
                   >
                     <Avatar src={avatar} nick={nick || 'GR'} size="xs" />
                     <OwnerName
@@ -1442,7 +1444,7 @@ export function LobbyView({
 
                       <div className="text-xs text-zinc-400 py-3 border-y border-zinc-800/80">
                         {loadingSummary ? (
-                          <span>Verificando sala...</span>
+                          <span>{t('lobby.checkingRoom')}</span>
                         ) : inviteSummary && inviteSummary.participantCount > 0 ? (
                           <span>
                             <strong className="text-white font-mono tabular-nums">
@@ -1452,11 +1454,11 @@ export function LobbyView({
                                 : ''}
                             </strong>{' '}
                             {inviteSummary.participantCount === 1
-                              ? 'pessoa conectada'
-                              : 'pessoas conectadas'}
+                              ? t('lobby.personConnected')
+                              : t('lobby.peopleConnected')}
                           </span>
                         ) : (
-                          <span>Sala aberta</span>
+                          <span>{t('lobby.roomOpen')}</span>
                         )}
                       </div>
 
@@ -1576,7 +1578,7 @@ export function LobbyView({
                                   ? 'bg-white text-black border-white font-semibold'
                                   : 'bg-[#070709] text-zinc-400 border-zinc-800 hover:text-white'
                               }`}
-                              title="Deixar GANG- já preenchido"
+                              title={t('lobby.gangPrefixTitle')}
                             >
                               GANG-
                             </button>
@@ -1600,7 +1602,7 @@ export function LobbyView({
                                   setRoomCodeInput(e.target.value.toUpperCase());
                                 }}
                                 maxLength={24}
-                                placeholder={useGangPrefix ? '4X9K' : 'Ex: GANG-4X9K'}
+                                placeholder={useGangPrefix ? '4X9K' : t('lobby.codePlaceholder')}
                                 className="w-full px-2.5 py-2 bg-transparent text-sm font-mono uppercase text-white placeholder:text-zinc-600 placeholder:normal-case placeholder:font-sans focus:outline-none"
                               />
                             </div>
@@ -1676,8 +1678,8 @@ export function LobbyView({
                         type="button"
                         onClick={onRefreshPublicRooms}
                         className="p-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-                        title="Atualizar salas públicas"
-                        aria-label="Atualizar salas públicas"
+                        title={t('lobby.refreshPublicRooms')}
+                        aria-label={t('lobby.refreshPublicRooms')}
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                       </button>
@@ -1699,7 +1701,7 @@ export function LobbyView({
                         {t('lobby.noPublicRooms')}
                       </p>
                       <p className="text-xs text-zinc-500">
-                        {t('lobby.public')}
+                        {t('lobby.noPublicRoomsHint')}
                       </p>
                     </div>
                   ) : (
@@ -1721,7 +1723,7 @@ export function LobbyView({
                                 {room.activeSharers > 0 && (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-mono text-red-400 font-medium shrink-0">
                                     <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-                                    <span>REC</span>
+                                    <span>{t('lobby.live')}</span>
                                   </span>
                                 )}
                               </div>
@@ -1755,7 +1757,7 @@ export function LobbyView({
                               onClick={() => handleJoinPublicRoom(room.roomId)}
                               className="px-3 py-1.5 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                             >
-                              {isFull ? 'Lotada' : 'Entrar'}
+                              {isFull ? t('lobby.full') : t('common.enter')}
                             </button>
                           </div>
                         );
@@ -1798,7 +1800,7 @@ export function LobbyView({
             <span className="font-display font-medium text-zinc-400">
               gang rec by bedru
             </span>
-            <nav aria-label="Links legais" className="flex flex-wrap items-center gap-4">
+            <nav aria-label={t('common.legalLinksAria')} className="flex flex-wrap items-center gap-4">
               <button
                 type="button"
                 onClick={() => onOpenLegal('privacy')}

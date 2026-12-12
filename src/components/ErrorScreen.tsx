@@ -9,6 +9,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { useI18n, type TranslationKey } from '../i18n/LanguageContext';
 
 export type ErrorStatusCode = 404 | 403 | 500 | 'offline' | 'room' | 'generic';
 
@@ -25,43 +26,48 @@ interface ErrorScreenProps {
 
 const STATUS_META: Record<
   ErrorStatusCode,
-  { badge: string; borderCls: string; iconBgCls: string; defaultTitle: string }
+  {
+    badgeKey: TranslationKey;
+    borderCls: string;
+    iconBgCls: string;
+    defaultTitleKey: TranslationKey;
+  }
 > = {
   404: {
-    badge: 'Erro 404',
+    badgeKey: 'error.404Badge',
     borderCls: 'border-zinc-700/80',
     iconBgCls: 'bg-zinc-900 border-zinc-700',
-    defaultTitle: 'Página não encontrada',
+    defaultTitleKey: 'error.404Title',
   },
   403: {
-    badge: 'Erro 403',
+    badgeKey: 'error.403Badge',
     borderCls: 'border-amber-900/60',
     iconBgCls: 'bg-amber-950/60 border-amber-800/60',
-    defaultTitle: 'Acesso não permitido',
+    defaultTitleKey: 'error.403Title',
   },
   500: {
-    badge: 'Erro 500',
+    badgeKey: 'error.500Badge',
     borderCls: 'border-red-900/60',
     iconBgCls: 'bg-red-950/70 border-red-800/70',
-    defaultTitle: 'Erro inesperado no aplicativo',
+    defaultTitleKey: 'error.500Title',
   },
   offline: {
-    badge: 'Sem conexão',
+    badgeKey: 'error.offlineBadge',
     borderCls: 'border-zinc-700/80',
     iconBgCls: 'bg-zinc-900 border-zinc-700',
-    defaultTitle: 'Você está sem internet',
+    defaultTitleKey: 'error.offlineTitle',
   },
   room: {
-    badge: 'Aviso da sala',
+    badgeKey: 'error.roomBadge',
     borderCls: 'border-red-900/60',
     iconBgCls: 'bg-red-950/70 border-red-800/70',
-    defaultTitle: 'Não foi possível continuar na call',
+    defaultTitleKey: 'error.roomTitle',
   },
   generic: {
-    badge: 'Erro',
+    badgeKey: 'error.genericBadge',
     borderCls: 'border-red-900/60',
     iconBgCls: 'bg-red-950/70 border-red-800/70',
-    defaultTitle: 'Ops! Ocorreu um erro',
+    defaultTitleKey: 'error.genericTitle',
   },
 };
 
@@ -70,13 +76,15 @@ export function ErrorScreen({
   title,
   message,
   actionUrl,
-  actionLabel = 'Abrir em nova aba',
+  actionLabel,
   onDismiss,
   onReload,
   onGoHome,
 }: ErrorScreenProps) {
+  const { t } = useI18n();
   const meta = STATUS_META[statusCode] || STATUS_META.generic;
-  const resolvedTitle = title || meta.defaultTitle;
+  const resolvedTitle = title || t(meta.defaultTitleKey);
+  const resolvedActionLabel = actionLabel || t('error.openNewTab');
 
   const renderIcon = () => {
     if (statusCode === 404) {
@@ -99,28 +107,28 @@ export function ErrorScreen({
       aria-labelledby="error-screen-title"
     >
       <div
-        className={`w-full max-w-md rounded-2xl bg-[#0D0E13] border ${meta.borderCls} p-6 sm:p-8 shadow-2xl text-center space-y-5`}
+        className={`w-full max-w-md rounded-lg bg-[#0D0E13] border ${meta.borderCls} p-6 sm:p-8 shadow-xl text-center space-y-5`}
       >
         <div className="flex items-center justify-center gap-3">
           <img
             src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
-            alt="Logotipo do gang rec"
+            alt="gang rec logo"
             width={40}
             height={40}
             decoding="async"
             referrerPolicy="no-referrer"
-            className="h-10 w-10 rounded-lg object-cover shrink-0"
+            className="h-10 w-10 rounded-md object-cover shrink-0"
           />
           <span className="font-display font-bold text-lg text-white">gang rec</span>
         </div>
 
-        <div className={`mx-auto w-14 h-14 rounded-2xl border flex items-center justify-center ${meta.iconBgCls}`}>
+        <div className={`mx-auto w-14 h-14 rounded-lg border flex items-center justify-center ${meta.iconBgCls}`}>
           {renderIcon()}
         </div>
 
         <div className="space-y-2">
           <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
-            {meta.badge}
+            {t(meta.badgeKey)}
           </div>
           <h1
             id="error-screen-title"
@@ -139,10 +147,10 @@ export function ErrorScreen({
               href={actionUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors"
             >
               <ExternalLink className="w-4 h-4" />
-              <span>{actionLabel}</span>
+              <span>{resolvedActionLabel}</span>
             </a>
           )}
 
@@ -150,14 +158,14 @@ export function ErrorScreen({
             <button
               type="button"
               onClick={onDismiss}
-              className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+              className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md text-sm font-semibold transition-colors ${
                 actionUrl
                   ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
                   : 'bg-white text-black hover:bg-zinc-200'
               }`}
             >
               <X className="w-4 h-4" />
-              <span>Entendi</span>
+              <span>{t('common.understood')}</span>
             </button>
           )}
 
@@ -165,14 +173,14 @@ export function ErrorScreen({
             <button
               type="button"
               onClick={onGoHome}
-              className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+              className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md text-sm font-semibold transition-colors ${
                 statusCode === 404 && !onDismiss
                   ? 'bg-white text-black hover:bg-zinc-200'
                   : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700 font-medium'
               }`}
             >
               <Home className="w-4 h-4" />
-              <span>Voltar ao início</span>
+              <span>{t('common.goHome')}</span>
             </button>
           )}
 
@@ -180,10 +188,10 @@ export function ErrorScreen({
             <button
               type="button"
               onClick={onReload}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition-colors"
             >
               <RefreshCw className="w-4 h-4" />
-              <span>Recarregar página</span>
+              <span>{t('common.reload')}</span>
             </button>
           )}
         </div>
@@ -197,6 +205,24 @@ interface ErrorBoundaryState {
   errorMessage: string;
 }
 
+function getBoundaryFallbackMessage(): { title: string; fallbackMsg: string } {
+  try {
+    const lang = localStorage.getItem('gangrec_language_v1');
+    if (lang === 'en') {
+      return {
+        title: 'Unexpected application error',
+        fallbackMsg: 'Unexpected UI error on gang rec.',
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    title: 'Erro inesperado no aplicativo',
+    fallbackMsg: 'Erro inesperado na interface do gang rec.',
+  };
+}
+
 export class AppErrorBoundary extends Component<
   { children: ReactNode },
   ErrorBoundaryState
@@ -207,10 +233,10 @@ export class AppErrorBoundary extends Component<
   };
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    const { fallbackMsg } = getBoundaryFallbackMessage();
     return {
       hasError: true,
-      errorMessage:
-        error?.message || 'Erro inesperado na interface do gang rec.',
+      errorMessage: error?.message || fallbackMsg,
     };
   }
 
@@ -220,10 +246,11 @@ export class AppErrorBoundary extends Component<
 
   render() {
     if (this.state.hasError) {
+      const { title } = getBoundaryFallbackMessage();
       return (
         <ErrorScreen
           statusCode={500}
-          title="Erro inesperado no aplicativo"
+          title={title}
           message={this.state.errorMessage}
           onReload={() => window.location.reload()}
           onGoHome={() => {

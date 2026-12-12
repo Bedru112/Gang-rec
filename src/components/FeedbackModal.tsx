@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bug, CheckCircle2, Inbox, Lightbulb, Loader2, Send, X } from 'lucide-react';
+import { useI18n } from '../i18n/LanguageContext';
 import type { AppTheme, BugReportItem, ReportCategory } from '../types/room';
 
 interface FeedbackModalProps {
@@ -23,6 +24,7 @@ export function FeedbackModal({
   authToken = null,
   onClose,
 }: FeedbackModalProps) {
+  const { language, t } = useI18n();
   const [tab, setTab] = useState<'submit' | 'inbox'>('submit');
   const [category, setCategory] = useState<ReportCategory>('bug');
   const [title, setTitle] = useState('');
@@ -34,6 +36,9 @@ export function FeedbackModal({
   const [reports, setReports] = useState<BugReportItem[]>([]);
   const [loadingReports, setLoadingReports] = useState(false);
   const [inboxError, setInboxError] = useState<string | null>(null);
+
+  const dateLocale =
+    language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : language === 'fr' ? 'fr-FR' : 'pt-BR';
 
   const loadReports = useCallback(async () => {
     if (!isAppOwner) return;
@@ -53,16 +58,16 @@ export function FeedbackModal({
         error?: string;
       } | null;
       if (!res.ok) {
-        setInboxError(data?.error || 'Entre com a conta verificada de dono para ler os relatos.');
+        setInboxError(data?.error || t('feedback.ownerRequired'));
         return;
       }
       setReports(Array.isArray(data?.reports) ? data.reports : []);
     } catch {
-      setInboxError('Erro ao carregar os relatos do servidor.');
+      setInboxError(t('feedback.loadError'));
     } finally {
       setLoadingReports(false);
     }
-  }, [authToken, isAppOwner]);
+  }, [authToken, isAppOwner, t]);
 
   useEffect(() => {
     if (isOpen && tab === 'inbox' && isAppOwner) {
@@ -78,11 +83,11 @@ export function FeedbackModal({
     const cleanTitle = title.trim();
     const cleanDesc = description.trim();
     if (cleanTitle.length < 3) {
-      setSubmitError('Escreva um título curto com pelo menos 3 letras.');
+      setSubmitError(t('feedback.titleTooShort'));
       return;
     }
     if (cleanDesc.length < 5) {
-      setSubmitError('Descreva o problema ou sugestão com mais detalhes.');
+      setSubmitError(t('feedback.descTooShort'));
       return;
     }
 
@@ -104,7 +109,7 @@ export function FeedbackModal({
           category,
           title: cleanTitle,
           description: cleanDesc,
-          authorNick: authorNick || 'Convidado',
+          authorNick: authorNick || t('common.guest'),
           authorUserCode: authorUserCode || 'GR-0000',
           theme,
           roomId,
@@ -112,14 +117,14 @@ export function FeedbackModal({
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!res.ok || !data?.ok) {
-        setSubmitError(data?.error || 'Não foi possível enviar o relato agora.');
+        setSubmitError(data?.error || t('feedback.submitFailed'));
         return;
       }
       setSubmittedOk(true);
       setTitle('');
       setDescription('');
     } catch {
-      setSubmitError('Sem conexão com o servidor para enviar o relato.');
+      setSubmitError(t('feedback.networkError'));
     } finally {
       setSubmitting(false);
     }
@@ -127,15 +132,19 @@ export function FeedbackModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="feedback-modal-title"
+      onClick={onClose}
     >
-      <div className="w-full max-w-lg max-h-[88dvh] rounded-2xl bg-[#0D0E13] border border-zinc-800 shadow-2xl flex flex-col overflow-hidden">
-        <div className="px-5 py-4 border-b border-zinc-800/80 flex items-center justify-between gap-3">
+      <div
+        className="w-full max-w-lg max-h-[88dvh] rounded-lg bg-[#0D0E13] border border-zinc-800 shadow-xl flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-5 py-4 border-b border-zinc-800/80 bg-[#0A0B0F] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-md bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
               <Bug className="w-4 h-4 text-amber-400" />
             </div>
             <div className="min-w-0">
@@ -143,10 +152,10 @@ export function FeedbackModal({
                 id="feedback-modal-title"
                 className="text-base font-display font-bold text-white truncate"
               >
-                Reportar bug ou melhoria
+                {t('feedback.title')}
               </h2>
               <p className="text-xs text-zinc-400 truncate">
-                Ajude o gang rec a ficar mais liso e sem travamentos.
+                {t('feedback.subtitle')}
               </p>
             </div>
           </div>
@@ -154,15 +163,15 @@ export function FeedbackModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
-            aria-label="Fechar janela de relato"
+            className="p-2 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
+            aria-label={t('feedback.closeAria')}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {isAppOwner && (
-          <div className="px-5 pt-3 border-b border-zinc-800/80 flex items-center gap-2">
+          <div className="px-5 pt-2.5 border-b border-zinc-800/80 bg-[#070709] flex items-center gap-2">
             <button
               type="button"
               onClick={() => setTab('submit')}
@@ -173,7 +182,7 @@ export function FeedbackModal({
               }`}
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Enviar relato</span>
+              <span>{t('feedback.tabSubmit')}</span>
             </button>
             <button
               type="button"
@@ -185,7 +194,7 @@ export function FeedbackModal({
               }`}
             >
               <Inbox className="w-3.5 h-3.5" />
-              <span>Recebidos (Dono)</span>
+              <span>{t('feedback.tabInbox')}</span>
             </button>
           </div>
         )}
@@ -196,21 +205,21 @@ export function FeedbackModal({
               {loadingReports ? (
                 <div className="py-10 flex items-center justify-center gap-2 text-xs text-zinc-400">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Carregando relatos...</span>
+                  <span>{t('feedback.loading')}</span>
                 </div>
               ) : inboxError ? (
-                <div className="p-4 rounded-xl bg-red-950/30 border border-red-900/50 text-xs text-red-300">
+                <div className="p-4 rounded-md bg-red-950/30 border border-red-900/50 text-xs text-red-300">
                   {inboxError}
                 </div>
               ) : reports.length === 0 ? (
                 <div className="py-10 text-center text-xs text-zinc-500">
-                  Nenhum bug ou sugestão enviado ainda.
+                  {t('feedback.empty')}
                 </div>
               ) : (
                 reports.map((item) => (
                   <div
                     key={item.id}
-                    className="p-3.5 rounded-xl bg-[#070709] border border-zinc-800 space-y-1.5"
+                    className="p-3.5 rounded-md bg-[#070709] border border-zinc-800 space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span
@@ -218,10 +227,10 @@ export function FeedbackModal({
                           item.category === 'bug' ? 'text-red-400' : 'text-emerald-400'
                         }`}
                       >
-                        {item.category === 'bug' ? 'Bug' : 'Melhoria'}
+                        {item.category === 'bug' ? t('feedback.bugBadge') : t('feedback.improvementBadge')}
                       </span>
                       <span className="text-[11px] font-mono text-zinc-500">
-                        {new Date(item.createdAt).toLocaleString('pt-BR', {
+                        {new Date(item.createdAt).toLocaleString(dateLocale, {
                           day: '2-digit',
                           month: '2-digit',
                           hour: '2-digit',
@@ -234,8 +243,8 @@ export function FeedbackModal({
                       {item.description}
                     </p>
                     <div className="text-[11px] text-zinc-500 pt-1">
-                      {item.authorNick} · <span className="font-mono">{item.authorUserCode}</span> · tema {item.theme}
-                      {item.roomId ? ` · sala ${item.roomId}` : ''}
+                      {item.authorNick} · <span className="font-mono">{item.authorUserCode}</span> · {t('feedback.themeLabel')} {item.theme}
+                      {item.roomId ? ` · ${t('feedback.roomLabel')} ${item.roomId}` : ''}
                     </div>
                   </div>
                 ))
@@ -243,60 +252,60 @@ export function FeedbackModal({
             </div>
           ) : submittedOk ? (
             <div className="py-6 text-center space-y-4">
-              <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-950/60 border border-emerald-700/50 flex items-center justify-center">
+              <div className="mx-auto w-12 h-12 rounded-lg bg-emerald-950/60 border border-emerald-700/50 flex items-center justify-center">
                 <CheckCircle2 className="w-6 h-6 text-emerald-400" />
               </div>
               <div className="space-y-1">
                 <h3 className="text-base font-display font-bold text-white">
-                  Relato enviado com sucesso!
+                  {t('feedback.successTitle')}
                 </h3>
                 <p className="text-xs text-zinc-400">
-                  Obrigado por ajudar o gang rec. Sua mensagem já foi salva para revisão.
+                  {t('feedback.successDesc')}
                 </p>
               </div>
               <div className="flex items-center justify-center gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setSubmittedOk(false)}
-                  className="px-4 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition-colors"
+                  className="px-4 py-2 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition-colors"
                 >
-                  Enviar outro
+                  {t('feedback.sendAnother')}
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors"
+                  className="px-4 py-2 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors"
                 >
-                  Fechar
+                  {t('common.close')}
                 </button>
               </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#070709] border border-zinc-800">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-md bg-[#070709] border border-zinc-800">
                 <button
                   type="button"
                   onClick={() => setCategory('bug')}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-[5px] text-xs font-semibold transition-colors ${
                     category === 'bug'
                       ? 'bg-white text-black'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   <Bug className="w-3.5 h-3.5" />
-                  <span>Reportar Bug</span>
+                  <span>{t('feedback.reportBugBtn')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setCategory('melhoria')}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-[5px] text-xs font-semibold transition-colors ${
                     category === 'melhoria'
                       ? 'bg-white text-black'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   <Lightbulb className="w-3.5 h-3.5" />
-                  <span>Sugerir Melhoria</span>
+                  <span>{t('feedback.suggestImprovementBtn')}</span>
                 </button>
               </div>
 
@@ -305,7 +314,7 @@ export function FeedbackModal({
                   htmlFor="feedback-title"
                   className="block text-xs font-medium text-zinc-400 mb-1.5"
                 >
-                  Resumo curto
+                  {t('feedback.shortSummaryLabel')}
                 </label>
                 <input
                   id="feedback-title"
@@ -318,10 +327,10 @@ export function FeedbackModal({
                   maxLength={80}
                   placeholder={
                     category === 'bug'
-                      ? 'Ex: Tela compartilhada ficou preta ao dar Alt+Tab'
-                      : 'Ex: Adicionar atalho para mutar o microfone'
+                      ? t('feedback.bugPlaceholder')
+                      : t('feedback.improvementPlaceholder')
                   }
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500"
+                  className="w-full px-3.5 py-2.5 rounded-md bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500"
                 />
               </div>
 
@@ -331,7 +340,7 @@ export function FeedbackModal({
                     htmlFor="feedback-desc"
                     className="block text-xs font-medium text-zinc-400"
                   >
-                    Detalhes
+                    {t('feedback.detailsLabel')}
                   </label>
                   <span className="text-[11px] font-mono text-zinc-600">
                     {description.length}/1000
@@ -346,8 +355,8 @@ export function FeedbackModal({
                   }}
                   maxLength={1000}
                   rows={4}
-                  placeholder="Explique o que aconteceu, em qual aparelho/navegador ou como essa ideia pode ajudar nas calls..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 resize-none"
+                  placeholder={t('feedback.detailsPlaceholder')}
+                  className="w-full px-3.5 py-2.5 rounded-md bg-[#070709] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 resize-none"
                 />
               </div>
 
@@ -357,21 +366,21 @@ export function FeedbackModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                  className="px-4 py-2 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
                 >
-                  Cancelar
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-50"
                 >
                   {submitting ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <Send className="w-3.5 h-3.5" />
                   )}
-                  <span>{submitting ? 'Enviando...' : 'Enviar'}</span>
+                  <span>{submitting ? t('feedback.sending') : t('feedback.send')}</span>
                 </button>
               </div>
             </form>

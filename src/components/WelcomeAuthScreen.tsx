@@ -126,9 +126,7 @@ export function WelcomeAuthScreen({
 
   const handleCreateDiscordClick = () => {
     if (!acceptedTerms) {
-      setTermsError(
-        'Marque a caixinha concordando com os Termos, Privacidade e Cookies antes de criar sua conta.'
-      );
+      setTermsError(t('auth.termsCheckboxError'));
       return;
     }
     setTermsError(null);
@@ -139,9 +137,7 @@ export function WelcomeAuthScreen({
   const handleCreateLocalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!acceptedTerms) {
-      setTermsError(
-        'Marque a caixinha concordando com os Termos, Privacidade e Cookies antes de criar sua conta.'
-      );
+      setTermsError(t('auth.termsCheckboxError'));
       return;
     }
     setTermsError(null);
@@ -150,7 +146,7 @@ export function WelcomeAuthScreen({
     try {
       const res = await onCreateLocalAccount(localNick);
       if (!res.ok) {
-        setLocalError(res.error || 'Não foi possível criar a conta.');
+        setLocalError(res.error || t('auth.createFailed'));
         return;
       }
       setLocalNick('');
@@ -179,12 +175,12 @@ export function WelcomeAuthScreen({
         <Avatar src={QUICK_ACCOUNT_AVATAR} nick={QUICK_ACCOUNT_NICK} size="sm" />
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-xs">
-            <span className="font-semibold text-white">Conta rápida</span>
+            <span className="font-semibold text-white">{t('auth.quickAccountLabel')}</span>
             <span className="text-zinc-600" aria-hidden="true">·</span>
             <span className="font-mono text-zinc-400">{QUICK_ACCOUNT_NICK}</span>
           </div>
           <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
-            Sessão temporária sem amigos, apagada ao sair.
+            {t('auth.quickAccountDesc')}
           </p>
         </div>
       </div>
@@ -196,7 +192,9 @@ export function WelcomeAuthScreen({
       >
         <Ghost className="w-3.5 h-3.5 text-zinc-300" />
         <span>
-          {invitedRoomCode ? `Entrar na ${invitedRoomCode}` : 'Entrar rápido'}
+          {invitedRoomCode
+            ? t('auth.joinQuickRoom', { room: invitedRoomCode })
+            : t('auth.enterQuick')}
         </span>
         <ArrowRight className="w-3.5 h-3.5" />
       </button>
@@ -212,7 +210,10 @@ export function WelcomeAuthScreen({
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400">
             <RefreshCw className="w-3.5 h-3.5 text-zinc-500" />
             <span>
-              Contas salvas ({savedAccounts.length}/{maxSavedAccounts})
+              {t('auth.savedAccountsCount', {
+                count: savedAccounts.length,
+                max: maxSavedAccounts,
+              })}
             </span>
           </span>
           {!atAccountLimit && !showAddAccountForm && (
@@ -226,7 +227,7 @@ export function WelcomeAuthScreen({
               className="inline-flex items-center gap-1 text-xs font-medium text-white hover:text-zinc-300 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Adicionar conta</span>
+              <span>{t('auth.addAccount')}</span>
             </button>
           )}
         </div>
@@ -263,7 +264,7 @@ export function WelcomeAuthScreen({
                         />
                         {isCurrent && (
                           <span className="text-[11px] font-medium text-emerald-400">
-                            · Ativa
+                            · {t('auth.activeBadge')}
                           </span>
                         )}
                       </div>
@@ -277,7 +278,7 @@ export function WelcomeAuthScreen({
                               <span>Discord</span>
                             </>
                           ) : (
-                            <span>Local</span>
+                            <span>{t('auth.localBadge')}</span>
                           )}
                         </span>
                       </div>
@@ -296,17 +297,17 @@ export function WelcomeAuthScreen({
                           {switchingSlotId === slot.slotId ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                           ) : activeSlot ? (
-                            'Trocar'
+                            t('auth.switchBtn')
                           ) : (
-                            'Usar'
+                            t('auth.useBtn')
                           )}
                         </button>
                         <button
                           type="button"
                           onClick={() => onLogout(slot.slotId)}
                           className="p-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-                          title={`Remover ${slot.nick} da lista`}
-                          aria-label={`Remover ${slot.nick} da lista`}
+                          title={t('auth.removeFromListTitle', { nick: slot.nick })}
+                          aria-label={t('auth.removeFromListTitle', { nick: slot.nick })}
                         >
                           <LogOut className="w-3.5 h-3.5" />
                         </button>
@@ -314,8 +315,8 @@ export function WelcomeAuthScreen({
                           type="button"
                           onClick={() => setConfirmDeleteSlotId(slot.slotId)}
                           className="p-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-red-300 hover:border-red-900/60 transition-colors"
-                          title={`Apagar conta ${slot.nick}`}
-                          aria-label={`Apagar conta ${slot.nick}`}
+                          title={t('auth.deleteAccountTitle', { nick: slot.nick })}
+                          aria-label={t('auth.deleteAccountTitle', { nick: slot.nick })}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -327,7 +328,7 @@ export function WelcomeAuthScreen({
                 {isConfirming && !isCurrent && (
                   <div className="mt-2.5 pt-2.5 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] text-red-300">
-                      Apagar esta conta permanentemente?
+                      {t('auth.deleteSlotConfirm')}
                     </span>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -336,7 +337,7 @@ export function WelcomeAuthScreen({
                         disabled={deleting}
                         className="px-2.5 py-1 rounded-md bg-red-600 text-white text-[11px] font-semibold hover:bg-red-500 disabled:opacity-50"
                       >
-                        {deleting ? 'Apagando...' : 'Confirmar'}
+                        {deleting ? t('auth.deleting') : t('auth.confirm')}
                       </button>
                       <button
                         type="button"
@@ -344,7 +345,7 @@ export function WelcomeAuthScreen({
                         disabled={deleting}
                         className="px-2.5 py-1 rounded-md bg-zinc-800 text-zinc-200 text-[11px] hover:bg-zinc-700"
                       >
-                        Cancelar
+                        {t('common.cancel')}
                       </button>
                     </div>
                   </div>
@@ -356,7 +357,7 @@ export function WelcomeAuthScreen({
 
         {atAccountLimit && (
           <p className="text-[11px] text-zinc-500">
-            Limite de {maxSavedAccounts} contas atingido. Saia ou apague uma conta acima para adicionar outra.
+            {t('auth.accountLimitReached', { max: maxSavedAccounts })}
           </p>
         )}
       </div>
@@ -366,11 +367,11 @@ export function WelcomeAuthScreen({
   return (
     <div className="min-h-screen bg-[#070709] text-zinc-100 flex flex-col">
       <header className="border-b border-zinc-800/80 bg-[#070709]">
-        <div className="max-w-5xl mx-auto px-4 h-13 flex items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-4 min-h-14 py-2 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             <img
               src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
-              alt="Logotipo do gang rec"
+              alt="gang rec logo"
               width={28}
               height={28}
               decoding="async"
@@ -457,7 +458,7 @@ export function WelcomeAuthScreen({
                     />
                     <div className="min-w-0 flex-1 space-y-1">
                       <OwnerName
-                        nick={account.nick || discord?.name || 'Convidado'}
+                        nick={account.nick || discord?.name || t('common.guest')}
                         isAppOwner={account.isAppOwner}
                         hasRedName={account.hasRedName}
                         nameColor={account.nameColor}
@@ -476,14 +477,16 @@ export function WelcomeAuthScreen({
                             <span>{discord.name}</span>
                           </span>
                         ) : (
-                          <span>Conta local</span>
+                          <span>{t('auth.localAccount')}</span>
                         )}
                         <span aria-hidden="true">·</span>
                         <span className="inline-flex items-center gap-1">
                           <Users className="w-3 h-3" />
                           <span>
                             {account.friendCodes.length}{' '}
-                            {account.friendCodes.length === 1 ? 'amigo' : 'amigos'}
+                            {account.friendCodes.length === 1
+                              ? t('auth.friendSingular')
+                              : t('auth.friendPlural')}
                           </span>
                         </span>
                       </div>
@@ -527,7 +530,7 @@ export function WelcomeAuthScreen({
                     {confirmDeleteSlotId === activeSlot.slotId && (
                       <div className="rounded-md bg-red-950/35 border border-red-900/60 p-3 space-y-2">
                         <p className="text-xs text-red-200 leading-relaxed">
-                          Tem certeza que deseja apagar esta conta? Código fixo, perfil e amigos serão removidos.
+                          {t('auth.deleteFullConfirm')}
                         </p>
                         <div className="flex items-center gap-2">
                           <button
@@ -541,7 +544,7 @@ export function WelcomeAuthScreen({
                             ) : (
                               <Trash2 className="w-3.5 h-3.5" />
                             )}
-                            <span>Confirmar exclusão</span>
+                            <span>{t('auth.confirmDeleteFull')}</span>
                           </button>
                           <button
                             type="button"
@@ -594,7 +597,10 @@ export function WelcomeAuthScreen({
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>
-                    Voltar para contas ({savedAccounts.length}/{maxSavedAccounts})
+                    {t('auth.backToAccounts', {
+                      count: savedAccounts.length,
+                      max: maxSavedAccounts,
+                    })}
                   </span>
                 </button>
               )}
@@ -604,7 +610,7 @@ export function WelcomeAuthScreen({
                   {hasSavedAccounts ? t('auth.addAnotherAccount') : t('auth.signInOrCreate')}
                 </h1>
                 <p className="text-xs text-zinc-400">
-                  Entre com Discord para salvar na nuvem ou crie uma conta local neste navegador.
+                  {t('auth.signInOrCreateDesc')}
                 </p>
               </div>
 
@@ -663,7 +669,7 @@ export function WelcomeAuthScreen({
                       <Check className="w-3 h-3" />
                     </button>
                     <span className="text-[11px] sm:text-xs text-zinc-300 leading-relaxed">
-                      Li e concordo com os{' '}
+                      {t('auth.termsAgreePrefix')}{' '}
                       <button
                         type="button"
                         onClick={(e) => {
@@ -673,9 +679,9 @@ export function WelcomeAuthScreen({
                         }}
                         className="underline underline-offset-2 text-white hover:text-zinc-300"
                       >
-                        Termos de Uso
+                        {t('auth.termsFull')}
                       </button>
-                      , a{' '}
+                      ,{' '}
                       <button
                         type="button"
                         onClick={(e) => {
@@ -685,9 +691,9 @@ export function WelcomeAuthScreen({
                         }}
                         className="underline underline-offset-2 text-white hover:text-zinc-300"
                       >
-                        Política de Privacidade (LGPD)
+                        {t('auth.termsPrivacyLgpd')}
                       </button>{' '}
-                      e a{' '}
+                      {t('auth.termsAgreeAnd')}{' '}
                       <button
                         type="button"
                         onClick={(e) => {
@@ -697,7 +703,7 @@ export function WelcomeAuthScreen({
                         }}
                         className="underline underline-offset-2 text-white hover:text-zinc-300"
                       >
-                        Política de Cookies
+                        {t('auth.cookiesFull')}
                       </button>
                       .
                     </span>
@@ -709,8 +715,8 @@ export function WelcomeAuthScreen({
 
                   <div className="rounded-md bg-[#070709] border border-zinc-800 p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-white">Conta com Discord</span>
-                      <span className="text-zinc-500">Salva na nuvem</span>
+                      <span className="font-semibold text-white">{t('auth.accountWithDiscord')}</span>
+                      <span className="text-zinc-500">{t('auth.savedInCloud')}</span>
                     </div>
                     <button
                       type="button"
@@ -729,7 +735,7 @@ export function WelcomeAuthScreen({
 
                   <div className="flex items-center gap-3 text-[11px] text-zinc-500">
                     <div className="h-px flex-1 bg-zinc-800" />
-                    <span>ou conta local</span>
+                    <span>{t('auth.orLocalAccount')}</span>
                     <div className="h-px flex-1 bg-zinc-800" />
                   </div>
 
@@ -741,7 +747,7 @@ export function WelcomeAuthScreen({
                       <span className="font-medium text-zinc-200">
                         {t('auth.createLocalHeading')}
                       </span>
-                      <span className="text-[11px] text-zinc-500">Salva só aqui</span>
+                      <span className="text-[11px] text-zinc-500">{t('auth.savedHereOnly')}</span>
                     </div>
 
                     <div className="flex flex-col sm:flex-row gap-2">
@@ -779,7 +785,7 @@ export function WelcomeAuthScreen({
                 <div className="space-y-3">
                   <div className="rounded-md bg-[#070709] border border-zinc-800 p-3.5 space-y-3">
                     <p className="text-xs text-zinc-400 leading-relaxed">
-                      Entre com o Discord usado antes para puxar seu código fixo, perfil e amigos.
+                      {t('auth.loginDiscordDesc')}
                     </p>
 
                     <button
@@ -814,20 +820,23 @@ export function WelcomeAuthScreen({
                 <div className="rounded-md bg-amber-950/30 border border-amber-500/30 p-3 text-[11px] text-amber-100 space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-semibold">
-                      Falta configurar as chaves do Discord no servidor
+                      {t('auth.discordSetupTitle')}
                     </span>
                     <button
                       type="button"
                       onClick={onDismissSetupPrompt}
                       className="text-amber-300 hover:text-white shrink-0"
-                      aria-label="Fechar aviso"
+                      aria-label={t('auth.discordSetupCloseAria')}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                   <p className="text-amber-200/80 leading-relaxed">
-                    Adicione <code className="font-mono bg-black/40 px-1 rounded">DISCORD_CLIENT_ID</code> e{' '}
-                    <code className="font-mono bg-black/40 px-1 rounded">DISCORD_CLIENT_SECRET</code> e registre:
+                    {t('account.discordSetupPrefix')}{' '}
+                    <code className="font-mono bg-black/40 px-1 rounded">
+                      DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET
+                    </code>{' '}
+                    {t('account.discordSetupSuffix')}
                   </p>
                   <div className="font-mono text-[10px] bg-black/50 px-2 py-1 rounded break-all select-all text-zinc-200">
                     {setupPrompt.redirectUri}
@@ -852,7 +861,7 @@ export function WelcomeAuthScreen({
       <footer className="border-t border-zinc-900 py-4 px-5">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-500">
           <span>gang rec by bedru</span>
-          <nav aria-label="Links legais" className="flex flex-wrap items-center justify-center gap-4">
+          <nav aria-label={t('common.legalLinksAria')} className="flex flex-wrap items-center justify-center gap-4">
             <button
               type="button"
               onClick={() => onOpenLegal('privacy')}

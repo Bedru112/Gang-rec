@@ -29,6 +29,7 @@ import {
 } from '../types/room';
 import { Avatar } from './Avatar';
 import { OwnerName } from './OwnerName';
+import { useI18n } from '../i18n/LanguageContext';
 
 export interface ActiveScreenStream {
   owner: Participant;
@@ -87,6 +88,7 @@ const StreamVideo = memo(function StreamVideo({
   onAutoplayBlocked?: () => void;
   onRetrySync?: () => void;
 }) {
+  const { t } = useI18n();
   const internalRef = useRef<HTMLVideoElement | null>(null);
   const ref = videoRefExternal ?? internalRef;
   const onAutoplayBlockedRef = useRef(onAutoplayBlocked);
@@ -228,16 +230,16 @@ const StreamVideo = memo(function StreamVideo({
         }`}
       />
       {showRecoveryOverlay && waitingFrames && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black/70 text-zinc-200 z-10 pointer-events-auto">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black/75 text-zinc-200 z-10 pointer-events-auto">
           <Loader2 className="w-6 h-6 animate-spin text-zinc-300" />
-          <span className="text-xs font-medium">Recebendo quadros do vídeo...</span>
+          <span className="text-xs font-medium">{t('stage.receivingFrames')}</span>
           <button
             type="button"
             onClick={rebindVideoStream}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-medium text-white hover:bg-zinc-800 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-900 border border-zinc-700 text-xs font-medium text-white hover:bg-zinc-800 transition-colors"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span>Atualizar vídeo</span>
+            <span>{t('stage.refreshVideo')}</span>
           </button>
         </div>
       )}
@@ -300,6 +302,7 @@ export const MediaStage = memo(function MediaStage({
   liteVisualMode = false,
   onOpenSettings,
 }: MediaStageProps) {
+  const { t } = useI18n();
   const [selectedOwnerId, setSelectedOwnerId] = useState<string | null>(null);
   const [volume, setVolume] = useState(0.85);
   const [isMuted, setIsMuted] = useState(false);
@@ -556,12 +559,12 @@ export const MediaStage = memo(function MediaStage({
           : 'grid-cols-2 lg:grid-cols-3';
 
     return (
-      <div className="flex-1 min-h-0 rounded-2xl border border-zinc-800/80 bg-[#0B0C10] p-4 flex flex-col gap-3 overflow-y-auto">
+      <div className="flex-1 min-h-0 rounded-lg border border-zinc-800/80 bg-[#0A0B0F] p-4 flex flex-col gap-3 overflow-y-auto">
         <div className={`flex-1 grid ${gridCols} gap-3 auto-rows-fr min-h-0`}>
           {cameraStreams.map((cam) => (
             <div
               key={cam.owner.id}
-              className="gang-video-stage relative rounded-xl overflow-hidden bg-black border border-zinc-800 min-h-[200px]"
+              className="gang-video-stage relative rounded-lg overflow-hidden bg-black border border-zinc-800 min-h-[200px]"
             >
               <StreamVideo
                 key={cam.stream.id}
@@ -574,7 +577,7 @@ export const MediaStage = memo(function MediaStage({
               <div className="gang-video-overlay absolute inset-x-0 bottom-0 px-3 py-2 bg-gradient-to-t from-black/85 via-black/40 to-transparent flex items-center gap-2">
                 <Avatar src={cam.owner.avatar} nick={cam.owner.nick} size="xs" />
                 <OwnerName
-                  nick={cam.isLocal ? `${cam.owner.nick} (você)` : cam.owner.nick}
+                  nick={cam.isLocal ? `${cam.owner.nick} ${t('room.you')}` : cam.owner.nick}
                   isAppOwner={cam.owner.isAppOwner}
                   hasRedName={cam.owner.hasRedName}
                   nameColor={cam.owner.nameColor}
@@ -594,28 +597,28 @@ export const MediaStage = memo(function MediaStage({
   // Empty state: no screen share and no camera active
   if (!spotlight) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center rounded-2xl border border-zinc-800/80 bg-[#0B0C10] p-6 text-center">
+      <div className="flex-1 flex flex-col items-center justify-center rounded-lg border border-zinc-800/80 bg-[#0A0B0F] p-6 text-center">
         <div className="max-w-lg w-full space-y-6">
-          <div className="mx-auto w-20 h-20 rounded-2xl flex items-center justify-center overflow-hidden">
+          <div className="mx-auto w-20 h-20 rounded-lg flex items-center justify-center overflow-hidden">
             <img
               src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
-              alt="Logotipo do gang rec"
+              alt="gang rec"
               width={80}
               height={80}
               decoding="async"
               referrerPolicy="no-referrer"
-              className="w-20 h-20 rounded-2xl object-cover"
+              className="w-20 h-20 rounded-lg object-cover"
             />
           </div>
 
           <div className="space-y-2">
             <h2 className="text-xl font-display font-semibold text-white">
-              Nenhuma tela ou câmera ativa
+              {t('stage.emptyTitle')}
             </h2>
             <p className="text-sm text-zinc-400 leading-relaxed">
               {participantCount <= 1
-                ? `Sala ${roomId} aberta. Convide seus amigos pelo código ou link, ou comece a transmitir sua tela ou câmera.`
-                : `${participantCount} pessoas na call ${roomId}. Compartilhe a tela do seu PC ou ligue sua câmera abaixo.`}
+                ? t('stage.emptyDescAlone', { roomId })
+                : t('stage.emptyDescGroup', { count: participantCount, roomId })}
             </p>
           </div>
 
@@ -625,19 +628,19 @@ export const MediaStage = memo(function MediaStage({
                 href={openTabUrl ?? inviteUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors whitespace-nowrap"
               >
                 <ExternalLink className="w-4 h-4" />
-                Abrir em nova aba para compartilhar tela
+                {t('stage.openNewTabShare')}
               </a>
             ) : (
               <button
                 type="button"
                 onClick={onStartShare}
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors whitespace-nowrap"
               >
                 <MonitorUp className="w-4 h-4" />
-                Compartilhar tela (
+                {t('room.shareScreen')} (
                 {qualityPreset === '1080p60'
                   ? '1080p 60fps'
                   : qualityPreset === '1080p30'
@@ -654,19 +657,19 @@ export const MediaStage = memo(function MediaStage({
             <button
               type="button"
               onClick={onToggleCamera}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 font-medium text-sm hover:bg-zinc-800 transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-200 font-medium text-sm hover:bg-zinc-800 transition-colors whitespace-nowrap"
             >
               <Video className="w-4 h-4" />
-              Ligar câmera
+              {t('stage.turnOnCamera')}
             </button>
 
             <button
               type="button"
               onClick={handleCopyInvite}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 font-medium text-sm hover:bg-zinc-800 transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-200 font-medium text-sm hover:bg-zinc-800 transition-colors whitespace-nowrap"
             >
               {copiedInvite ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-              {copiedInvite ? 'Link copiado' : 'Copiar link'}
+              {copiedInvite ? t('room.linkCopied') : t('room.copyLink')}
             </button>
           </div>
 
@@ -674,27 +677,27 @@ export const MediaStage = memo(function MediaStage({
             href="https://discord.gg/R7zMxnQjb"
             target="_blank"
             rel="noopener noreferrer"
-            className="group max-w-md mx-auto w-full rounded-xl bg-black border border-zinc-800/90 hover:border-zinc-600 px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors"
+            className="group max-w-md mx-auto w-full rounded-lg bg-black border border-zinc-800/90 hover:border-zinc-600 px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
               <img
                 src="/assets/gang_server_banner.png"
-                alt="Banner oficial do servidor GANG no Discord"
+                alt="GANG Discord"
                 loading="lazy"
                 decoding="async"
-                className="h-10 w-18 object-contain rounded-lg bg-black gang-keep-black shrink-0"
+                className="h-10 w-18 object-contain rounded-md bg-black gang-keep-black shrink-0"
               />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-white truncate">
-                  Entre no servidor GANG
+                  {t('stage.joinGangDiscord')}
                 </div>
                 <div className="text-[11px] font-mono text-zinc-400 truncate">
                   discord.gg/R7zMxnQjb
                 </div>
               </div>
             </div>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#5865F2] group-hover:bg-[#4752C4] text-white text-[11px] font-semibold transition-colors shrink-0">
-              <span>Entrar</span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#5865F2] group-hover:bg-[#4752C4] text-white text-[11px] font-semibold transition-colors shrink-0">
+              <span>{t('common.enter')}</span>
               <ExternalLink className="w-3 h-3" />
             </span>
           </a>
@@ -715,39 +718,41 @@ export const MediaStage = memo(function MediaStage({
     <div className="flex-1 flex flex-col gap-3 min-h-0">
       <div
         ref={stageRef}
-        className="gang-video-stage relative flex-1 min-h-[240px] sm:min-h-[300px] rounded-2xl overflow-hidden bg-black border border-zinc-800/90 flex flex-col"
+        className="gang-video-stage relative flex-1 min-h-[240px] sm:min-h-[300px] rounded-lg overflow-hidden bg-black border border-zinc-800/90 flex flex-col"
       >
         <div className="flex-1 min-h-0 relative flex items-center justify-center">
           {spotlight.isLocal && hideSelfPreview && !forceShowSelfPreview ? (
             <div className="gang-keep-black w-full h-full bg-[#090A0F] flex flex-col items-center justify-center p-6 text-center gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 flex items-center justify-center">
-                <MonitorUp className="w-6 h-6 text-emerald-400" />
+              <div className="w-12 h-12 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center">
+                <MonitorUp className="w-6 h-6 text-zinc-200" />
               </div>
               <div className="space-y-1 max-w-md">
                 <h3 className="text-sm sm:text-base font-display font-semibold text-white">
-                  Sua tela está sendo transmitida ao vivo
+                  {t('stage.selfPreviewHiddenTitle')}
                 </h3>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  A prévia espelhada está oculta para economizar placa de vídeo e evitar travamentos no seu PC ({spotlight.owner.screenQuality || qualityPreset}).
+                  {t('stage.selfPreviewHiddenDesc', {
+                    quality: spotlight.owner.screenQuality || qualityPreset,
+                  })}
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={() => setForceShowSelfPreview(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-medium text-white hover:bg-zinc-800 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-zinc-900 border border-zinc-700 text-xs font-medium text-white hover:bg-zinc-800 transition-colors"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>Mostrar prévia</span>
+                  <span>{t('stage.showPreview')}</span>
                 </button>
                 {onOpenSettings && (
                   <button
                     type="button"
                     onClick={onOpenSettings}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-900 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#070709] border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-900 transition-colors"
                   >
                     <Settings className="w-3.5 h-3.5" />
-                    <span>Configurações</span>
+                    <span>{t('common.settings')}</span>
                   </button>
                 )}
               </div>
@@ -810,35 +815,35 @@ export const MediaStage = memo(function MediaStage({
             <button
               type="button"
               onClick={handleUnlockMobileAudio}
-              className="absolute top-3 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white text-black text-xs font-semibold shadow-xl hover:bg-zinc-200 transition-colors"
+              className="absolute top-3 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-2 px-4 py-2 rounded-md bg-white text-black text-xs font-semibold shadow-xl hover:bg-zinc-200 transition-colors"
             >
               <Volume2 className="w-4 h-4" />
-              <span>Toque para ativar o som da tela</span>
+              <span>{t('stage.tapForSound')}</span>
             </button>
           )}
         </div>
 
-        <div className="gang-stage-controls px-4 py-2.5 bg-[#0B0C10]/95 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+        <div className="gang-stage-controls px-4 py-2.5 bg-[#0A0B0F] border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Avatar src={spotlight.owner.avatar} nick={spotlight.owner.nick} size="xs" />
             <div className="min-w-0">
               <div className="flex items-center gap-2 min-w-0">
                 {spotlight.isLocal ? (
                   <span className="inline-flex items-center gap-2 text-sm font-medium text-white truncate">
-                    <span>Sua tela (prévia)</span>
+                    <span>{t('stage.yourScreenPreview')}</span>
                     {hideSelfPreview && forceShowSelfPreview && (
                       <button
                         type="button"
                         onClick={() => setForceShowSelfPreview(false)}
-                        className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-700 text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                        className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
                       >
-                        Ocultar prévia
+                        {t('stage.hidePreview')}
                       </button>
                     )}
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-sm font-medium text-white min-w-0">
-                    <span className="shrink-0">Tela de</span>
+                    <span className="shrink-0">{t('stage.screenOf')}</span>
                     <OwnerName
                       nick={spotlight.owner.nick}
                       isAppOwner={spotlight.owner.isAppOwner}
@@ -860,15 +865,15 @@ export const MediaStage = memo(function MediaStage({
                 )}
                 {!spotlightHasAudio && (
                   <span
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-400"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-400"
                     title={
                       spotlight.isLocal
-                        ? 'Sua transmissão está sem áudio do sistema/janela'
-                        : `${spotlight.owner.nick} compartilhou a tela sem áudio`
+                        ? t('stage.noAudioLocalTitle')
+                        : t('stage.noAudioRemoteTitle', { nick: spotlight.owner.nick })
                     }
                   >
                     <VolumeX className="w-3 h-3 text-zinc-500" />
-                    <span>Sem áudio</span>
+                    <span>{t('stage.noAudio')}</span>
                   </span>
                 )}
               </div>
@@ -879,11 +884,11 @@ export const MediaStage = memo(function MediaStage({
             <div className="flex items-center gap-1.5 max-w-full">
               {reactionsEnabled ? (
                 <div
-                  className={`flex items-center gap-1 px-2 py-1 rounded-xl bg-zinc-900/90 border border-zinc-800/90 overflow-x-auto max-w-full transition-opacity ${
+                  className={`flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900/90 border border-zinc-800/90 overflow-x-auto max-w-full transition-opacity ${
                     isReactionCoolingDown ? 'opacity-55' : 'opacity-100'
                   }`}
                   role="group"
-                  aria-label="Reações na tela compartilhada"
+                  aria-label={t('stage.reactionsAria')}
                 >
                   {SCREEN_REACTION_EMOJIS.map((emoji) => (
                     <button
@@ -893,29 +898,29 @@ export const MediaStage = memo(function MediaStage({
                       onClick={() => onSendReaction(emoji, spotlight.owner.id)}
                       title={
                         isReactionCoolingDown
-                          ? 'Aguarde um instante para reagir de novo'
-                          : `Reagir com ${emoji}`
+                          ? t('stage.waitReact')
+                          : t('stage.reactWith', { emoji })
                       }
-                      aria-label={`Reagir com ${emoji}`}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-base hover:bg-zinc-800 hover:scale-125 active:scale-95 disabled:hover:scale-100 disabled:cursor-not-allowed transition-transform cursor-pointer select-none"
+                      aria-label={t('stage.reactWith', { emoji })}
+                      className="w-7 h-7 rounded flex items-center justify-center text-base hover:bg-zinc-800 hover:scale-125 active:scale-95 disabled:hover:scale-100 disabled:cursor-not-allowed transition-transform cursor-pointer select-none"
                     >
                       {emoji}
                     </button>
                   ))}
                 </div>
               ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-400">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-400">
                   <Lock className="w-3 h-3 shrink-0" />
-                  <span>Reações travadas</span>
+                  <span>{t('stage.reactionsLocked')}</span>
                 </span>
               )}
 
               <button
                 type="button"
                 onClick={() => setShowReactions((v) => !v)}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-                title={showReactions ? 'Ocultar emojis na minha tela' : 'Mostrar emojis na minha tela'}
-                aria-label={showReactions ? 'Ocultar reações' : 'Mostrar reações'}
+                className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                title={showReactions ? t('stage.hideReactions') : t('stage.showReactions')}
+                aria-label={showReactions ? t('stage.hideReactions') : t('stage.showReactions')}
               >
                 {showReactions ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-amber-400" />}
               </button>
@@ -924,20 +929,20 @@ export const MediaStage = memo(function MediaStage({
                 <button
                   type="button"
                   onClick={() => onToggleReactionsEnabled(!reactionsEnabled)}
-                  className={`p-1.5 rounded-lg transition-colors ${
+                  className={`p-1.5 rounded-md transition-colors ${
                     reactionsEnabled
                       ? 'text-zinc-400 hover:text-white hover:bg-zinc-800'
                       : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                   }`}
                   title={
                     reactionsEnabled
-                      ? 'Anfitrião: bloquear reações de emoji na sala'
-                      : 'Anfitrião: liberar reações de emoji na sala'
+                      ? t('stage.hostLockReactions')
+                      : t('stage.hostUnlockReactions')
                   }
                   aria-label={
                     reactionsEnabled
-                      ? 'Bloquear reações na sala'
-                      : 'Liberar reações na sala'
+                      ? t('stage.hostLockReactions')
+                      : t('stage.hostUnlockReactions')
                   }
                 >
                   {reactionsEnabled ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
@@ -952,15 +957,15 @@ export const MediaStage = memo(function MediaStage({
                 <button
                   type="button"
                   onClick={() => setIsMuted((m) => !m)}
-                  className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                  className="p-1.5 rounded-md text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
                   title={
                     isDeafened
-                      ? 'Seu fone está mutado'
+                      ? t('stage.headphoneMutedTooltip')
                       : isMuted
-                        ? 'Ativar áudio da tela'
-                        : 'Silenciar áudio da tela'
+                        ? t('stage.unmuteScreenAudio')
+                        : t('stage.muteScreenAudio')
                   }
-                  aria-label={isMuted || isDeafened ? 'Ativar áudio da tela' : 'Silenciar áudio da tela'}
+                  aria-label={isMuted || isDeafened ? t('stage.unmuteScreenAudio') : t('stage.muteScreenAudio')}
                 >
                   {isMuted || isDeafened || volume === 0 ? (
                     <VolumeX className="w-4 h-4 text-zinc-400" />
@@ -979,7 +984,7 @@ export const MediaStage = memo(function MediaStage({
                     setVolume(val);
                     if (val > 0 && isMuted) setIsMuted(false);
                   }}
-                  aria-label="Volume do áudio da tela"
+                  aria-label={t('stage.screenVolumeAria')}
                   className="w-20 accent-white cursor-pointer"
                 />
               </div>
@@ -988,12 +993,12 @@ export const MediaStage = memo(function MediaStage({
             <button
               type="button"
               onClick={handleToggleClipRecord}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                 isRecordingClip
                   ? 'bg-red-600/20 text-red-400 border border-red-500/40 hover:bg-red-600/30'
                   : 'text-zinc-300 hover:text-white hover:bg-zinc-800'
               }`}
-              title={isRecordingClip ? 'Parar gravação e baixar clipe' : 'Gravar clipe local (.webm)'}
+              title={isRecordingClip ? t('stage.stopAndDownloadClip') : t('stage.recordClip')}
             >
               {isRecordingClip ? (
                 <>
@@ -1003,7 +1008,7 @@ export const MediaStage = memo(function MediaStage({
               ) : (
                 <>
                   <CircleDot className="w-3.5 h-3.5 text-red-500" />
-                  <span>Gravar clipe</span>
+                  <span>{t('stage.recordClip')}</span>
                 </>
               )}
             </button>
@@ -1012,7 +1017,7 @@ export const MediaStage = memo(function MediaStage({
               <button
                 type="button"
                 onClick={handleTogglePiP}
-                className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                className="p-1.5 rounded-md text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
                 title="Picture-in-Picture"
                 aria-label="Picture-in-Picture"
               >
@@ -1023,9 +1028,9 @@ export const MediaStage = memo(function MediaStage({
             <button
               type="button"
               onClick={handleToggleFullscreen}
-              className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
-              title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
-              aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+              className="p-1.5 rounded-md text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+              title={isFullscreen ? t('stage.exitFullscreen') : t('stage.fullscreen')}
+              aria-label={isFullscreen ? t('stage.exitFullscreen') : t('stage.fullscreen')}
             >
               {isFullscreen ? (
                 <Minimize2 className="w-4 h-4" />
@@ -1048,7 +1053,7 @@ export const MediaStage = memo(function MediaStage({
                   key={`screen-${item.owner.id}`}
                   type="button"
                   onClick={() => setSelectedOwnerId(item.owner.id)}
-                  className={`gang-video-stage relative w-44 h-24 rounded-xl overflow-hidden border transition-colors shrink-0 bg-black text-left ${
+                  className={`gang-video-stage relative w-44 h-24 rounded-lg overflow-hidden border transition-colors shrink-0 bg-black text-left ${
                     active
                       ? 'border-white ring-1 ring-white'
                       : 'border-zinc-800 hover:border-zinc-600'
@@ -1058,14 +1063,14 @@ export const MediaStage = memo(function MediaStage({
                     <div className="gang-keep-black w-full h-full bg-[#0E1016] flex flex-col items-center justify-center gap-1 pb-4">
                       <Monitor className="w-4 h-4 text-zinc-300" />
                       <span className="text-[10px] font-medium text-zinc-400">
-                        Em destaque
+                        {t('stage.spotlight')}
                       </span>
                     </div>
                   ) : liteVisualMode || (item.isLocal && hideSelfPreview && !forceShowSelfPreview) ? (
-                    <div className="gang-keep-black w-full h-full bg-[#0B0C10] flex flex-col items-center justify-center gap-1 pb-4">
+                    <div className="gang-keep-black w-full h-full bg-[#0A0B0F] flex flex-col items-center justify-center gap-1 pb-4">
                       <MonitorUp className="w-4 h-4 text-zinc-400" />
                       <span className="text-[10px] font-medium text-zinc-400">
-                        Clique para assistir
+                        {t('stage.clickToWatch')}
                       </span>
                     </div>
                   ) : (
@@ -1074,7 +1079,7 @@ export const MediaStage = memo(function MediaStage({
                   <div className="gang-video-overlay absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/90 via-black/60 to-transparent flex items-center gap-1.5">
                     <Avatar src={item.owner.avatar} nick={item.owner.nick} size="xs" />
                     <OwnerName
-                      nick={item.isLocal ? 'Sua tela' : item.owner.nick}
+                      nick={item.isLocal ? t('stage.yourScreen') : item.owner.nick}
                       isAppOwner={item.owner.isAppOwner}
                       hasRedName={item.owner.hasRedName}
                       nameColor={item.owner.nameColor}
@@ -1091,7 +1096,7 @@ export const MediaStage = memo(function MediaStage({
           {cameraStreams.map((cam) => (
             <div
               key={`cam-${cam.owner.id}`}
-              className="gang-video-stage relative w-40 h-24 rounded-xl overflow-hidden border border-zinc-800 shrink-0 bg-black"
+              className="gang-video-stage relative w-40 h-24 rounded-lg overflow-hidden border border-zinc-800 shrink-0 bg-black"
             >
               <StreamVideo
                 key={cam.stream.id}
@@ -1104,7 +1109,7 @@ export const MediaStage = memo(function MediaStage({
               <div className="gang-video-overlay absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/90 via-black/60 to-transparent flex items-center gap-1.5">
                 <Avatar src={cam.owner.avatar} nick={cam.owner.nick} size="xs" />
                 <OwnerName
-                  nick={cam.isLocal ? 'Sua câmera' : cam.owner.nick}
+                  nick={cam.isLocal ? t('stage.yourCamera') : cam.owner.nick}
                   isAppOwner={cam.owner.isAppOwner}
                   hasRedName={cam.owner.hasRedName}
                   nameColor={cam.owner.nameColor}

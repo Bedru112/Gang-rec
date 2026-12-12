@@ -52,6 +52,7 @@ interface SettingsModalProps {
   onChangeTheme: (theme: AppTheme) => void;
   onOpenThemesStore?: () => void;
   onOpenFeedback?: () => void;
+  onCheckAppUpdate?: () => Promise<'updated' | 'up-to-date'>;
 }
 
 function ToggleRow({
@@ -109,6 +110,7 @@ export function SettingsModal({
   onChangeTheme,
   onOpenThemesStore,
   onOpenFeedback,
+  onCheckAppUpdate,
 }: SettingsModalProps) {
   const { language, setLanguage, t } = useI18n();
   const [activeTab, setActiveTab] = useState<SettingsTab>(
@@ -116,10 +118,13 @@ export function SettingsModal({
   );
   const { isInstallable, isInstalled, install } = usePWAInstall();
   const [installingPwa, setInstallingPwa] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateCheckMessage, setUpdateCheckMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setActiveTab(isQuickAccount && initialTab === 'appearance' ? 'performance' : initialTab);
+      setUpdateCheckMessage(null);
     }
   }, [initialTab, isOpen, isQuickAccount]);
 
@@ -311,14 +316,14 @@ export function SettingsModal({
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white">
                         <Cpu className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
-                        <span>PC Fraco</span>
+                        <span>{t('settings.liteTitle')}</span>
                       </span>
                       {settings.performanceMode === 'lite' && (
                         <Check className="w-3.5 h-3.5 text-white shrink-0" />
                       )}
                     </div>
                     <p className="text-[11px] text-zinc-400 leading-snug">
-                      480p · 24fps, codec H.264 GPU, oculta prévia local e reduz efeitos pesados.
+                      {t('settings.liteDesc')}
                     </p>
                   </button>
 
@@ -337,14 +342,14 @@ export function SettingsModal({
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white">
                         <Gauge className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
-                        <span>Equilibrado</span>
+                        <span>{t('settings.balancedTitle')}</span>
                       </span>
                       {settings.performanceMode === 'balanced' && (
                         <Check className="w-3.5 h-3.5 text-white shrink-0" />
                       )}
                     </div>
                     <p className="text-[11px] text-zinc-400 leading-snug">
-                      720p · 30fps nítido sem lag, ideal para a maioria dos PCs e calls em grupo.
+                      {t('settings.balancedDesc')}
                     </p>
                   </button>
 
@@ -363,14 +368,14 @@ export function SettingsModal({
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white">
                         <Zap className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
-                        <span>PC Forte</span>
+                        <span>{t('settings.ultraTitle')}</span>
                       </span>
                       {settings.performanceMode === 'ultra' && (
                         <Check className="w-3.5 h-3.5 text-white shrink-0" />
                       )}
                     </div>
                     <p className="text-[11px] text-zinc-400 leading-snug">
-                      1080p · 60fps em alta definição para PCs com placa dedicada e internet rápida.
+                      {t('settings.ultraDesc')}
                     </p>
                   </button>
                 </div>
@@ -383,7 +388,7 @@ export function SettingsModal({
                     className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200"
                   >
                     <Monitor className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>Resolução e FPS padrão</span>
+                    <span>{t('settings.defaultQualityLabel')}</span>
                   </label>
                   <select
                     id="settings-default-quality"
@@ -395,11 +400,11 @@ export function SettingsModal({
                     }}
                     className="w-full px-2.5 py-2 rounded-md bg-zinc-950 border border-zinc-800 text-xs font-mono text-white focus:outline-none focus:border-zinc-600 cursor-pointer"
                   >
-                    <option value="480p24">480p · 24fps (Super leve)</option>
-                    <option value="720p30">720p · 30fps (Recomendado)</option>
-                    <option value="720p60">720p · 60fps (Fluido leve)</option>
-                    <option value="1080p30">1080p · 30fps (Alta nitidez)</option>
-                    <option value="1080p60">1080p · 60fps (Máximo)</option>
+                    <option value="480p24">{t('settings.q480p24')}</option>
+                    <option value="720p30">{t('settings.q720p30')}</option>
+                    <option value="720p60">{t('settings.q720p60')}</option>
+                    <option value="1080p30">{t('settings.q1080p30')}</option>
+                    <option value="1080p60">{t('settings.q1080p60')}</option>
                   </select>
                 </div>
 
@@ -409,7 +414,7 @@ export function SettingsModal({
                     className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>Prioridade da imagem</span>
+                    <span>{t('settings.screenFocusLabel')}</span>
                   </label>
                   <select
                     id="settings-screen-focus"
@@ -419,9 +424,9 @@ export function SettingsModal({
                     }
                     className="w-full px-2.5 py-2 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-600 cursor-pointer"
                   >
-                    <option value="detail">Texto / Discord (Sem embaçar)</option>
-                    <option value="balanced">Equilibrado (Uso geral)</option>
-                    <option value="motion">Jogos Rápidos (Priorizar FPS)</option>
+                    <option value="detail">{t('settings.focusDetail')}</option>
+                    <option value="balanced">{t('settings.focusBalanced')}</option>
+                    <option value="motion">{t('settings.focusMotion')}</option>
                   </select>
                 </div>
 
@@ -431,7 +436,7 @@ export function SettingsModal({
                     className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200"
                   >
                     <Cpu className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>Codec de vídeo (Hardware / CPU)</span>
+                    <span>{t('settings.videoCodecLabel')}</span>
                   </label>
                   <select
                     id="settings-video-codec"
@@ -443,26 +448,24 @@ export function SettingsModal({
                     }
                     className="w-full px-2.5 py-2 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-600 cursor-pointer"
                   >
-                    <option value="vp8">VP8 (Mais estável e compatível — Padrão)</option>
-                    <option value="h264">
-                      H.264 (Usa aceleração da placa de vídeo — Economiza CPU em PC fraco)
-                    </option>
-                    <option value="vp9">VP9 (Mais nítido, exige um pouco mais da CPU)</option>
+                    <option value="vp8">{t('settings.codecVp8')}</option>
+                    <option value="h264">{t('settings.codecH264')}</option>
+                    <option value="vp9">{t('settings.codecVp9')}</option>
                   </select>
                 </div>
               </div>
 
               <div className="space-y-2.5">
                 <ToggleRow
-                  title="Ocultar prévia da minha própria tela"
-                  description="Evita renderizar o vídeo espelhado no seu PC enquanto transmite, reduzindo bastante o uso de placa de vídeo e travamentos."
+                  title={t('settings.hideSelfPreviewTitle')}
+                  description={t('settings.hideSelfPreviewDesc')}
                   checked={settings.hideSelfPreview}
                   onChange={(next) => onUpdateSettings({ hideSelfPreview: next })}
                 />
 
                 <ToggleRow
-                  title="Modo visual leve (Menos sombras e animações)"
-                  description="Desativa brilhos contínuos, desfoques e prévia ao vivo em miniaturas secundárias para deixar o site mais leve."
+                  title={t('settings.liteVisualTitle')}
+                  description={t('settings.liteVisualDesc')}
                   checked={settings.liteVisualMode}
                   onChange={(next) => onUpdateSettings({ liteVisualMode: next })}
                 />
@@ -473,26 +476,26 @@ export function SettingsModal({
           {activeTab === 'audio' && (
             <div className="space-y-2.5">
               <ToggleRow
-                title="Supressão de ruído no microfone"
-                description="Filtra barulho de ventoinha, teclado e fundo ao falar na call."
+                title={t('settings.micNoiseTitle')}
+                description={t('settings.micNoiseDesc')}
                 checked={settings.micNoiseSuppression}
                 onChange={(next) => onUpdateSettings({ micNoiseSuppression: next })}
               />
               <ToggleRow
-                title="Cancelamento de eco"
-                description="Evita que o som da call ou do jogo retorne pelo seu microfone."
+                title={t('settings.micEchoTitle')}
+                description={t('settings.micEchoDesc')}
                 checked={settings.micEchoCancellation}
                 onChange={(next) => onUpdateSettings({ micEchoCancellation: next })}
               />
               <ToggleRow
-                title="Controle automático de ganho (AGC)"
-                description="Equilibra o volume da sua voz automaticamente."
+                title={t('settings.micAgcTitle')}
+                description={t('settings.micAgcDesc')}
                 checked={settings.micAutoGainControl}
                 onChange={(next) => onUpdateSettings({ micAutoGainControl: next })}
               />
               <ToggleRow
-                title="Efeitos sonoros do app"
-                description="Toca os sons de entrar/sair da call, mutar microfone, fone e notificações."
+                title={t('settings.sfxTitle')}
+                description={t('settings.sfxDesc')}
                 checked={settings.soundEffectsEnabled}
                 onChange={(next) => onUpdateSettings({ soundEffectsEnabled: next })}
               />
@@ -503,9 +506,9 @@ export function SettingsModal({
             <div className="space-y-3.5">
               <div className="p-3.5 rounded-md bg-[#070709] border border-zinc-800 space-y-3">
                 <div>
-                  <div className="text-sm font-semibold text-white">Modos rápidos</div>
+                  <div className="text-sm font-semibold text-white">{t('settings.quickModes')}</div>
                   <p className="text-xs text-zinc-400">
-                    Alterne entre Escuro, Claro e Cyber ou explore todos os 40 temas.
+                    {t('settings.quickModesDesc')}
                   </p>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
@@ -518,7 +521,7 @@ export function SettingsModal({
                         : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
                     }`}
                   >
-                    Escuro
+                    {t('theme.dark')}
                   </button>
                   <button
                     type="button"
@@ -529,7 +532,7 @@ export function SettingsModal({
                         : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
                     }`}
                   >
-                    Claro
+                    {t('theme.light')}
                   </button>
                   <button
                     type="button"
@@ -540,7 +543,7 @@ export function SettingsModal({
                         : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
                     }`}
                   >
-                    Cyber
+                    {t('theme.cyber')}
                   </button>
                 </div>
 
@@ -554,7 +557,7 @@ export function SettingsModal({
                     className="w-full inline-flex items-center justify-center gap-2 py-2 px-3.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-semibold text-white hover:bg-zinc-800 transition-colors"
                   >
                     <Palette className="w-3.5 h-3.5" />
-                    <span>Abrir loja de temas (40 temas)</span>
+                    <span>{t('settings.openThemesStore40')}</span>
                   </button>
                 )}
               </div>
@@ -562,9 +565,9 @@ export function SettingsModal({
               {onOpenFeedback && (
                 <div className="p-3.5 rounded-md bg-[#070709] border border-zinc-800 flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-sm font-semibold text-white">Reportar bug ou sugestão</div>
+                    <div className="text-sm font-semibold text-white">{t('settings.reportSectionTitle')}</div>
                     <p className="text-xs text-zinc-400">
-                      Envie qualquer problema de travamento ou ideia para o dono do app.
+                      {t('settings.reportSectionDesc')}
                     </p>
                   </div>
                   <button
@@ -576,7 +579,7 @@ export function SettingsModal({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-semibold text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
                   >
                     <Bug className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Abrir reporte</span>
+                    <span>{t('settings.openReport')}</span>
                   </button>
                 </div>
               )}
@@ -588,7 +591,7 @@ export function SettingsModal({
               {isElectronDesktop && (
                 <div className="p-3 rounded-md bg-zinc-900 border border-zinc-800 text-xs text-emerald-300 flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Você já está usando o aplicativo Desktop oficial do gang rec no PC.</span>
+                  <span>{t('settings.desktopActiveNotice')}</span>
                 </div>
               )}
 
@@ -597,10 +600,10 @@ export function SettingsModal({
                   <div className="space-y-1">
                     <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                       <Laptop className="w-4 h-4 text-zinc-300 shrink-0" />
-                      <span>Baixar gang rec para Windows (.exe)</span>
+                      <span>{t('settings.downloadWinTitle')}</span>
                     </h3>
                     <p className="text-xs text-zinc-400 leading-relaxed">
-                      Aplicativo oficial para PC com detecção automática de jogos, captura de tela com áudio do sistema e prioridade contra travamentos.
+                      {t('settings.downloadWinDesc')}
                     </p>
                   </div>
                   <a
@@ -622,7 +625,7 @@ export function SettingsModal({
                     className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors"
                   >
                     <Download className="w-3.5 h-3.5 shrink-0" />
-                    <span>Baixar Instalador (.exe)</span>
+                    <span>{t('prompt.downloadInstaller')}</span>
                   </a>
 
                   <a
@@ -632,24 +635,58 @@ export function SettingsModal({
                     className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-md bg-zinc-900 border border-zinc-700 text-xs font-semibold text-white hover:bg-zinc-800 transition-colors"
                   >
                     <Download className="w-3.5 h-3.5 shrink-0" />
-                    <span>Baixar Versão Portátil (.exe)</span>
+                    <span>{t('prompt.downloadPortable')}</span>
                   </a>
                 </div>
 
-                <div className="flex items-start gap-2 pt-2 border-t border-zinc-800/80 text-[11px] text-zinc-400 leading-snug">
-                  <RefreshCw className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-400" />
-                  <span>
-                    <strong className="text-zinc-200">Atualização automática:</strong> tudo o que for atualizado no site (visual, temas, configurações e correções) atualiza sozinho dentro do app `.exe`, sem precisar baixar de novo.
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-zinc-800/80">
+                  <div className="flex items-start gap-2 text-[11px] text-zinc-400 leading-snug flex-1 min-w-[200px]">
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-400" />
+                    <span>
+                      <strong className="text-zinc-200">{t('settings.autoUpdateStrong')}</strong>{' '}
+                      {t('settings.autoUpdateBody')}
+                    </span>
+                  </div>
+
+                  {onCheckAppUpdate && (
+                    <button
+                      type="button"
+                      disabled={checkingUpdate}
+                      onClick={async () => {
+                        setCheckingUpdate(true);
+                        setUpdateCheckMessage(null);
+                        try {
+                          const status = await onCheckAppUpdate();
+                          if (status === 'up-to-date') {
+                            setUpdateCheckMessage(t('settings.upToDate'));
+                          }
+                        } finally {
+                          setCheckingUpdate(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-900 border border-zinc-700 text-[11px] font-semibold text-white hover:bg-zinc-800 transition-colors disabled:opacity-50 shrink-0"
+                    >
+                      <RefreshCw
+                        className={`w-3 h-3 text-emerald-400 ${checkingUpdate ? 'animate-spin' : ''}`}
+                      />
+                      <span>
+                        {checkingUpdate ? t('settings.checkingUpdate') : t('settings.checkUpdateBtn')}
+                      </span>
+                    </button>
+                  )}
                 </div>
+
+                {updateCheckMessage && (
+                  <p className="text-[11px] text-emerald-300 font-medium">{updateCheckMessage}</p>
+                )}
               </div>
 
               {isInstallable && !isInstalled && (
                 <div className="p-3.5 rounded-md bg-[#070709] border border-zinc-800 flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <div className="text-sm font-semibold text-white">Instalar direto pelo navegador</div>
+                    <div className="text-sm font-semibold text-white">{t('settings.pwaInstallTitle')}</div>
                     <p className="text-xs text-zinc-400">
-                      Cria um atalho na Área de Trabalho e Menu Iniciar instantaneamente.
+                      {t('settings.pwaInstallDesc')}
                     </p>
                   </div>
                   <button
@@ -659,7 +696,7 @@ export function SettingsModal({
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-50"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>{installingPwa ? 'Instalando...' : 'Instalar agora'}</span>
+                    <span>{installingPwa ? t('settings.installing') : t('settings.installNow')}</span>
                   </button>
                 </div>
               )}

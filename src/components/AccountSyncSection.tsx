@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
+import { useI18n } from '../i18n/LanguageContext';
 import type {
   LocalSavedAccountSlot,
   OAuthProvider,
@@ -64,6 +65,7 @@ export function AccountSyncSection({
   onDismissSetupPrompt,
   compact = false,
 }: AccountSyncSectionProps) {
+  const { t } = useI18n();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [switchingSlotId, setSwitchingSlotId] = useState<string | null>(null);
@@ -109,7 +111,7 @@ export function AccountSyncSection({
     try {
       const res = await onCreateLocalAccount(localNick);
       if (!res.ok) {
-        setLocalError(res.error || 'Não foi possível criar a conta.');
+        setLocalError(res.error || t('auth.createFailed'));
         return;
       }
       setLocalNick('');
@@ -121,35 +123,37 @@ export function AccountSyncSection({
 
   return (
     <div
-      className={`rounded-xl bg-[#070709] border ${
-        account ? 'border-emerald-900/50' : 'border-zinc-800/80'
-      } ${compact ? 'p-3 space-y-2.5' : 'p-3.5 space-y-3'}`}
+      className={
+        compact
+          ? 'space-y-3'
+          : 'rounded-lg bg-[#070709] border border-zinc-800 p-3.5 space-y-3'
+      }
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-white">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
             {account ? (
               <>
                 <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                 <span>
                   {isLocalActive
-                    ? 'Conta local salva (sem Discord)'
-                    : 'Conta salva no Discord'}
+                    ? t('account.savedLocalTitle')
+                    : t('account.savedDiscordTitle')}
                 </span>
               </>
             ) : (
               <>
                 <Cloud className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                <span>Salvar ou trocar conta (até {maxSavedAccounts})</span>
+                <span>{t('account.saveOrSwitchTitle', { max: maxSavedAccounts })}</span>
               </>
             )}
           </div>
           <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
             {isLocalActive
-              ? 'Salva neste dispositivo com código fixo e amigos. Vincule ao Discord se quiser levar para outro aparelho.'
+              ? t('account.savedLocalDesc')
               : account
-                ? 'Seu código fixo, nick, bio e amigos estão salvos para usar em qualquer navegador.'
-                : 'Entre com Discord ou crie uma conta local sem Discord para salvar seu código e amigos.'}
+                ? t('account.savedDiscordDesc')
+                : t('account.saveOrSwitchDesc')}
           </p>
         </div>
 
@@ -158,26 +162,26 @@ export function AccountSyncSection({
             type="button"
             onClick={onSyncNow}
             disabled={syncing}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors disabled:opacity-50 shrink-0"
-            title="Sincronizar agora"
-            aria-label="Sincronizar conta agora"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors disabled:opacity-50 shrink-0"
+            title={t('account.syncNow')}
+            aria-label={t('account.syncNow')}
           >
             <RefreshCw className={`w-3 h-3 ${syncing ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Sincronizar</span>
+            <span className="hidden sm:inline">{t('account.syncShort')}</span>
           </button>
         )}
       </div>
 
       {account ? (
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-zinc-900/90 border border-zinc-800">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-[#070709] border border-zinc-800">
             <div className="flex items-center gap-2 min-w-0">
               {isLocalActive ? (
                 <Avatar src={account.avatar} nick={account.nick} size="xs" />
               ) : discord?.avatarUrl ? (
                 <img
                   src={discord.avatarUrl}
-                  alt={`Avatar do Discord de ${discord.name}`}
+                  alt={discord.name}
                   width={20}
                   height={20}
                   decoding="async"
@@ -200,7 +204,7 @@ export function AccountSyncSection({
             </div>
             <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium shrink-0">
               <Check className="w-3.5 h-3.5" />
-              <span>{isLocalActive ? 'Local' : 'Conectado'}</span>
+              <span>{isLocalActive ? t('auth.localBadge') : t('account.connected')}</span>
             </span>
           </div>
 
@@ -209,14 +213,14 @@ export function AccountSyncSection({
               type="button"
               onClick={() => onConnect('discord')}
               disabled={connectingProvider !== null}
-              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-100 hover:bg-zinc-800 hover:border-zinc-700 transition-colors disabled:opacity-50"
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-100 hover:bg-zinc-800 hover:border-zinc-700 transition-colors disabled:opacity-50"
             >
               {connectingProvider === 'discord' ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <DiscordIcon />
               )}
-              <span>Vincular ao Discord (opcional)</span>
+              <span>{t('account.linkDiscordOptional')}</span>
             </button>
           )}
 
@@ -224,28 +228,28 @@ export function AccountSyncSection({
             <button
               type="button"
               onClick={() => onLogout(activeSlot?.slotId)}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Sair da conta</span>
+              <span>{t('auth.logout')}</span>
             </button>
 
             {onDeleteAccount && (
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-red-950/30 border border-red-900/50 text-xs font-medium text-red-300 hover:text-red-200 hover:bg-red-950/60 transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-red-950/30 border border-red-900/50 text-xs font-medium text-red-300 hover:text-red-200 hover:bg-red-950/60 transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Apagar conta</span>
+                <span>{t('auth.deleteAccount')}</span>
               </button>
             )}
           </div>
 
           {confirmDelete && onDeleteAccount && (
-            <div className="rounded-lg bg-red-950/40 border border-red-900/60 p-2.5 space-y-2">
+            <div className="rounded-md bg-red-950/40 border border-red-900/60 p-2.5 space-y-2">
               <p className="text-[11px] text-red-200 leading-snug">
-                Tem certeza? Isso apaga sua conta salva, código fixo e amigos permanentemente.
+                {t('account.confirmDeleteMsg')}
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -259,7 +263,7 @@ export function AccountSyncSection({
                   ) : (
                     <Trash2 className="w-3 h-3" />
                   )}
-                  <span>Sim, apagar conta</span>
+                  <span>{t('account.confirmDeleteBtn')}</span>
                 </button>
                 <button
                   type="button"
@@ -267,7 +271,7 @@ export function AccountSyncSection({
                   disabled={deleting}
                   className="px-2.5 py-1.5 rounded-md bg-zinc-800 text-zinc-200 text-[11px] hover:bg-zinc-700 transition-colors"
                 >
-                  Cancelar
+                  {t('common.cancel')}
                 </button>
               </div>
             </div>
@@ -279,14 +283,14 @@ export function AccountSyncSection({
             type="button"
             onClick={() => onConnect('discord')}
             disabled={connectingProvider !== null || atLimit}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-100 hover:bg-zinc-800 hover:border-zinc-700 transition-colors disabled:opacity-50"
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-100 hover:bg-zinc-800 hover:border-zinc-700 transition-colors disabled:opacity-50"
           >
             {connectingProvider === 'discord' ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <DiscordIcon />
             )}
-            <span>Entrar com Discord</span>
+            <span>{t('auth.loginWithDiscord')}</span>
           </button>
 
           {onCreateLocalAccount && !atLimit && (
@@ -296,10 +300,10 @@ export function AccountSyncSection({
                 setLocalError(null);
                 setShowCreateLocal((v) => !v);
               }}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-900 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#070709] border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-900 transition-colors"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>Criar conta sem Discord</span>
+              <span>{t('account.createWithoutDiscord')}</span>
             </button>
           )}
         </div>
@@ -310,7 +314,10 @@ export function AccountSyncSection({
         <div className="pt-2.5 border-t border-zinc-800/80 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-zinc-400">
-              Trocar de conta ({savedAccounts.length}/{maxSavedAccounts})
+              {t('account.switchCount', {
+                count: savedAccounts.length,
+                max: maxSavedAccounts,
+              })}
             </span>
             {!atLimit && (
               <div className="flex items-center gap-2">
@@ -324,7 +331,7 @@ export function AccountSyncSection({
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-300 hover:text-white transition-colors"
                   >
                     <Plus className="w-3 h-3" />
-                    <span>Sem Discord</span>
+                    <span>{t('account.withoutDiscordShort')}</span>
                   </button>
                 )}
                 {account && (
@@ -345,7 +352,7 @@ export function AccountSyncSection({
           {showCreateLocal && onCreateLocalAccount && !atLimit && (
             <form
               onSubmit={handleCreateLocal}
-              className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2"
+              className="p-2.5 rounded-md bg-[#070709] border border-zinc-800 space-y-2"
             >
               <div className="flex items-center gap-1.5">
                 <input
@@ -356,15 +363,15 @@ export function AccountSyncSection({
                     setLocalNick(e.target.value);
                   }}
                   maxLength={24}
-                  placeholder="Digite seu nick"
-                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-[#070709] border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+                  placeholder={t('auth.nickPlaceholder')}
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-[#0D0E13] border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
                 />
                 <button
                   type="submit"
                   disabled={creatingLocal}
                   className="px-3 py-1.5 rounded-md bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 disabled:opacity-50 shrink-0"
                 >
-                  {creatingLocal ? '...' : 'Criar'}
+                  {creatingLocal ? '...' : t('account.createBtn')}
                 </button>
               </div>
               {localError && <p className="text-[11px] text-red-400">{localError}</p>}
@@ -378,10 +385,10 @@ export function AccountSyncSection({
                 return (
                   <div
                     key={slot.slotId}
-                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border ${
+                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border ${
                       isCurrent
-                        ? 'bg-zinc-900 border-emerald-800/60'
-                        : 'bg-zinc-950 border-zinc-800/80'
+                        ? 'bg-zinc-900 border-zinc-600'
+                        : 'bg-[#070709] border-zinc-800/80'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -403,7 +410,7 @@ export function AccountSyncSection({
                             className="text-xs font-medium text-zinc-100"
                           />
                           <span className="text-[10px] text-zinc-500 shrink-0">
-                            {slot.kind === 'discord' ? 'Discord' : 'Local'}
+                            {slot.kind === 'discord' ? 'Discord' : t('auth.localBadge')}
                           </span>
                         </div>
                         <div className="text-[10px] font-mono text-zinc-500">
@@ -414,7 +421,7 @@ export function AccountSyncSection({
 
                     {isCurrent ? (
                       <span className="text-[10px] font-medium text-emerald-400 shrink-0">
-                        Ativa
+                        {t('auth.activeBadge')}
                       </span>
                     ) : (
                       onSwitchAccount && (
@@ -424,7 +431,7 @@ export function AccountSyncSection({
                           onClick={() => void handleSwitchClick(slot.slotId)}
                           className="px-2.5 py-1 rounded-md bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 transition-colors disabled:opacity-50 shrink-0"
                         >
-                          {switchingSlotId === slot.slotId ? '...' : 'Trocar'}
+                          {switchingSlotId === slot.slotId ? '...' : t('auth.switchBtn')}
                         </button>
                       )
                     )}
@@ -436,33 +443,33 @@ export function AccountSyncSection({
 
           {atLimit && (
             <p className="text-[11px] text-zinc-500">
-              Limite de {maxSavedAccounts} contas atingido. Saia ou apague uma para trocar.
+              {t('account.limitReachedShort', { max: maxSavedAccounts })}
             </p>
           )}
         </div>
       )}
 
       {setupPrompt && !account && (
-        <div className="rounded-lg bg-amber-950/30 border border-amber-500/30 p-2.5 text-[11px] text-amber-100 space-y-1.5">
+        <div className="rounded-md bg-amber-950/30 border border-amber-500/30 p-2.5 text-[11px] text-amber-100 space-y-1.5">
           <div className="flex items-start justify-between gap-2">
             <span className="font-semibold">
-              Falta configurar as chaves OAuth do Discord no servidor
+              {t('account.discordSetupTitle')}
             </span>
             <button
               type="button"
               onClick={onDismissSetupPrompt}
               className="text-amber-300 hover:text-white shrink-0"
-              aria-label="Fechar aviso de configuração"
+              aria-label={t('auth.discordSetupCloseAria')}
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
           <p className="text-amber-200/80 leading-relaxed">
-            Adicione{' '}
+            {t('account.discordSetupPrefix')}{' '}
             <code className="font-mono bg-black/40 px-1 rounded">
               DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET
             </code>{' '}
-            nas variáveis de ambiente e registre a URL de callback:
+            {t('account.discordSetupSuffix')}
           </p>
           <div className="font-mono text-[10px] bg-black/50 px-2 py-1 rounded break-all select-all text-zinc-200">
             {setupPrompt.redirectUri}

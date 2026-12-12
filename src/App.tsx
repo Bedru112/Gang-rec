@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Info, X } from 'lucide-react';
+import { Info, RefreshCw, X } from 'lucide-react';
 import {
   CookieConsentBanner,
   loadCookieConsent,
@@ -74,6 +74,7 @@ const CURRENT_GAME_STORAGE_KEY = 'gangrec_current_game_v1';
 const ENTERED_APP_SESSION_KEY = 'gangrec_entered_app_v1';
 const SKIP_APP_PROMPT_SESSION_KEY = 'gangrec_skip_app_prompt_v1';
 const HIDE_APP_PROMPT_STORAGE_KEY = 'gangrec_hide_app_prompt_v1';
+const APPLIED_BUILD_SESSION_KEY = 'gangrec_applied_build_v1';
 
 function isRunningDesktopOrStandalone(): boolean {
   if (typeof window === 'undefined') return false;
@@ -178,6 +179,7 @@ function isKnownAppRoute(pathname: string): boolean {
 }
 
 export default function App() {
+  const { t, currentOption, partialNoticeDismissed, dismissPartialNotice } = useI18n();
   const { theme, installedThemes, setTheme, installTheme, uninstallTheme } = useAppTheme();
   const {
     settings: appSettings,
@@ -241,6 +243,10 @@ export default function App() {
   const [serverAppUrl, setServerAppUrl] = useState<string>('');
   const [iceServers, setIceServers] = useState<RTCIceServer[] | undefined>(undefined);
   const [sessionAuthToken, setSessionAuthToken] = useState<string | null>(null);
+  const [updateAvailableBuildId, setUpdateAvailableBuildId] = useState<string | null>(null);
+  const initialBuildIdRef = useRef<string | null>(null);
+  const isJoinedInRoomRef = useRef<boolean>(false);
+  const updatingBuildRef = useRef<boolean>(false);
 
   useEffect(() => {
     try {
@@ -325,7 +331,7 @@ export default function App() {
   const effectiveUserCode = isQuickAccount ? quickUserCode : userCode;
   const effectiveNick = isQuickAccount
     ? QUICK_ACCOUNT_NICK
-    : profile.nick.trim() || 'Convidado';
+    : profile.nick.trim() || t('common.guest');
   const effectiveAvatar = isQuickAccount ? QUICK_ACCOUNT_AVATAR : profile.avatar;
   const effectiveBanner = isQuickAccount ? null : profile.banner;
   const effectiveBio = isQuickAccount
@@ -545,8 +551,8 @@ export default function App() {
     setCurrentGame(null);
     replaceFriendCodesRef.current([]);
     setCookieConsentMissing(true);
-    showNoticeRef.current('Dados locais apagados conforme a LGPD.');
-  }, []);
+    showNoticeRef.current(t('app.localDataErased'));
+  }, [t]);
 
   const resetSessionAfterAccountExit = useCallback((clearCookieConsent: boolean) => {
     try {
@@ -745,7 +751,7 @@ export default function App() {
         // Ignore storage quota error
       }
       roomState.updateProfile(
-        nextNick.trim() || 'Convidado',
+        nextNick.trim() || t('common.guest'),
         nextAvatar,
         resolvedBio ? resolvedBio.trim() || null : null,
         resolvedBanner,
@@ -761,6 +767,7 @@ export default function App() {
       profile.banner,
       profile.bio,
       roomState,
+      t,
     ]
   );
 
@@ -804,9 +811,7 @@ export default function App() {
       options?: { isPublic?: boolean; roomTitle?: string | null }
     ) => {
       if (isQuickAccount && (source !== 'link' || options?.isPublic)) {
-        showNoticeRef.current(
-          'Conta rápida só entra em calls por link e não tem acesso a servidores públicos.'
-        );
+        showNoticeRef.current(t('app.quickAccountLinkOnly'));
         return;
       }
       const cleanCode = extractRoomCode(roomId);
@@ -825,7 +830,7 @@ export default function App() {
       setIsCallMinimized(false);
       setActiveRoomId(cleanCode);
     },
-    [isQuickAccount]
+    [isQuickAccount, t]
   );
 
   const handleLeaveRoom = useCallback(() => {
@@ -884,6 +889,137 @@ export default function App() {
   const isJoinedInRoom = Boolean(activeRoomId && roomState.joinStatus === 'joined');
 
   useEffect(() => {
+    isJoinedInRoomRef.current = isJoinedInRoom;
+  }, [isJoinedInRoom]);
+
+  const purgeServiceWorkerAndCaches = useCallback(async (): Promise<boolean> => {
+    let purged = false;
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        if (regs.length > 0) {
+          purged = true;
+          await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+        }
+      }
+      if ('caches' in window) {
+        const keys = await window.caches.keys();
+        if (keys.length > 0) {
+          purged = true;
+          await Promise.all(keys.map((k) => window.caches.delete(k).catch(() => false)));
+        }
+      }
+    } catch {
+      // ignore cache purge errors
+    }
+    return purged;
+  }, []);
+
+  const performFreshAppUpdate = useCallback(
+    async (targetBuildId: string, force = false) => {
+      if (updatingBuildRef.current) return;
+      try {
+        if (!force && sessionStorage.getItem(APPLIED_BUILD_SESSION_KEY) === targetBuildId) {
+          return;
+        }
+        sessionStorage.setItem(APPLIED_BUILD_SESSION_KEY, targetBuildId);
+      } catch {
+        // ignore storage errors
+      }
+      updatingBuildRef.current = true;
+      await purgeServiceWorkerAndCaches();
+      if (window.gangRecDesktop?.reloadApp) {
+        try {
+          await window.gangRecDesktop.reloadApp();
+          return;
+        } catch {
+          // fallback to standard reload
+        }
+      }
+      window.location.reload();
+    },
+    [purgeServiceWorkerAndCaches]
+  );
+
+  const checkLiveBuildVersion = useCallback(
+    async (manualTrigger = false): Promise<'updated' | 'up-to-date'> => {
+      if (manualTrigger && window.gangRecDesktop?.reloadApp) {
+        await purgeServiceWorkerAndCaches();
+        try {
+          await window.gangRecDesktop.reloadApp();
+          return 'updated';
+        } catch {
+          // fallback below
+        }
+      }
+      try {
+        const res = await fetch(`/api/health?t=${Date.now()}`, {
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache' },
+        });
+        if (!res.ok) return 'up-to-date';
+        const data = (await res.json()) as { buildId?: string } | null;
+        const nextBuildId = typeof data?.buildId === 'string' ? data.buildId.trim() : '';
+        if (!nextBuildId) return 'up-to-date';
+
+        if (!initialBuildIdRef.current) {
+          initialBuildIdRef.current = nextBuildId;
+          if (!manualTrigger) return 'up-to-date';
+        }
+
+        if (nextBuildId !== initialBuildIdRef.current) {
+          if (!isJoinedInRoomRef.current || manualTrigger) {
+            await performFreshAppUpdate(nextBuildId, manualTrigger);
+            return 'updated';
+          }
+          setUpdateAvailableBuildId(nextBuildId);
+          return 'updated';
+        }
+
+        if (manualTrigger) {
+          const swPurged = await purgeServiceWorkerAndCaches();
+          if (swPurged) {
+            await performFreshAppUpdate(nextBuildId, true);
+            return 'updated';
+          }
+        }
+      } catch {
+        // ignore offline/transient health check errors
+      }
+      return 'up-to-date';
+    },
+    [performFreshAppUpdate, purgeServiceWorkerAndCaches]
+  );
+
+  useEffect(() => {
+    if (updateAvailableBuildId && !isJoinedInRoom) {
+      void performFreshAppUpdate(updateAvailableBuildId);
+    }
+  }, [isJoinedInRoom, performFreshAppUpdate, updateAvailableBuildId]);
+
+  useEffect(() => {
+    void checkLiveBuildVersion(false);
+    const interval = window.setInterval(() => {
+      void checkLiveBuildVersion(false);
+    }, 45_000);
+    const onFocus = () => {
+      void checkLiveBuildVersion(false);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void checkLiveBuildVersion(false);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [checkLiveBuildVersion]);
+
+  useEffect(() => {
     if (!isJoinedInRoom) return;
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -907,13 +1043,13 @@ export default function App() {
   const resolvedErrorStatus: ErrorStatusCode = isOffline
     ? 'offline'
     : roomState.screenBlockedByIframe ||
-        (roomState.errorMsg && roomState.errorMsg.toLowerCase().includes('expulso'))
+        (roomState.errorMsg &&
+          (roomState.errorMsg.toLowerCase().includes('expulso') ||
+            roomState.errorMsg.toLowerCase().includes('kicked')))
       ? 403
       : activeRoomId
         ? 'room'
         : 'generic';
-
-  const { t, currentOption, partialNoticeDismissed, dismissPartialNotice } = useI18n();
 
   if (isNotFoundRoute) {
     return (
@@ -937,6 +1073,32 @@ export default function App() {
 
   return (
     <>
+      {updateAvailableBuildId && (
+        <div
+          role="status"
+          className="bg-emerald-950/90 border-b border-emerald-500/35 px-4 py-1.5 text-[11px] text-emerald-100 flex items-center justify-center gap-3 z-50 relative"
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <RefreshCw className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>{t('app.updateAvailable')}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void performFreshAppUpdate(updateAvailableBuildId, true)}
+            className="px-2.5 py-0.5 rounded bg-emerald-500 text-black font-semibold hover:bg-emerald-400 transition-colors shrink-0"
+          >
+            {t('app.updateNow')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setUpdateAvailableBuildId(null)}
+            className="text-emerald-300 hover:text-white p-0.5 rounded transition-colors shrink-0"
+            aria-label={t('common.close')}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       {hasEnteredApp && currentOption.isPartial && !partialNoticeDismissed && (
         <div
           role="status"
@@ -958,7 +1120,7 @@ export default function App() {
           <Suspense
             fallback={
               <div className="min-h-screen bg-[#070709] text-zinc-400 flex items-center justify-center text-sm font-medium">
-                Carregando sala de chamada...
+                {t('app.loadingRoom')}
               </div>
             }
           >
@@ -1151,7 +1313,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md rounded-xl bg-[#13141D] border border-zinc-700/90 px-4 py-3 shadow-2xl flex items-center justify-between gap-3"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md rounded-lg bg-[#0D0E13] border border-zinc-700 px-4 py-3 shadow-xl flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <Info className="w-4 h-4 text-zinc-300 shrink-0" />
@@ -1162,8 +1324,8 @@ export default function App() {
           <button
             type="button"
             onClick={roomState.clearNotice}
-            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
-            aria-label="Fechar aviso"
+            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors shrink-0"
+            aria-label={t('app.closeNoticeAria')}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1175,12 +1337,12 @@ export default function App() {
           statusCode={resolvedErrorStatus}
           title={
             roomState.screenBlockedByIframe
-              ? 'Compartilhamento bloqueado no preview'
+              ? t('error.iframeBlockedTitle')
               : resolvedErrorStatus === 'offline'
-                ? 'Sem conexão com a internet'
+                ? t('error.noInternetTitle')
                 : resolvedErrorStatus === 403
-                  ? 'Acesso bloqueado na sala'
-                  : 'Algo deu errado no gang rec'
+                  ? t('error.roomBlockedTitle')
+                  : t('error.appGenericTitle')
           }
           message={roomState.errorMsg}
           actionUrl={
@@ -1188,7 +1350,7 @@ export default function App() {
               ? buildCurrentOriginRoomUrl(activeRoomId || 'GANG-0001')
               : undefined
           }
-          actionLabel="Abrir em nova aba"
+          actionLabel={t('error.openNewTab')}
           onDismiss={roomState.clearError}
           onGoHome={() => {
             roomState.clearError();
@@ -1259,6 +1421,7 @@ export default function App() {
             onChangeTheme={setTheme}
             onOpenThemesStore={isQuickAccount ? undefined : () => setThemesModalOpen(true)}
             onOpenFeedback={() => setFeedbackModalOpen(true)}
+            onCheckAppUpdate={() => checkLiveBuildVersion(true)}
           />
         )}
       </Suspense>

@@ -1722,8 +1722,31 @@ async function startServer() {
     next();
   });
 
+  const computeServerBuildId = (): string => {
+    try {
+      const hash = createHash('sha256');
+      hash.update(process.env.RENDER_GIT_COMMIT || '');
+      const distIndex = path.resolve(process.cwd(), 'dist', 'index.html');
+      if (fs.existsSync(distIndex)) {
+        hash.update(fs.readFileSync(distIndex));
+        return hash.digest('hex').slice(0, 12);
+      }
+    } catch {
+      // ignore read errors and fall back to boot timestamp
+    }
+    return `dev-${Date.now().toString(36)}`;
+  };
+  const SERVER_BUILD_ID = computeServerBuildId();
+
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, rooms: rooms.size, onlineUsers: onlineByUserCode.size });
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.json({
+      ok: true,
+      buildId: SERVER_BUILD_ID,
+      rooms: rooms.size,
+      onlineUsers: onlineByUserCode.size,
+    });
   });
 
   app.get('/api/config', (_req, res) => {
@@ -4451,6 +4474,42 @@ async function startServer() {
     res.status(200).send('User-agent: *\nAllow: /\nSitemap: https://gang-rec.onrender.com/sitemap.xml\n');
   });
 
+  const ICON_FILES: Record<string, string> = {
+    '/favicon.ico': 'favicon.ico',
+    '/favicon-48x48.png': 'favicon-48x48.png',
+    '/favicon-96x96.png': 'favicon-96x96.png',
+    '/pwa-192x192.png': 'pwa-192x192.png',
+    '/pwa-512x512.png': 'pwa-512x512.png',
+    '/pwa-maskable-512x512.png': 'pwa-maskable-512x512.png',
+    '/apple-touch-icon.png': 'apple-touch-icon.png',
+  };
+
+  app.get(Object.keys(ICON_FILES), (req, res, next) => {
+    const filename = ICON_FILES[req.path];
+    if (!filename) {
+      next();
+      return;
+    }
+    const publicIcon = path.resolve(process.cwd(), 'public', filename);
+    const distIcon = path.resolve(process.cwd(), 'dist', filename);
+    const target = fs.existsSync(publicIcon) ? publicIcon : distIcon;
+    if (!fs.existsSync(target)) {
+      next();
+      return;
+    }
+    res.setHeader(
+      'Content-Type',
+      filename.endsWith('.ico') ? 'image/x-icon' : 'image/png'
+    );
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('X-Robots-Tag', 'all');
+    res.sendFile(target);
+  });
+
+  app.get('/healthz', (_req, res) => {
+    res.status(200).type('text/plain').send('ok');
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -4472,12 +4531,17 @@ async function startServer() {
       app.use(
         express.static(distDir, {
           setHeaders: (res, filePath) => {
+            const base = path.basename(filePath);
             if (
-              filePath.endsWith('index.html') ||
-              filePath.endsWith('sw.js') ||
-              filePath.endsWith('manifest.webmanifest')
+              base === 'index.html' ||
+              base === 'sw.js' ||
+              base === 'manifest.webmanifest' ||
+              base === 'registerSW.js' ||
+              base.startsWith('workbox-')
             ) {
-              res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+              res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+              res.setHeader('Pragma', 'no-cache');
+              res.setHeader('Expires', '0');
             }
           },
         })
@@ -4492,7 +4556,9 @@ async function startServer() {
         res.status(404).send('Build not found');
         return;
       }
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       const cleanPath = req.path.replace(/\/+$/, '') || '/';
       const isValidRoute =
         cleanPath === '/' ||
