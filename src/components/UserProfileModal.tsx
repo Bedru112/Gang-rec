@@ -323,12 +323,20 @@ export function UserProfileModal({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-1">
                       <span>{t('userModal.volumeForYou')}</span>
-                      <span className="font-mono text-zinc-200">{effectivePercent}%</span>
+                      <span
+                        className={`font-mono ${
+                          effectivePercent > 100
+                            ? 'text-amber-300 font-semibold'
+                            : 'text-zinc-200'
+                        }`}
+                      >
+                        {effectivePercent}%
+                      </span>
                     </div>
                     <input
                       type="range"
                       min={0}
-                      max={100}
+                      max={200}
                       step={5}
                       value={effectivePercent}
                       onChange={(e) => onChangePeerVolume(participant.id, Number(e.target.value) / 100)}

@@ -12,6 +12,7 @@ import {
   QUICK_ACCOUNT_NICK,
   SCREEN_REACTION_EMOJIS,
   type BugReportItem,
+  type InboxUpdateItem,
   type NameEffect,
   type Participant,
   type ChatMessage,
@@ -2829,6 +2830,87 @@ async function startServer() {
     res.status(201).json({ ok: true, reportId: item.id });
   });
 
+  const RECENT_APP_UPDATES: InboxUpdateItem[] = [
+    {
+      id: 'upd-mic-200-inbox-settings',
+      title: 'Microfone até 200%, Caixa de entrada e Configurações completas',
+      description:
+        'Agora você pode aumentar o microfone e a voz dos amigos até 200%, testar seu microfone ao vivo, ajustar bitrate/FPS manuais e receber respostas do dono na Caixa de entrada.',
+      createdAt: 1765540000000,
+      tag: 'Novo',
+    },
+    {
+      id: 'upd-screen-echo-guard',
+      title: 'Proteção anti-eco no áudio da tela compartilhada',
+      description:
+        'Quem está na call não ouve mais a própria voz voltando quando alguém compartilha a tela ou jogo com som.',
+      createdAt: 1765480000000,
+      tag: 'Áudio',
+    },
+    {
+      id: 'upd-adm-autoupdate',
+      title: 'Selo ADM para o dono e atualização automática no App PC',
+      description:
+        'O App de PC (.exe) agora atualiza sozinho com todas as novidades do site, e o dono exibe a tag ADM ao lado do nome.',
+      createdAt: 1765420000000,
+      tag: 'App PC',
+    },
+  ];
+
+  app.get('/api/reports/inbox', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { accountId } = extractSessionAccountId(req);
+    const sessionCode = accountId ? accountRegistry.get(accountId)?.userCode ?? null : null;
+    const rawQueryCode = typeof req.query.userCode === 'string' ? req.query.userCode : '';
+    const queryCode = rawQueryCode.trim().length >= 4 ? sanitizeUserCode(rawQueryCode) : null;
+    const callerCode = sessionCode || queryCode;
+
+    const items = reportsList
+      .filter((item) => {
+        const isMine = Boolean(callerCode && item.authorUserCode === callerCode);
+        const hasReply = Boolean(item.ownerReply && item.ownerReply.trim());
+        const isPublic = item.isPublicReply !== false;
+        return isMine || (hasReply && isPublic);
+      })
+      .map((item) => ({
+        id: item.id,
+        category: item.category,
+        title: item.title,
+        description: item.description,
+        authorNick: item.authorNick,
+        isMine: Boolean(callerCode && item.authorUserCode === callerCode),
+        createdAt: item.createdAt,
+        ownerReply: item.ownerReply ?? null,
+        ownerReplyAt: item.ownerReplyAt ?? null,
+        ownerReplyNick: item.ownerReplyNick ?? null,
+        isPublicReply: item.isPublicReply !== false,
+      }))
+      .sort(
+        (a, b) =>
+          Math.max(b.ownerReplyAt ?? 0, b.createdAt) -
+          Math.max(a.ownerReplyAt ?? 0, a.createdAt)
+      )
+      .slice(0, 50);
+
+    let latestActivityAt = RECENT_APP_UPDATES.reduce(
+      (max, u) => Math.max(max, u.createdAt),
+      0
+    );
+    for (const item of items) {
+      latestActivityAt = Math.max(
+        latestActivityAt,
+        item.ownerReplyAt ?? 0,
+        item.isMine ? item.createdAt : 0
+      );
+    }
+
+    res.json({
+      items,
+      updates: RECENT_APP_UPDATES,
+      latestActivityAt,
+    });
+  });
+
   app.get('/api/reports', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!isRequestFromVerifiedOwner(req)) {
@@ -2836,6 +2918,48 @@ async function startServer() {
       return;
     }
     res.json({ reports: reportsList });
+  });
+
+  app.post('/api/reports/:id/reply', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { accountId, usedBearer } = extractSessionAccountId(req);
+    if (!isAllowedMutationRequest(req, usedBearer)) {
+      res.status(403).json({ error: 'Origem não autorizada.' });
+      return;
+    }
+    if (!isRequestFromVerifiedOwner(req)) {
+      res.status(403).json({ error: 'Acesso restrito: entre com a conta verificada de dono.' });
+      return;
+    }
+
+    const reportId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const target = reportsList.find((r) => r.id === reportId);
+    if (!target) {
+      res.status(404).json({ error: 'Relato ou sugestão não encontrado.' });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawReply = typeof body.reply === 'string' ? body.reply.trim().slice(0, 800) : '';
+    if (!rawReply) {
+      res.status(400).json({ error: 'Escreva uma resposta antes de enviar.' });
+      return;
+    }
+
+    const ownerAccount = accountId ? accountRegistry.get(accountId) : undefined;
+    const ownerReplyNick =
+      ownerAccount?.nick ||
+      (typeof body.ownerNick === 'string' && body.ownerNick.trim()
+        ? sanitizeNick(body.ownerNick)
+        : 'Dono do app');
+
+    target.ownerReply = rawReply;
+    target.ownerReplyAt = Date.now();
+    target.ownerReplyNick = ownerReplyNick;
+    target.isPublicReply = body.isPublicReply !== false;
+    writeReportsImmediately();
+
+    res.json({ ok: true, report: target });
   });
 
   app.get('/api/rooms/public', (_req, res) => {

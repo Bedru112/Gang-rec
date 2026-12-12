@@ -1,5 +1,6 @@
 let sharedAudioCtx: AudioContext | null = null;
 let soundsEnabled = true;
+let soundsVolume = 0.85;
 
 export function setSoundsEnabled(enabled: boolean) {
   soundsEnabled = Boolean(enabled);
@@ -7,6 +8,17 @@ export function setSoundsEnabled(enabled: boolean) {
 
 export function areSoundsEnabled(): boolean {
   return soundsEnabled;
+}
+
+export function setSoundsVolume(volume: number) {
+  const num = Number(volume);
+  if (Number.isFinite(num)) {
+    soundsVolume = Math.max(0, Math.min(1, num));
+  }
+}
+
+export function getSoundsVolume(): number {
+  return soundsVolume;
 }
 
 function getAudioContext(): AudioContext | null {
@@ -34,7 +46,7 @@ function playToneSequence(
     type?: OscillatorType;
   }>
 ) {
-  if (!soundsEnabled) return;
+  if (!soundsEnabled || soundsVolume <= 0.005) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 
@@ -42,12 +54,13 @@ function playToneSequence(
   for (const note of notes) {
     const osc = ctx.createOscillator();
     const amp = ctx.createGain();
+    const scaledGain = Math.max(0.0005, note.gain * soundsVolume);
 
     osc.type = note.type ?? 'sine';
     osc.frequency.setValueAtTime(note.freq, now + note.delay);
 
     amp.gain.setValueAtTime(0.0001, now + note.delay);
-    amp.gain.exponentialRampToValueAtTime(note.gain, now + note.delay + 0.012);
+    amp.gain.exponentialRampToValueAtTime(scaledGain, now + note.delay + 0.012);
     amp.gain.exponentialRampToValueAtTime(0.0001, now + note.delay + note.duration);
 
     osc.connect(amp);

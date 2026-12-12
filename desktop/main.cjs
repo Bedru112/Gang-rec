@@ -19,6 +19,7 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-webrtc-hide-local-ips-with-mdns');
+app.commandLine.appendSwitch('enable-features', 'RestrictOwnAudio,ChromeWideEchoCancellation');
 
 let mainWindow = null;
 

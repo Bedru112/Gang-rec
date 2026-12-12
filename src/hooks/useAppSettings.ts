@@ -6,7 +6,7 @@ import type {
   ScreenQualityPreset,
   VideoCodecPreference,
 } from '../types/room';
-import { setSoundsEnabled } from '../utils/sounds';
+import { setSoundsEnabled, setSoundsVolume } from '../utils/sounds';
 
 const SETTINGS_STORAGE_KEY = 'gangrec_settings_v1';
 
@@ -15,11 +15,21 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultScreenQuality: '720p30',
   screenFocus: 'balanced',
   preferredCodec: 'vp8',
+  screenBitrateKbps: 0,
+  screenFramerateCap: 0,
+  screenResolutionScale: 1,
+  adaptiveBitrateEnabled: true,
+  autoDetectGame: true,
   hideSelfPreview: true,
   liteVisualMode: false,
+  micGainPercent: 100,
+  micDeviceId: 'default',
   micNoiseSuppression: true,
   micEchoCancellation: true,
   micAutoGainControl: true,
+  screenAudioEchoGuard: true,
+  defaultScreenVolumePercent: 85,
+  sfxVolumePercent: 85,
   soundEffectsEnabled: true,
 };
 
@@ -27,12 +37,36 @@ const VALID_QUALITIES: ScreenQualityPreset[] = ['480p24', '720p30', '720p60', '1
 const VALID_MODES: PerformanceMode[] = ['lite', 'balanced', 'ultra'];
 const VALID_FOCUS: ScreenFocusMode[] = ['balanced', 'detail', 'motion'];
 const VALID_CODECS: VideoCodecPreference[] = ['vp8', 'h264', 'vp9'];
+const VALID_FPS_CAPS = [0, 15, 24, 30, 60] as const;
+const VALID_SCALES = [1, 1.33, 2] as const;
+
+function clampNumber(val: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(num)));
+}
 
 function loadStoredSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_APP_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const rawBitrate = Number(parsed.screenBitrateKbps);
+    const screenBitrateKbps =
+      Number.isFinite(rawBitrate) && rawBitrate >= 400 && rawBitrate <= 8000
+        ? Math.round(rawBitrate)
+        : 0;
+    const screenFramerateCap = VALID_FPS_CAPS.includes(
+      parsed.screenFramerateCap as AppSettings['screenFramerateCap']
+    )
+      ? (parsed.screenFramerateCap as AppSettings['screenFramerateCap'])
+      : DEFAULT_APP_SETTINGS.screenFramerateCap;
+    const screenResolutionScale = VALID_SCALES.includes(
+      parsed.screenResolutionScale as AppSettings['screenResolutionScale']
+    )
+      ? (parsed.screenResolutionScale as AppSettings['screenResolutionScale'])
+      : DEFAULT_APP_SETTINGS.screenResolutionScale;
+
     return {
       performanceMode: VALID_MODES.includes(parsed.performanceMode as PerformanceMode)
         ? (parsed.performanceMode as PerformanceMode)
@@ -48,6 +82,17 @@ function loadStoredSettings(): AppSettings {
       preferredCodec: VALID_CODECS.includes(parsed.preferredCodec as VideoCodecPreference)
         ? (parsed.preferredCodec as VideoCodecPreference)
         : DEFAULT_APP_SETTINGS.preferredCodec,
+      screenBitrateKbps,
+      screenFramerateCap,
+      screenResolutionScale,
+      adaptiveBitrateEnabled:
+        typeof parsed.adaptiveBitrateEnabled === 'boolean'
+          ? parsed.adaptiveBitrateEnabled
+          : DEFAULT_APP_SETTINGS.adaptiveBitrateEnabled,
+      autoDetectGame:
+        typeof parsed.autoDetectGame === 'boolean'
+          ? parsed.autoDetectGame
+          : DEFAULT_APP_SETTINGS.autoDetectGame,
       hideSelfPreview:
         typeof parsed.hideSelfPreview === 'boolean'
           ? parsed.hideSelfPreview
@@ -56,6 +101,16 @@ function loadStoredSettings(): AppSettings {
         typeof parsed.liteVisualMode === 'boolean'
           ? parsed.liteVisualMode
           : DEFAULT_APP_SETTINGS.liteVisualMode,
+      micGainPercent: clampNumber(
+        parsed.micGainPercent,
+        0,
+        200,
+        DEFAULT_APP_SETTINGS.micGainPercent
+      ),
+      micDeviceId:
+        typeof parsed.micDeviceId === 'string' && parsed.micDeviceId.trim()
+          ? parsed.micDeviceId.trim()
+          : DEFAULT_APP_SETTINGS.micDeviceId,
       micNoiseSuppression:
         typeof parsed.micNoiseSuppression === 'boolean'
           ? parsed.micNoiseSuppression
@@ -68,6 +123,22 @@ function loadStoredSettings(): AppSettings {
         typeof parsed.micAutoGainControl === 'boolean'
           ? parsed.micAutoGainControl
           : DEFAULT_APP_SETTINGS.micAutoGainControl,
+      screenAudioEchoGuard:
+        typeof parsed.screenAudioEchoGuard === 'boolean'
+          ? parsed.screenAudioEchoGuard
+          : DEFAULT_APP_SETTINGS.screenAudioEchoGuard,
+      defaultScreenVolumePercent: clampNumber(
+        parsed.defaultScreenVolumePercent,
+        0,
+        100,
+        DEFAULT_APP_SETTINGS.defaultScreenVolumePercent
+      ),
+      sfxVolumePercent: clampNumber(
+        parsed.sfxVolumePercent,
+        0,
+        100,
+        DEFAULT_APP_SETTINGS.sfxVolumePercent
+      ),
       soundEffectsEnabled:
         typeof parsed.soundEffectsEnabled === 'boolean'
           ? parsed.soundEffectsEnabled
@@ -91,10 +162,37 @@ export function useAppSettings() {
       document.documentElement.classList.toggle('gang-perf-lite', settings.liteVisualMode);
     }
     setSoundsEnabled(settings.soundEffectsEnabled);
+    setSoundsVolume(settings.sfxVolumePercent / 100);
   }, [settings]);
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
-    setSettings((prev) => ({ ...prev, ...patch }));
+    setSettings((prev) => ({
+      ...prev,
+      ...patch,
+      ...(patch.micGainPercent !== undefined
+        ? { micGainPercent: clampNumber(patch.micGainPercent, 0, 200, prev.micGainPercent) }
+        : {}),
+      ...(patch.defaultScreenVolumePercent !== undefined
+        ? {
+            defaultScreenVolumePercent: clampNumber(
+              patch.defaultScreenVolumePercent,
+              0,
+              100,
+              prev.defaultScreenVolumePercent
+            ),
+          }
+        : {}),
+      ...(patch.sfxVolumePercent !== undefined
+        ? {
+            sfxVolumePercent: clampNumber(
+              patch.sfxVolumePercent,
+              0,
+              100,
+              prev.sfxVolumePercent
+            ),
+          }
+        : {}),
+    }));
   }, []);
 
   const applyPerformancePreset = useCallback((mode: PerformanceMode) => {
@@ -106,6 +204,10 @@ export function useAppSettings() {
           defaultScreenQuality: '480p24',
           screenFocus: 'motion',
           preferredCodec: 'h264',
+          screenBitrateKbps: 0,
+          screenFramerateCap: 0,
+          screenResolutionScale: 1,
+          adaptiveBitrateEnabled: true,
           hideSelfPreview: true,
           liteVisualMode: true,
         };
@@ -117,6 +219,10 @@ export function useAppSettings() {
           defaultScreenQuality: '1080p60',
           screenFocus: 'balanced',
           preferredCodec: 'h264',
+          screenBitrateKbps: 0,
+          screenFramerateCap: 0,
+          screenResolutionScale: 1,
+          adaptiveBitrateEnabled: true,
           hideSelfPreview: true,
           liteVisualMode: false,
         };
@@ -127,6 +233,10 @@ export function useAppSettings() {
         defaultScreenQuality: '720p30',
         screenFocus: 'balanced',
         preferredCodec: 'vp8',
+        screenBitrateKbps: 0,
+        screenFramerateCap: 0,
+        screenResolutionScale: 1,
+        adaptiveBitrateEnabled: true,
         hideSelfPreview: true,
         liteVisualMode: false,
       };

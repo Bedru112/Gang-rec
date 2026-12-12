@@ -1,31 +1,55 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bug, CheckCircle2, Inbox, Lightbulb, Loader2, Send, X } from 'lucide-react';
+import {
+  Bug,
+  CheckCircle2,
+  Inbox,
+  Lightbulb,
+  Loader2,
+  Reply,
+  Send,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
-import type { AppTheme, BugReportItem, ReportCategory } from '../types/room';
+import type {
+  AppTheme,
+  BugReportItem,
+  InboxUpdateItem,
+  ReportCategory,
+} from '../types/room';
+import { OwnerName } from './OwnerName';
+
+export interface FeedbackInboxItem extends BugReportItem {
+  isMine?: boolean;
+}
 
 interface FeedbackModalProps {
   isOpen: boolean;
+  initialTab?: 'submit' | 'inbox';
   authorNick: string;
   authorUserCode: string;
   theme: AppTheme;
   roomId?: string | null;
   isAppOwner: boolean;
   authToken?: string | null;
+  onInboxSeen?: (latestAt: number) => void;
   onClose: () => void;
 }
 
 export function FeedbackModal({
   isOpen,
+  initialTab = 'submit',
   authorNick,
   authorUserCode,
   theme,
   roomId = null,
   isAppOwner,
   authToken = null,
+  onInboxSeen,
   onClose,
 }: FeedbackModalProps) {
   const { language, t } = useI18n();
-  const [tab, setTab] = useState<'submit' | 'inbox'>('submit');
+  const [tab, setTab] = useState<'submit' | 'inbox'>(initialTab);
   const [category, setCategory] = useState<ReportCategory>('bug');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -33,15 +57,21 @@ export function FeedbackModal({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedOk, setSubmittedOk] = useState(false);
 
-  const [reports, setReports] = useState<BugReportItem[]>([]);
+  const [updates, setUpdates] = useState<InboxUpdateItem[]>([]);
+  const [reports, setReports] = useState<FeedbackInboxItem[]>([]);
   const [loadingReports, setLoadingReports] = useState(false);
   const [inboxError, setInboxError] = useState<string | null>(null);
+
+  const [replyingId, setReplyingId] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replyPublic, setReplyPublic] = useState(true);
+  const [sendingReply, setSendingReply] = useState(false);
+  const [replyError, setReplyError] = useState<string | null>(null);
 
   const dateLocale =
     language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : language === 'fr' ? 'fr-FR' : 'pt-BR';
 
-  const loadReports = useCallback(async () => {
-    if (!isAppOwner) return;
+  const loadInbox = useCallback(async () => {
     setLoadingReports(true);
     setInboxError(null);
     try {
@@ -49,31 +79,77 @@ export function FeedbackModal({
       if (authToken) {
         headers.Authorization = `Bearer ${authToken}`;
       }
-      const res = await fetch('/api/reports', {
-        credentials: 'include',
-        headers,
-      });
-      const data = (await res.json().catch(() => null)) as {
-        reports?: BugReportItem[];
+
+      const inboxRes = await fetch(
+        `/api/reports/inbox?userCode=${encodeURIComponent(authorUserCode || '')}`,
+        {
+          credentials: 'include',
+          headers,
+        }
+      );
+      const inboxData = (await inboxRes.json().catch(() => null)) as {
+        updates?: InboxUpdateItem[];
+        items?: FeedbackInboxItem[];
+        latestActivityAt?: number;
         error?: string;
       } | null;
-      if (!res.ok) {
-        setInboxError(data?.error || t('feedback.ownerRequired'));
+
+      if (!inboxRes.ok) {
+        setInboxError(inboxData?.error || t('feedback.loadError'));
         return;
       }
-      setReports(Array.isArray(data?.reports) ? data.reports : []);
+
+      const loadedUpdates = Array.isArray(inboxData?.updates) ? inboxData.updates : [];
+      let loadedReports: FeedbackInboxItem[] = Array.isArray(inboxData?.items)
+        ? inboxData.items
+        : [];
+      let latestAt = typeof inboxData?.latestActivityAt === 'number' ? inboxData.latestActivityAt : 0;
+
+      if (isAppOwner) {
+        const ownerRes = await fetch('/api/reports', {
+          credentials: 'include',
+          headers,
+        });
+        const ownerData = (await ownerRes.json().catch(() => null)) as {
+          reports?: BugReportItem[];
+        } | null;
+        if (ownerRes.ok && Array.isArray(ownerData?.reports)) {
+          const cleanCode = (authorUserCode || '').trim().toUpperCase();
+          loadedReports = ownerData.reports.map((r) => ({
+            ...r,
+            isMine: Boolean(cleanCode && r.authorUserCode.toUpperCase() === cleanCode),
+          }));
+          for (const r of loadedReports) {
+            latestAt = Math.max(latestAt, r.createdAt, r.ownerReplyAt ?? 0);
+          }
+        }
+      }
+
+      setUpdates(loadedUpdates);
+      setReports(loadedReports);
+      if (latestAt > 0) {
+        onInboxSeen?.(latestAt);
+      }
     } catch {
       setInboxError(t('feedback.loadError'));
     } finally {
       setLoadingReports(false);
     }
-  }, [authToken, isAppOwner, t]);
+  }, [authToken, authorUserCode, isAppOwner, onInboxSeen, t]);
 
   useEffect(() => {
-    if (isOpen && tab === 'inbox' && isAppOwner) {
-      void loadReports();
+    if (isOpen) {
+      setTab(initialTab);
+      setReplyingId(null);
+      setReplyError(null);
     }
-  }, [isOpen, tab, isAppOwner, loadReports]);
+  }, [initialTab, isOpen]);
+
+  useEffect(() => {
+    if (isOpen && tab === 'inbox') {
+      void loadInbox();
+    }
+  }, [isOpen, tab, loadInbox]);
 
   if (!isOpen) return null;
 
@@ -130,6 +206,73 @@ export function FeedbackModal({
     }
   };
 
+  const handleOpenReplyEditor = (item: FeedbackInboxItem) => {
+    if (replyingId === item.id) {
+      setReplyingId(null);
+      setReplyError(null);
+      return;
+    }
+    setReplyingId(item.id);
+    setReplyText(item.ownerReply || '');
+    setReplyPublic(item.isPublicReply !== false);
+    setReplyError(null);
+  };
+
+  const handleSendReply = async (reportId: string) => {
+    const clean = replyText.trim();
+    if (clean.length < 2) {
+      setReplyError(t('feedback.replyTooShort'));
+      return;
+    }
+    setSendingReply(true);
+    setReplyError(null);
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
+      const res = await fetch(`/api/reports/${encodeURIComponent(reportId)}/reply`, {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          reply: clean,
+          isPublicReply: replyPublic,
+          ownerNick: authorNick || 'Dono',
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        report?: BugReportItem;
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.ok || !data.report) {
+        setReplyError(data?.error || t('feedback.replyFailed'));
+        return;
+      }
+
+      setReports((prev) =>
+        prev.map((item) =>
+          item.id === reportId
+            ? {
+                ...item,
+                ...data.report,
+              }
+            : item
+        )
+      );
+      setReplyingId(null);
+      setReplyText('');
+    } catch {
+      setReplyError(t('feedback.networkError'));
+    } finally {
+      setSendingReply(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
@@ -139,23 +282,27 @@ export function FeedbackModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg max-h-[88dvh] rounded-lg bg-[#0D0E13] border border-zinc-800 shadow-xl flex flex-col overflow-hidden"
+        className="w-full max-w-xl max-h-[88dvh] rounded-lg bg-[#0D0E13] border border-zinc-800 shadow-xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-zinc-800/80 bg-[#0A0B0F] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-md bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
-              <Bug className="w-4 h-4 text-amber-400" />
+              {tab === 'inbox' ? (
+                <Inbox className="w-4 h-4 text-emerald-400" />
+              ) : (
+                <Bug className="w-4 h-4 text-amber-400" />
+              )}
             </div>
             <div className="min-w-0">
               <h2
                 id="feedback-modal-title"
                 className="text-base font-display font-bold text-white truncate"
               >
-                {t('feedback.title')}
+                {tab === 'inbox' ? t('feedback.inboxTitle') : t('feedback.title')}
               </h2>
               <p className="text-xs text-zinc-400 truncate">
-                {t('feedback.subtitle')}
+                {tab === 'inbox' ? t('feedback.inboxSubtitle') : t('feedback.subtitle')}
               </p>
             </div>
           </div>
@@ -170,38 +317,37 @@ export function FeedbackModal({
           </button>
         </div>
 
-        {isAppOwner && (
-          <div className="px-5 pt-2.5 border-b border-zinc-800/80 bg-[#070709] flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setTab('submit')}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors ${
-                tab === 'submit'
-                  ? 'border-white text-white'
-                  : 'border-transparent text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>{t('feedback.tabSubmit')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('inbox')}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors ${
-                tab === 'inbox'
-                  ? 'border-white text-white'
-                  : 'border-transparent text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Inbox className="w-3.5 h-3.5" />
-              <span>{t('feedback.tabInbox')}</span>
-            </button>
-          </div>
-        )}
+        {/* Always-available tabs: Enviar relato & Caixa de entrada */}
+        <div className="px-5 pt-2.5 border-b border-zinc-800/80 bg-[#070709] flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('submit')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors ${
+              tab === 'submit'
+                ? 'border-white text-white'
+                : 'border-transparent text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{t('feedback.tabSubmit')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('inbox')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors ${
+              tab === 'inbox'
+                ? 'border-white text-white'
+                : 'border-transparent text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Inbox className="w-3.5 h-3.5" />
+            <span>{isAppOwner ? t('feedback.tabInboxOwner') : t('feedback.tabInboxPublic')}</span>
+          </button>
+        </div>
 
         <div className="flex-1 overflow-y-auto p-5">
-          {tab === 'inbox' && isAppOwner ? (
-            <div className="space-y-3">
+          {tab === 'inbox' ? (
+            <div className="space-y-5">
               {loadingReports ? (
                 <div className="py-10 flex items-center justify-center gap-2 text-xs text-zinc-400">
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -211,43 +357,212 @@ export function FeedbackModal({
                 <div className="p-4 rounded-md bg-red-950/30 border border-red-900/50 text-xs text-red-300">
                   {inboxError}
                 </div>
-              ) : reports.length === 0 ? (
-                <div className="py-10 text-center text-xs text-zinc-500">
-                  {t('feedback.empty')}
-                </div>
               ) : (
-                reports.map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-3.5 rounded-md bg-[#070709] border border-zinc-800 space-y-1.5"
-                  >
+                <>
+                  {/* Recent Updates */}
+                  {updates.length > 0 && (
+                    <section className="space-y-2.5">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
+                        <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>{t('feedback.updatesHeading')}</span>
+                      </div>
+                      <div className="space-y-2">
+                        {updates.map((upd) => (
+                          <div
+                            key={upd.id}
+                            className="p-3.5 rounded-md bg-[#070709] border border-zinc-800 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              {upd.tag && (
+                                <span className="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-700/40 text-emerald-300 text-[10px] font-semibold">
+                                  {upd.tag}
+                                </span>
+                              )}
+                              <span className="text-[11px] font-mono text-zinc-500 ml-auto">
+                                {new Date(upd.createdAt).toLocaleDateString(dateLocale, {
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                })}
+                              </span>
+                            </div>
+                            <h3 className="text-sm font-semibold text-white">{upd.title}</h3>
+                            <p className="text-xs text-zinc-300 leading-relaxed">
+                              {upd.description}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Answered Suggestions & User Reports */}
+                  <section className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`text-[11px] font-semibold ${
-                          item.category === 'bug' ? 'text-red-400' : 'text-emerald-400'
-                        }`}
-                      >
-                        {item.category === 'bug' ? t('feedback.bugBadge') : t('feedback.improvementBadge')}
+                      <span className="text-xs font-semibold text-zinc-200">
+                        {isAppOwner
+                          ? t('feedback.allReportsHeading')
+                          : t('feedback.repliesHeading')}
                       </span>
                       <span className="text-[11px] font-mono text-zinc-500">
-                        {new Date(item.createdAt).toLocaleString(dateLocale, {
-                          day: '2-digit',
-                          month: '2-digit',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        {reports.length}
                       </span>
                     </div>
-                    <h3 className="text-sm font-semibold text-white">{item.title}</h3>
-                    <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap break-words">
-                      {item.description}
-                    </p>
-                    <div className="text-[11px] text-zinc-500 pt-1">
-                      {item.authorNick} · <span className="font-mono">{item.authorUserCode}</span> · {t('feedback.themeLabel')} {item.theme}
-                      {item.roomId ? ` · ${t('feedback.roomLabel')} ${item.roomId}` : ''}
-                    </div>
-                  </div>
-                ))
+
+                    {reports.length === 0 ? (
+                      <div className="py-6 text-center rounded-md bg-[#070709] border border-zinc-800/80 text-xs text-zinc-500">
+                        {t('feedback.empty')}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {reports.map((item) => (
+                          <div
+                            key={item.id}
+                            className="p-3.5 rounded-md bg-[#070709] border border-zinc-800 space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`text-[11px] font-semibold ${
+                                    item.category === 'bug' ? 'text-red-400' : 'text-emerald-400'
+                                  }`}
+                                >
+                                  {item.category === 'bug'
+                                    ? t('feedback.bugBadge')
+                                    : t('feedback.improvementBadge')}
+                                </span>
+                                {item.isMine && (
+                                  <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 text-[10px] font-medium">
+                                    {t('feedback.yoursBadge')}
+                                  </span>
+                                )}
+                                {isAppOwner && item.ownerReply && item.isPublicReply === false && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-700/40 text-amber-300 text-[10px] font-medium">
+                                    {t('feedback.privateReplyBadge')}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] font-mono text-zinc-500">
+                                {new Date(item.createdAt).toLocaleString(dateLocale, {
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </div>
+
+                            <h3 className="text-sm font-semibold text-white">{item.title}</h3>
+                            <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap break-words">
+                              {item.description}
+                            </p>
+
+                            <div className="text-[11px] text-zinc-500 flex flex-wrap items-center justify-between gap-2">
+                              <span>
+                                {item.authorNick}
+                                {item.authorUserCode ? (
+                                  <>
+                                    {' '}
+                                    · <span className="font-mono">{item.authorUserCode}</span>
+                                  </>
+                                ) : null}
+                                {isAppOwner ? ` · ${t('feedback.themeLabel')} ${item.theme}` : ''}
+                                {isAppOwner && item.roomId
+                                  ? ` · ${t('feedback.roomLabel')} ${item.roomId}`
+                                  : ''}
+                              </span>
+
+                              {isAppOwner && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenReplyEditor(item)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-zinc-900 border border-zinc-700 text-[11px] font-semibold text-white hover:bg-zinc-800 transition-colors"
+                                >
+                                  <Reply className="w-3 h-3" />
+                                  <span>
+                                    {item.ownerReply
+                                      ? t('feedback.editReplyBtn')
+                                      : t('feedback.replyBtn')}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+
+                            {item.ownerReply && (
+                              <div className="mt-2 p-2.5 rounded-md bg-zinc-900/80 border border-zinc-700/70 space-y-1">
+                                <div className="flex items-center justify-between gap-2 text-[11px]">
+                                  <OwnerName
+                                    nick={item.ownerReplyNick || 'Dono'}
+                                    isAppOwner={true}
+                                    className="text-xs font-semibold"
+                                  />
+                                  {item.ownerReplyAt && (
+                                    <span className="font-mono text-zinc-500">
+                                      {new Date(item.ownerReplyAt).toLocaleString(dateLocale, {
+                                        day: '2-digit',
+                                        month: '2-digit',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap break-words">
+                                  {item.ownerReply}
+                                </p>
+                              </div>
+                            )}
+
+                            {isAppOwner && replyingId === item.id && (
+                              <div className="mt-2 p-3 rounded-md bg-zinc-950 border border-zinc-700 space-y-2.5">
+                                <textarea
+                                  value={replyText}
+                                  onChange={(e) => {
+                                    setReplyError(null);
+                                    setReplyText(e.target.value.slice(0, 1000));
+                                  }}
+                                  rows={3}
+                                  maxLength={1000}
+                                  placeholder={t('feedback.replyPlaceholder')}
+                                  className="w-full px-3 py-2 rounded-md bg-[#0A0B0F] border border-zinc-800 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 resize-none"
+                                />
+                                <label className="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    checked={replyPublic}
+                                    onChange={(e) => setReplyPublic(e.target.checked)}
+                                    className="accent-white rounded"
+                                  />
+                                  <span>{t('feedback.publicReplyLabel')}</span>
+                                </label>
+                                {replyError && (
+                                  <p className="text-[11px] text-red-400">{replyError}</p>
+                                )}
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setReplyingId(null)}
+                                    className="px-2.5 py-1 rounded bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300 hover:text-white"
+                                  >
+                                    {t('common.cancel')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={sendingReply}
+                                    onClick={() => void handleSendReply(item.id)}
+                                    className="inline-flex items-center gap-1 px-3 py-1 rounded bg-white text-black text-[11px] font-semibold hover:bg-zinc-200 disabled:opacity-50"
+                                  >
+                                    {sendingReply && <Loader2 className="w-3 h-3 animate-spin" />}
+                                    <span>{t('feedback.sendReplyBtn')}</span>
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </>
               )}
             </div>
           ) : submittedOk ? (

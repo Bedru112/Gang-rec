@@ -13,6 +13,7 @@ import {
   Globe,
   Hash,
   ImagePlus,
+  Inbox,
   Link2,
   Loader2,
   Lock,
@@ -138,6 +139,8 @@ interface LobbyViewProps {
   onReopenCookieBanner: () => void;
   onOpenThemesStore?: () => void;
   onOpenFeedback?: () => void;
+  onOpenInbox?: () => void;
+  inboxUnreadCount?: number;
   onOpenSettings?: () => void;
   onOpenDesktopDownload?: () => void;
   activeCallRoomId?: string | null;
@@ -193,6 +196,8 @@ export function LobbyView({
   onReopenCookieBanner,
   onOpenThemesStore,
   onOpenFeedback,
+  onOpenInbox,
+  inboxUnreadCount = 0,
   onOpenSettings,
   onOpenDesktopDownload,
 }: LobbyViewProps) {
@@ -585,6 +590,27 @@ export function LobbyView({
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
               <span>{t('lobby.appPc')}</span>
+            </button>
+          )}
+
+          {onOpenInbox && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSidebarOpen(false);
+                onOpenInbox();
+              }}
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Inbox className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                <span className="truncate">{t('lobby.inboxShort')}</span>
+              </span>
+              {inboxUnreadCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-black text-[10px] font-mono font-bold leading-none shrink-0">
+                  {inboxUnreadCount > 9 ? '9+' : inboxUnreadCount}
+                </span>
+              )}
             </button>
           )}
 

@@ -75,6 +75,17 @@ const ENTERED_APP_SESSION_KEY = 'gangrec_entered_app_v1';
 const SKIP_APP_PROMPT_SESSION_KEY = 'gangrec_skip_app_prompt_v1';
 const HIDE_APP_PROMPT_STORAGE_KEY = 'gangrec_hide_app_prompt_v1';
 const APPLIED_BUILD_SESSION_KEY = 'gangrec_applied_build_v1';
+const INBOX_SEEN_AT_STORAGE_KEY = 'gangrec_inbox_seen_at_v1';
+
+function loadInboxSeenAt(): number {
+  try {
+    const raw = localStorage.getItem(INBOX_SEEN_AT_STORAGE_KEY);
+    const num = raw ? Number(raw) : 0;
+    return Number.isFinite(num) && num > 0 ? num : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function isRunningDesktopOrStandalone(): boolean {
   if (typeof window === 'undefined') return false;
@@ -201,6 +212,9 @@ export default function App() {
   const [legalModalTab, setLegalModalTab] = useState<LegalTab>('privacy');
   const [themesModalOpen, setThemesModalOpen] = useState(false);
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
+  const [feedbackInitialTab, setFeedbackInitialTab] = useState<'submit' | 'inbox'>('submit');
+  const [inboxSeenAt, setInboxSeenAt] = useState<number>(() => loadInboxSeenAt());
+  const [inboxActivityTimes, setInboxActivityTimes] = useState<number[]>([]);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('performance');
 
@@ -396,15 +410,85 @@ export default function App() {
     performanceMode: appSettings.performanceMode,
     screenFocus: appSettings.screenFocus,
     preferredCodec: appSettings.preferredCodec,
+    screenBitrateKbps: appSettings.screenBitrateKbps,
+    screenFramerateCap: appSettings.screenFramerateCap,
+    screenResolutionScale: appSettings.screenResolutionScale,
+    adaptiveBitrateEnabled: appSettings.adaptiveBitrateEnabled,
+    autoDetectGame: appSettings.autoDetectGame,
+    micGainPercent: appSettings.micGainPercent,
+    micDeviceId: appSettings.micDeviceId,
     micNoiseSuppression: appSettings.micNoiseSuppression,
     micEchoCancellation: appSettings.micEchoCancellation,
     micAutoGainControl: appSettings.micAutoGainControl,
+    screenAudioEchoGuard: appSettings.screenAudioEchoGuard,
     onSyncSelfNameStyle: handleSyncSelfNameStyle,
     onAutoSetGame: handleAutoSetGame,
     onUnlockAppOwner: handleUnlockAppOwner,
     onTriggerJumpscare: handleTriggerJumpscare,
     onKickedFromRoom: handleKickedFromRoom,
   });
+
+  useEffect(() => {
+    let cancelled = false;
+    const headers: Record<string, string> = {};
+    if (sessionAuthToken) {
+      headers.Authorization = `Bearer ${sessionAuthToken}`;
+    }
+    fetch(`/api/reports/inbox?userCode=${encodeURIComponent(effectiveUserCode || '')}`, {
+      credentials: 'include',
+      headers,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            updates?: Array<{ createdAt?: number }>;
+            items?: Array<{ createdAt?: number; ownerReplyAt?: number | null }>;
+          } | null
+        ) => {
+          if (cancelled || !data) return;
+          const times: number[] = [];
+          if (Array.isArray(data.updates)) {
+            for (const u of data.updates) {
+              if (typeof u.createdAt === 'number') times.push(u.createdAt);
+            }
+          }
+          if (Array.isArray(data.items)) {
+            for (const item of data.items) {
+              const ts =
+                typeof item.ownerReplyAt === 'number' && item.ownerReplyAt > 0
+                  ? item.ownerReplyAt
+                  : typeof item.createdAt === 'number'
+                    ? item.createdAt
+                    : 0;
+              if (ts > 0) times.push(ts);
+            }
+          }
+          setInboxActivityTimes(times);
+        }
+      )
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveUserCode, sessionAuthToken]);
+
+  const inboxUnreadCount = useMemo(
+    () => inboxActivityTimes.filter((ts) => ts > inboxSeenAt).length,
+    [inboxActivityTimes, inboxSeenAt]
+  );
+
+  const handleInboxSeen = useCallback((latestAt: number) => {
+    setInboxSeenAt((prev) => {
+      const next = Math.max(prev, latestAt, Date.now());
+      try {
+        localStorage.setItem(INBOX_SEEN_AT_STORAGE_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   const replaceFriendCodesRef = useRef(roomState.replaceFriendCodes);
   replaceFriendCodesRef.current = roomState.replaceFriendCodes;
@@ -1188,6 +1272,7 @@ export default function App() {
               onSaveProfile={handleUpdateProfile}
               hideSelfPreview={appSettings.hideSelfPreview}
               liteVisualMode={appSettings.liteVisualMode}
+              defaultScreenVolumePercent={appSettings.defaultScreenVolumePercent}
               onOpenSettings={handleOpenPerformanceSettings}
               onMinimizeRoom={() => {
                 setHasEnteredApp(true);
@@ -1235,7 +1320,10 @@ export default function App() {
               theme={theme}
               onChangeTheme={setTheme}
               onOpenThemesStore={() => setThemesModalOpen(true)}
-              onOpenFeedback={() => setFeedbackModalOpen(true)}
+              onOpenFeedback={() => {
+                setFeedbackInitialTab('submit');
+                setFeedbackModalOpen(true);
+              }}
               onOpenSettings={handleOpenPerformanceSettings}
             />
           )
@@ -1285,7 +1373,15 @@ export default function App() {
             onOpenLegal={handleOpenLegal}
             onReopenCookieBanner={() => setCookieConsentMissing(true)}
             onOpenThemesStore={isQuickAccount ? undefined : () => setThemesModalOpen(true)}
-            onOpenFeedback={() => setFeedbackModalOpen(true)}
+            onOpenFeedback={() => {
+              setFeedbackInitialTab('submit');
+              setFeedbackModalOpen(true);
+            }}
+            onOpenInbox={() => {
+              setFeedbackInitialTab('inbox');
+              setFeedbackModalOpen(true);
+            }}
+            inboxUnreadCount={inboxUnreadCount}
             onOpenSettings={handleOpenPerformanceSettings}
             onOpenDesktopDownload={handleOpenDesktopSettings}
           />
@@ -1395,12 +1491,14 @@ export default function App() {
         {feedbackModalOpen && (
           <FeedbackModal
             isOpen={feedbackModalOpen}
+            initialTab={feedbackInitialTab}
             authorNick={effectiveNick}
             authorUserCode={effectiveUserCode}
             theme={isQuickAccount ? 'dark' : theme}
             roomId={isJoinedInRoom ? activeRoomId : null}
             isAppOwner={effectiveIsAppOwner}
             authToken={sessionAuthToken}
+            onInboxSeen={handleInboxSeen}
             onClose={() => setFeedbackModalOpen(false)}
           />
         )}
@@ -1420,7 +1518,10 @@ export default function App() {
             onApplyScreenQuality={(preset) => roomState.setScreenQuality(preset)}
             onChangeTheme={setTheme}
             onOpenThemesStore={isQuickAccount ? undefined : () => setThemesModalOpen(true)}
-            onOpenFeedback={() => setFeedbackModalOpen(true)}
+            onOpenFeedback={() => {
+              setFeedbackInitialTab('submit');
+              setFeedbackModalOpen(true);
+            }}
             onCheckAppUpdate={() => checkLiveBuildVersion(true)}
           />
         )}

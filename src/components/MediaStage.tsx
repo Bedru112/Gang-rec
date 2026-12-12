@@ -64,6 +64,7 @@ interface MediaStageProps {
   onRetryVideo?: (ownerId: string) => void;
   hideSelfPreview?: boolean;
   liteVisualMode?: boolean;
+  defaultScreenVolume?: number;
   onOpenSettings?: () => void;
 }
 
@@ -257,6 +258,27 @@ export const RemoteAudioPlayer = memo(function RemoteAudioPlayer({
   volume?: number;
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const boostRef = useRef<{
+    ctx: AudioContext;
+    source: MediaStreamAudioSourceNode;
+    gainNode: GainNode;
+    stream: MediaStream;
+  } | null>(null);
+
+  const teardownBoost = useCallback(() => {
+    const current = boostRef.current;
+    if (!current) return;
+    boostRef.current = null;
+    try {
+      current.source.disconnect();
+      current.gainNode.disconnect();
+      if (current.ctx.state !== 'closed') {
+        void current.ctx.close().catch(() => {});
+      }
+    } catch {
+      // ignore audio context teardown errors
+    }
+  }, []);
 
   useEffect(() => {
     const el = audioRef.current;
@@ -264,17 +286,66 @@ export const RemoteAudioPlayer = memo(function RemoteAudioPlayer({
     if (el.srcObject !== stream) {
       el.srcObject = stream;
     }
-    el.muted = muted || volume <= 0;
-    el.volume = Math.max(0, Math.min(1, volume));
+
+    const clamped = Math.max(0, Math.min(2, volume));
+    const useBoost = !muted && clamped > 1;
+
+    if (useBoost) {
+      el.muted = true;
+      el.volume = 1;
+      el.play().catch(() => {});
+
+      const existing = boostRef.current;
+      if (existing && existing.stream === stream && existing.ctx.state !== 'closed') {
+        try {
+          existing.gainNode.gain.setTargetAtTime(clamped, existing.ctx.currentTime, 0.02);
+          if (existing.ctx.state === 'suspended') {
+            void existing.ctx.resume().catch(() => {});
+          }
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      teardownBoost();
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const source = ctx.createMediaStreamSource(stream);
+          const gainNode = ctx.createGain();
+          gainNode.gain.value = clamped;
+          source.connect(gainNode);
+          gainNode.connect(ctx.destination);
+          if (ctx.state === 'suspended') {
+            void ctx.resume().catch(() => {});
+          }
+          boostRef.current = { ctx, source, gainNode, stream };
+          return;
+        }
+      } catch {
+        teardownBoost();
+      }
+      // Fallback if Web Audio creation fails
+      el.muted = false;
+      el.volume = 1;
+      return;
+    }
+
+    teardownBoost();
+    el.muted = muted || clamped <= 0;
+    el.volume = Math.max(0, Math.min(1, clamped));
     el.play().catch(() => {});
-  }, [stream, muted, volume]);
+  }, [stream, muted, volume, teardownBoost]);
 
   useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.muted = muted || volume <= 0;
-      audioRef.current.volume = Math.max(0, Math.min(1, volume));
-    }
-  }, [muted, volume]);
+    return () => {
+      teardownBoost();
+    };
+  }, [teardownBoost]);
 
   return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
 });
@@ -300,14 +371,19 @@ export const MediaStage = memo(function MediaStage({
   onRetryVideo,
   hideSelfPreview = false,
   liteVisualMode = false,
+  defaultScreenVolume = 0.85,
   onOpenSettings,
 }: MediaStageProps) {
   const { t } = useI18n();
   const [selectedOwnerId, setSelectedOwnerId] = useState<string | null>(null);
-  const [volume, setVolume] = useState(0.85);
+  const [volume, setVolume] = useState(() => Math.max(0, Math.min(1, defaultScreenVolume)));
   const [isMuted, setIsMuted] = useState(false);
   const [autoplayMuted, setAutoplayMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    setVolume(Math.max(0, Math.min(1, defaultScreenVolume)));
+  }, [defaultScreenVolume]);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [isRecordingClip, setIsRecordingClip] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);

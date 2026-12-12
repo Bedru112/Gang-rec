@@ -108,6 +108,18 @@ export interface BugReportItem {
   theme: AppTheme;
   roomId: string | null;
   createdAt: number;
+  ownerReply?: string | null;
+  ownerReplyAt?: number | null;
+  ownerReplyNick?: string | null;
+  isPublicReply?: boolean;
+}
+
+export interface InboxUpdateItem {
+  id: string;
+  title: string;
+  description: string;
+  createdAt: number;
+  tag?: string;
 }
 
 export interface Participant {
@@ -261,11 +273,21 @@ export interface AppSettings {
   defaultScreenQuality: ScreenQualityPreset;
   screenFocus: ScreenFocusMode;
   preferredCodec: VideoCodecPreference;
+  screenBitrateKbps: number; // 0 = auto from preset
+  screenFramerateCap: 0 | 15 | 24 | 30 | 60; // 0 = auto from preset
+  screenResolutionScale: 1 | 1.33 | 2; // 1 = 100%, 1.33 = 75%, 2 = 50%
+  adaptiveBitrateEnabled: boolean;
+  autoDetectGame: boolean;
   hideSelfPreview: boolean;
   liteVisualMode: boolean;
+  micGainPercent: number; // 0 to 200
+  micDeviceId: string; // 'default' or specific deviceId
   micNoiseSuppression: boolean;
   micEchoCancellation: boolean;
   micAutoGainControl: boolean;
+  screenAudioEchoGuard: boolean;
+  defaultScreenVolumePercent: number; // 0 to 100
+  sfxVolumePercent: number; // 0 to 100
   soundEffectsEnabled: boolean;
 }
 

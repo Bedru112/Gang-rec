@@ -76,6 +76,18 @@ interface PeerEntry {
   micSenders: RTCRtpSender[];
 }
 
+interface ScreenAudioGuardState {
+  ctx: AudioContext;
+  duckGain: GainNode;
+  voiceNotch: BiquadFilterNode;
+  mixerGain: GainNode;
+  analyser: AnalyserNode;
+  timeBuffer: Float32Array<ArrayBuffer>;
+  connectedStreams: Map<string, MediaStreamAudioSourceNode>;
+  timerId: number;
+  holdUntil: number;
+}
+
 function getScreenBitrateBps(
   preset: ScreenQualityPreset,
   performanceMode: PerformanceMode = 'balanced'
@@ -248,9 +260,17 @@ interface UseGangRoomOptions {
   performanceMode?: PerformanceMode;
   screenFocus?: ScreenFocusMode;
   preferredCodec?: VideoCodecPreference;
+  screenBitrateKbps?: number;
+  screenFramerateCap?: 0 | 15 | 24 | 30 | 60;
+  screenResolutionScale?: 1 | 1.33 | 2;
+  adaptiveBitrateEnabled?: boolean;
+  autoDetectGame?: boolean;
+  micGainPercent?: number;
+  micDeviceId?: string;
   micNoiseSuppression?: boolean;
   micEchoCancellation?: boolean;
   micAutoGainControl?: boolean;
+  screenAudioEchoGuard?: boolean;
   onSyncSelfNameStyle?: (nameColor: string | null, nameEffect: NameEffect | null) => void;
   onAutoSetGame: (game: string) => void;
   onUnlockAppOwner: () => void;
@@ -313,50 +333,78 @@ function extractGameNameFromTrackLabel(label: string): string | null {
   return matchDetectedWindowToKnownGame(cleaned);
 }
 
-function getDisplayVideoConstraints(preset: ScreenQualityPreset): MediaTrackConstraints {
+function getDisplayVideoConstraints(
+  preset: ScreenQualityPreset,
+  fpsCap = 0
+): MediaTrackConstraints {
+  const capFps = (fps: number) => (fpsCap > 0 ? Math.min(fps, fpsCap) : fps);
   if (preset === '480p24') {
+    const fps = capFps(24);
     return {
       width: { ideal: 854, max: 854 },
       height: { ideal: 480, max: 480 },
-      frameRate: { ideal: 24, max: 24 },
+      frameRate: { ideal: fps, max: fps },
     };
   }
   if (preset === '720p60') {
+    const fps = capFps(60);
     return {
       width: { ideal: 1280, max: 1280 },
       height: { ideal: 720, max: 720 },
-      frameRate: { ideal: 60, max: 60 },
+      frameRate: { ideal: fps, max: fps },
     };
   }
   if (preset === '1080p60') {
+    const fps = capFps(60);
     return {
       width: { ideal: 1920, max: 1920 },
       height: { ideal: 1080, max: 1080 },
-      frameRate: { ideal: 60, max: 60 },
+      frameRate: { ideal: fps, max: fps },
     };
   }
   if (preset === '1080p30') {
+    const fps = capFps(30);
     return {
       width: { ideal: 1920, max: 1920 },
       height: { ideal: 1080, max: 1080 },
-      frameRate: { ideal: 30, max: 30 },
+      frameRate: { ideal: fps, max: fps },
     };
   }
+  const fps = capFps(30);
   return {
     width: { ideal: 1280, max: 1280 },
     height: { ideal: 720, max: 720 },
-    frameRate: { ideal: 30, max: 30 },
+    frameRate: { ideal: fps, max: fps },
   };
 }
 
-function getDisplayConstraints(preset: ScreenQualityPreset): DisplayMediaStreamOptions {
-  const video = getDisplayVideoConstraints(preset);
+function supportsRestrictOwnAudioConstraint(): boolean {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getSupportedConstraints) {
+      return false;
+    }
+    const supported = navigator.mediaDevices.getSupportedConstraints() as Record<string, boolean>;
+    return Boolean(supported?.restrictOwnAudio);
+  } catch {
+    return false;
+  }
+}
+
+function getDisplayConstraints(
+  preset: ScreenQualityPreset,
+  enableEchoGuard: boolean,
+  fpsCap = 0
+): DisplayMediaStreamOptions {
+  const video = getDisplayVideoConstraints(preset, fpsCap);
   const audio: MediaTrackConstraints & Record<string, unknown> = {
     echoCancellation: false,
     noiseSuppression: false,
     autoGainControl: false,
     suppressLocalAudioPlayback: false,
   };
+  if (enableEchoGuard && supportsRestrictOwnAudioConstraint()) {
+    audio.restrictOwnAudio = true;
+  }
 
   return {
     video,
@@ -409,9 +457,17 @@ export function useGangRoom({
   performanceMode = 'balanced',
   screenFocus = 'detail',
   preferredCodec = 'vp8',
+  screenBitrateKbps = 0,
+  screenFramerateCap = 0,
+  screenResolutionScale = 1,
+  adaptiveBitrateEnabled = true,
+  autoDetectGame = true,
+  micGainPercent = 100,
+  micDeviceId = 'default',
   micNoiseSuppression = true,
   micEchoCancellation = true,
   micAutoGainControl = true,
+  screenAudioEchoGuard = true,
   onSyncSelfNameStyle,
   onAutoSetGame,
   onUnlockAppOwner,
@@ -464,16 +520,34 @@ export function useGangRoom({
   const rtcConfigRef = useRef<RTCConfiguration>(RTC_CONFIG);
   const syncRequestThrottleRef = useRef<Record<string, number>>({});
   const localScreenRef = useRef<MediaStream | null>(null);
+  const rawLocalScreenRef = useRef<MediaStream | null>(null);
+  const screenAudioGuardRef = useRef<ScreenAudioGuardState | null>(null);
+  const remoteStreamsByPeerRef = useRef<Record<string, MediaStream[]>>({});
+  const participantsRef = useRef<Participant[]>([]);
   const localCameraRef = useRef<MediaStream | null>(null);
   const localMicRef = useRef<MediaStream | null>(null);
+  const rawLocalMicRef = useRef<MediaStream | null>(null);
+  const micAudioCtxRef = useRef<AudioContext | null>(null);
+  const micSourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const micGainNodeRef = useRef<GainNode | null>(null);
+  const micDestNodeRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+  const activeMicDeviceRef = useRef<string>(micDeviceId);
   const isDeafenedRef = useRef(false);
   const screenQualityRef = useRef<ScreenQualityPreset>(defaultScreenQuality);
   const performanceModeRef = useRef<PerformanceMode>(performanceMode);
   const screenFocusRef = useRef<ScreenFocusMode>(screenFocus);
   const preferredCodecRef = useRef<VideoCodecPreference>(preferredCodec);
+  const screenBitrateKbpsRef = useRef<number>(screenBitrateKbps);
+  const screenFramerateCapRef = useRef<number>(screenFramerateCap);
+  const screenResolutionScaleRef = useRef<number>(screenResolutionScale);
+  const adaptiveBitrateEnabledRef = useRef<boolean>(adaptiveBitrateEnabled);
+  const autoDetectGameRef = useRef<boolean>(autoDetectGame);
+  const micGainPercentRef = useRef<number>(micGainPercent);
+  const micDeviceIdRef = useRef<string>(micDeviceId);
   const micNoiseSuppressionRef = useRef<boolean>(micNoiseSuppression);
   const micEchoCancellationRef = useRef<boolean>(micEchoCancellation);
   const micAutoGainControlRef = useRef<boolean>(micAutoGainControl);
+  const screenAudioEchoGuardRef = useRef<boolean>(screenAudioEchoGuard);
   const roomIdRef = useRef<string | null>(roomId);
   const joinSourceRef = useRef<JoinSource>(joinSource);
   const requestedRoomPublicRef = useRef<boolean>(requestedRoomPublic);
@@ -530,9 +604,19 @@ export function useGangRoom({
   performanceModeRef.current = performanceMode;
   screenFocusRef.current = screenFocus;
   preferredCodecRef.current = preferredCodec;
+  screenBitrateKbpsRef.current = screenBitrateKbps;
+  screenFramerateCapRef.current = screenFramerateCap;
+  screenResolutionScaleRef.current = screenResolutionScale;
+  adaptiveBitrateEnabledRef.current = adaptiveBitrateEnabled;
+  autoDetectGameRef.current = autoDetectGame;
+  micGainPercentRef.current = micGainPercent;
+  micDeviceIdRef.current = micDeviceId;
   micNoiseSuppressionRef.current = micNoiseSuppression;
   micEchoCancellationRef.current = micEchoCancellation;
   micAutoGainControlRef.current = micAutoGainControl;
+  screenAudioEchoGuardRef.current = screenAudioEchoGuard;
+  remoteStreamsByPeerRef.current = remoteStreamsByPeer;
+  participantsRef.current = participants;
   isDeafenedRef.current = isDeafened;
   rtcConfigRef.current =
     iceServers && iceServers.length > 0
@@ -605,10 +689,83 @@ export function useGangRoom({
     });
   }, []);
 
+  const cleanupScreenAudioGuard = useCallback(() => {
+    const guard = screenAudioGuardRef.current;
+    if (!guard) return;
+    screenAudioGuardRef.current = null;
+    window.clearInterval(guard.timerId);
+    for (const src of guard.connectedStreams.values()) {
+      try {
+        src.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    guard.connectedStreams.clear();
+    try {
+      guard.mixerGain.disconnect();
+      guard.analyser.disconnect();
+      guard.voiceNotch.disconnect();
+      guard.duckGain.disconnect();
+    } catch {
+      // ignore
+    }
+    void guard.ctx.close().catch(() => {});
+  }, []);
+
+  const syncScreenAudioGuardRemoteMics = useCallback(
+    (peersMap: Record<string, MediaStream[]>, roomParticipants: Participant[]) => {
+      const guard = screenAudioGuardRef.current;
+      if (!guard) return;
+
+      const activeStreams = new Map<string, MediaStream>();
+      if (!isDeafenedRef.current) {
+        for (const p of roomParticipants) {
+          if (p.id === selfIdRef.current || !p.isMicOn) continue;
+          const peerStreams = peersMap[p.id] ?? [];
+          const micStream = peerStreams.find(
+            (s) =>
+              (p.micStreamId && s.id === p.micStreamId) ||
+              (s.getVideoTracks().length === 0 && s.getAudioTracks().length > 0)
+          );
+          if (micStream && micStream.getAudioTracks().some((t) => t.readyState === 'live')) {
+            activeStreams.set(micStream.id, micStream);
+          }
+        }
+      }
+
+      for (const [streamId, src] of guard.connectedStreams.entries()) {
+        if (!activeStreams.has(streamId)) {
+          try {
+            src.disconnect();
+          } catch {
+            // ignore
+          }
+          guard.connectedStreams.delete(streamId);
+        }
+      }
+
+      for (const [streamId, stream] of activeStreams.entries()) {
+        if (guard.connectedStreams.has(streamId)) continue;
+        try {
+          const liveTracks = stream.getAudioTracks().filter((t) => t.readyState === 'live');
+          if (liveTracks.length === 0) continue;
+          const src = guard.ctx.createMediaStreamSource(new MediaStream(liveTracks));
+          src.connect(guard.mixerGain);
+          guard.connectedStreams.set(streamId, src);
+        } catch {
+          // ignore stream source errors
+        }
+      }
+    },
+    []
+  );
+
   const cleanupAllRoomMediaAndPeers = useCallback(() => {
     for (const peerId of Array.from(peersRef.current.keys())) {
       removePeer(peerId);
     }
+    cleanupScreenAudioGuard();
     if (localScreenRef.current) {
       for (const t of localScreenRef.current.getTracks()) {
         t.onended = null;
@@ -617,6 +774,13 @@ export function useGangRoom({
       localScreenRef.current = null;
       setLocalScreenStream(null);
     }
+    if (rawLocalScreenRef.current && rawLocalScreenRef.current !== localScreenRef.current) {
+      for (const t of rawLocalScreenRef.current.getTracks()) {
+        t.onended = null;
+        t.stop();
+      }
+    }
+    rawLocalScreenRef.current = null;
     if (localCameraRef.current) {
       for (const t of localCameraRef.current.getTracks()) {
         t.onended = null;
@@ -624,6 +788,33 @@ export function useGangRoom({
       }
       localCameraRef.current = null;
       setLocalCameraStream(null);
+    }
+    if (rawLocalMicRef.current && rawLocalMicRef.current !== localMicRef.current) {
+      for (const t of rawLocalMicRef.current.getTracks()) {
+        t.stop();
+      }
+    }
+    rawLocalMicRef.current = null;
+    if (micSourceNodeRef.current) {
+      try {
+        micSourceNodeRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      micSourceNodeRef.current = null;
+    }
+    if (micGainNodeRef.current) {
+      try {
+        micGainNodeRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      micGainNodeRef.current = null;
+    }
+    micDestNodeRef.current = null;
+    if (micAudioCtxRef.current) {
+      void micAudioCtxRef.current.close().catch(() => {});
+      micAudioCtxRef.current = null;
     }
     if (localMicRef.current) {
       for (const t of localMicRef.current.getTracks()) {
@@ -651,31 +842,39 @@ export function useGangRoom({
     setRoomTitle(null);
     selfIdRef.current = null;
     setScreenBlockedByIframe(false);
-  }, [removePeer]);
+  }, [cleanupScreenAudioGuard, removePeer]);
 
   const applyScreenEncodingForStep = useCallback((sender: RTCRtpSender, step: number) => {
     const preset = screenQualityRef.current;
     const perfMode = performanceModeRef.current;
     const focus = screenFocusRef.current;
-    const baseBitrate = getScreenBitrateBps(preset, perfMode);
-    const baseFps = getScreenTargetFps(preset);
+    const customBitrateKbps = screenBitrateKbpsRef.current;
+    const customFpsCap = screenFramerateCapRef.current;
+    const customScale = screenResolutionScaleRef.current;
+    const baseBitrate =
+      customBitrateKbps >= 400
+        ? customBitrateKbps * 1000
+        : getScreenBitrateBps(preset, perfMode);
+    const presetFps = getScreenTargetFps(preset);
+    const baseFps = customFpsCap > 0 ? Math.min(presetFps, customFpsCap) : presetFps;
     const targetHeight = getScreenTargetHeight(preset);
     const trackHeight = sender.track?.getSettings().height ?? 0;
 
-    let scaleDown = 1;
+    let scaleDown = customScale > 1 ? customScale : 1;
     if (trackHeight > targetHeight + 16) {
-      scaleDown = Math.min(4, Math.max(1, Number((trackHeight / targetHeight).toFixed(2))));
+      scaleDown = Math.min(4, Math.max(scaleDown, Number((trackHeight / targetHeight).toFixed(2))));
     }
-    if (step >= 2) {
+    if (step >= 2 && adaptiveBitrateEnabledRef.current) {
       scaleDown = Math.min(4, Math.max(scaleDown, 1.5));
     }
 
     // Scale per-peer upload bitrate by active viewer count so 3+ viewer mesh calls don't starve late peers
     const peerCount = Math.max(1, peersRef.current.size);
     const peerFactor = peerCount <= 1 ? 1 : peerCount === 2 ? 0.8 : peerCount === 3 ? 0.64 : 0.52;
-    const stepFactor = step >= 2 ? 0.58 : step === 1 ? 0.78 : 1;
-    const effectiveBitrate = Math.max(450_000, Math.round(baseBitrate * peerFactor * stepFactor));
-    const effectiveFps = step >= 2 ? Math.min(baseFps, 24) : baseFps;
+    const activeStep = adaptiveBitrateEnabledRef.current ? step : 0;
+    const stepFactor = activeStep >= 2 ? 0.58 : activeStep === 1 ? 0.78 : 1;
+    const effectiveBitrate = Math.max(400_000, Math.round(baseBitrate * peerFactor * stepFactor));
+    const effectiveFps = activeStep >= 2 ? Math.min(baseFps, 24) : baseFps;
 
     void applyVideoSenderLimits(sender, effectiveBitrate, effectiveFps, {
       degradationPreference: getDegradationPreference(focus),
@@ -1102,7 +1301,16 @@ export function useGangRoom({
     screenCongestionTicksRef.current = 0;
     screenRecoveryTicksRef.current = 0;
     adaptiveNoticeShownRef.current = false;
+    cleanupScreenAudioGuard();
     const current = localScreenRef.current;
+    const rawCurrent = rawLocalScreenRef.current;
+    if (rawCurrent && rawCurrent !== current) {
+      for (const track of rawCurrent.getTracks()) {
+        track.onended = null;
+        track.stop();
+      }
+    }
+    rawLocalScreenRef.current = null;
     if (current) {
       for (const track of current.getTracks()) {
         track.onended = null;
@@ -1124,7 +1332,7 @@ export function useGangRoom({
       playScreenShareSound(false);
       syncMediaStateToServer();
     }
-  }, [syncMediaStateToServer]);
+  }, [cleanupScreenAudioGuard, syncMediaStateToServer]);
 
   const startScreenShare = useCallback(
     async (preset?: ScreenQualityPreset) => {
@@ -1144,10 +1352,12 @@ export function useGangRoom({
       try {
         setScreenBlockedByIframe(false);
 
-        let stream: MediaStream;
+        let rawStream: MediaStream;
+        const echoGuardEnabled = screenAudioEchoGuardRef.current;
+        const hasRestrictSupport = supportsRestrictOwnAudioConstraint();
         try {
-          stream = await navigator.mediaDevices.getDisplayMedia(
-            getDisplayConstraints(targetPreset)
+          rawStream = await navigator.mediaDevices.getDisplayMedia(
+            getDisplayConstraints(targetPreset, echoGuardEnabled, screenFramerateCapRef.current)
           );
         } catch (firstErr) {
           const firstName = firstErr instanceof Error ? firstErr.name : '';
@@ -1157,13 +1367,16 @@ export function useGangRoom({
             firstName === 'TypeError'
           ) {
             try {
-              stream = await navigator.mediaDevices.getDisplayMedia({
-                video: getDisplayVideoConstraints(targetPreset),
+              rawStream = await navigator.mediaDevices.getDisplayMedia({
+                video: getDisplayVideoConstraints(targetPreset, screenFramerateCapRef.current),
                 audio: {
                   echoCancellation: false,
                   noiseSuppression: false,
                   autoGainControl: false,
-                },
+                  ...(echoGuardEnabled && hasRestrictSupport
+                    ? { restrictOwnAudio: true }
+                    : {}),
+                } as MediaTrackConstraints,
               });
             } catch (secondErr) {
               const secondName = secondErr instanceof Error ? secondErr.name : '';
@@ -1173,7 +1386,7 @@ export function useGangRoom({
                 secondName === 'TypeError'
               ) {
                 try {
-                  stream = await navigator.mediaDevices.getDisplayMedia({
+                  rawStream = await navigator.mediaDevices.getDisplayMedia({
                     video: true,
                     audio: true,
                   });
@@ -1184,7 +1397,7 @@ export function useGangRoom({
                     thirdName === 'NotSupportedError' ||
                     thirdName === 'TypeError'
                   ) {
-                    stream = await navigator.mediaDevices.getDisplayMedia({
+                    rawStream = await navigator.mediaDevices.getDisplayMedia({
                       video: true,
                       audio: false,
                     });
@@ -1201,21 +1414,28 @@ export function useGangRoom({
           }
         }
 
+        cleanupScreenAudioGuard();
         if (localScreenRef.current) {
           for (const t of localScreenRef.current.getTracks()) {
             t.onended = null;
             t.stop();
           }
         }
+        if (rawLocalScreenRef.current && rawLocalScreenRef.current !== localScreenRef.current) {
+          for (const t of rawLocalScreenRef.current.getTracks()) {
+            t.onended = null;
+            t.stop();
+          }
+        }
 
-        localScreenRef.current = stream;
-        setLocalScreenStream(stream);
+        rawLocalScreenRef.current = rawStream;
 
-        const audioTracks = stream.getAudioTracks();
-        const hasAudio = audioTracks.some((t) => t.readyState === 'live');
+        const rawAudioTracks = rawStream.getAudioTracks();
+        const liveRawAudioTrack = rawAudioTracks.find((t) => t.readyState === 'live') ?? null;
+        const hasAudio = Boolean(liveRawAudioTrack);
         setHasLocalScreenAudio(hasAudio);
 
-        for (const audioTrack of audioTracks) {
+        for (const audioTrack of rawAudioTracks) {
           try {
             audioTrack.contentHint = 'music';
           } catch {
@@ -1226,19 +1446,134 @@ export function useGangRoom({
               echoCancellation: false,
               noiseSuppression: false,
               autoGainControl: false,
-            })
+              ...(echoGuardEnabled && hasRestrictSupport
+                ? { restrictOwnAudio: true }
+                : {}),
+            } as MediaTrackConstraints)
             .catch(() => {});
           audioTrack.onended = () => {
-            setHasLocalScreenAudio(stream.getAudioTracks().some((t) => t.readyState === 'live'));
+            cleanupScreenAudioGuard();
+            setHasLocalScreenAudio(
+              rawStream.getAudioTracks().some((t) => t.readyState === 'live')
+            );
           };
         }
+
+        let stream: MediaStream = rawStream;
+        const isElectronDesktop =
+          typeof window !== 'undefined' && Boolean(window.gangRecDesktop?.isDesktop);
+        const trackRestrictSetting = liveRawAudioTrack
+          ? (liveRawAudioTrack.getSettings?.() as Record<string, unknown> | undefined)
+              ?.restrictOwnAudio
+          : undefined;
+        const osExcludedOwnAudio =
+          !isElectronDesktop && hasRestrictSupport && trackRestrictSetting !== false;
+
+        if (liveRawAudioTrack && echoGuardEnabled && !osExcludedOwnAudio) {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (AudioCtx) {
+            try {
+              const ctx = new AudioCtx({ latencyHint: 'interactive' });
+              void ctx.resume().catch(() => {});
+
+              const screenSource = ctx.createMediaStreamSource(new MediaStream([liveRawAudioTrack]));
+              const voiceNotch = ctx.createBiquadFilter();
+              voiceNotch.type = 'peaking';
+              voiceNotch.frequency.value = 1150;
+              voiceNotch.Q.value = 0.85;
+              voiceNotch.gain.value = 0;
+
+              const duckGain = ctx.createGain();
+              duckGain.gain.value = 1;
+
+              const dest = ctx.createMediaStreamDestination();
+              screenSource.connect(voiceNotch);
+              voiceNotch.connect(duckGain);
+              duckGain.connect(dest);
+
+              const mixerGain = ctx.createGain();
+              mixerGain.gain.value = 1;
+              const analyser = ctx.createAnalyser();
+              analyser.fftSize = 512;
+              analyser.smoothingTimeConstant = 0.25;
+              const silentSink = ctx.createGain();
+              silentSink.gain.value = 0;
+
+              mixerGain.connect(analyser);
+              analyser.connect(silentSink);
+              silentSink.connect(ctx.destination);
+
+              const timeBuffer = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
+              const guardState: ScreenAudioGuardState = {
+                ctx,
+                duckGain,
+                voiceNotch,
+                mixerGain,
+                analyser,
+                timeBuffer,
+                connectedStreams: new Map(),
+                timerId: 0,
+                holdUntil: 0,
+              };
+
+              guardState.timerId = window.setInterval(() => {
+                const activeGuard = screenAudioGuardRef.current;
+                if (!activeGuard) return;
+                if (
+                  !screenAudioEchoGuardRef.current ||
+                  isDeafenedRef.current ||
+                  activeGuard.connectedStreams.size === 0
+                ) {
+                  activeGuard.duckGain.gain.setTargetAtTime(1.0, activeGuard.ctx.currentTime, 0.05);
+                  activeGuard.voiceNotch.gain.setTargetAtTime(0, activeGuard.ctx.currentTime, 0.05);
+                  return;
+                }
+                activeGuard.analyser.getFloatTimeDomainData(activeGuard.timeBuffer);
+                let sumSq = 0;
+                for (let i = 0; i < activeGuard.timeBuffer.length; i++) {
+                  const sample = activeGuard.timeBuffer[i];
+                  sumSq += sample * sample;
+                }
+                const rms = Math.sqrt(sumSq / activeGuard.timeBuffer.length);
+                const nowMs = performance.now();
+                if (rms > 0.013) {
+                  activeGuard.holdUntil = nowMs + 340;
+                  activeGuard.duckGain.gain.setTargetAtTime(0.02, activeGuard.ctx.currentTime, 0.008);
+                  activeGuard.voiceNotch.gain.setTargetAtTime(-12, activeGuard.ctx.currentTime, 0.008);
+                } else if (nowMs > activeGuard.holdUntil) {
+                  activeGuard.duckGain.gain.setTargetAtTime(1.0, activeGuard.ctx.currentTime, 0.08);
+                  activeGuard.voiceNotch.gain.setTargetAtTime(0, activeGuard.ctx.currentTime, 0.08);
+                }
+              }, 20);
+
+              screenAudioGuardRef.current = guardState;
+              syncScreenAudioGuardRemoteMics(
+                remoteStreamsByPeerRef.current,
+                participantsRef.current
+              );
+
+              const processedTracks = dest.stream.getAudioTracks();
+              if (processedTracks.length > 0) {
+                stream = new MediaStream([...rawStream.getVideoTracks(), ...processedTracks]);
+              }
+            } catch {
+              cleanupScreenAudioGuard();
+              stream = rawStream;
+            }
+          }
+        }
+
+        localScreenRef.current = stream;
+        setLocalScreenStream(stream);
 
         screenAdaptiveStepRef.current = 0;
         screenCongestionTicksRef.current = 0;
         screenRecoveryTicksRef.current = 0;
         adaptiveNoticeShownRef.current = false;
 
-        const videoTrack = stream.getVideoTracks()[0];
+        const videoTrack = rawStream.getVideoTracks()[0];
         let displaySurface: string | undefined;
         if (videoTrack) {
           try {
@@ -1256,7 +1591,7 @@ export function useGangRoom({
             displaySurface?: string;
           };
           displaySurface = settings.displaySurface;
-          if (videoTrack.label) {
+          if (videoTrack.label && autoDetectGameRef.current) {
             const detected = extractGameNameFromTrackLabel(videoTrack.label);
             if (detected && (settings.displaySurface === 'window' || !currentGameRef.current)) {
               onAutoSetGame(detected);
@@ -1332,7 +1667,16 @@ export function useGangRoom({
         return false;
       }
     },
-    [applyScreenEncodingForStep, onAutoSetGame, sendWs, showNotice, stopScreenShare, syncMediaStateToServer]
+    [
+      applyScreenEncodingForStep,
+      cleanupScreenAudioGuard,
+      onAutoSetGame,
+      sendWs,
+      showNotice,
+      stopScreenShare,
+      syncMediaStateToServer,
+      syncScreenAudioGuardRemoteMics,
+    ]
   );
 
   const detectOpenGame = useCallback(async () => {
@@ -1486,7 +1830,35 @@ export function useGangRoom({
   }, [showNotice, stopCamera, syncMediaStateToServer]);
 
   const forceMuteLocalMic = useCallback(() => {
+    const rawExisting = rawLocalMicRef.current;
     const existing = localMicRef.current;
+    if (rawExisting && rawExisting !== existing) {
+      for (const t of rawExisting.getTracks()) {
+        t.stop();
+      }
+    }
+    rawLocalMicRef.current = null;
+    if (micSourceNodeRef.current) {
+      try {
+        micSourceNodeRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      micSourceNodeRef.current = null;
+    }
+    if (micGainNodeRef.current) {
+      try {
+        micGainNodeRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      micGainNodeRef.current = null;
+    }
+    micDestNodeRef.current = null;
+    if (micAudioCtxRef.current) {
+      void micAudioCtxRef.current.close().catch(() => {});
+      micAudioCtxRef.current = null;
+    }
     if (!existing) return;
     for (const t of existing.getTracks()) {
       t.stop();
@@ -1505,6 +1877,28 @@ export function useGangRoom({
     }
   }, []);
 
+  const acquireRawMicStream = useCallback(async (deviceId: string): Promise<MediaStream> => {
+    const baseConstraints: MediaTrackConstraints = {
+      echoCancellation: micEchoCancellationRef.current,
+      noiseSuppression: micNoiseSuppressionRef.current,
+      autoGainControl: micAutoGainControlRef.current,
+    };
+    if (deviceId && deviceId !== 'default') {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: { ...baseConstraints, deviceId: { exact: deviceId } },
+          video: false,
+        });
+      } catch {
+        // Fallback to default device if selected mic was unplugged
+      }
+    }
+    return navigator.mediaDevices.getUserMedia({
+      audio: baseConstraints,
+      video: false,
+    });
+  }, []);
+
   const toggleMic = useCallback(async () => {
     if (localMicRef.current) {
       forceMuteLocalMic();
@@ -1519,17 +1913,49 @@ export function useGangRoom({
     }
 
     try {
-      const micStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: micEchoCancellationRef.current,
-          noiseSuppression: micNoiseSuppressionRef.current,
-          autoGainControl: micAutoGainControlRef.current,
-        },
-        video: false,
-      });
+      const targetDevice = micDeviceIdRef.current;
+      const rawMicStream = await acquireRawMicStream(targetDevice);
+      activeMicDeviceRef.current = targetDevice;
+      rawLocalMicRef.current = rawMicStream;
 
-      localMicRef.current = micStream;
-      setLocalMicStream(micStream);
+      let publishedStream: MediaStream = rawMicStream;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        try {
+          const ctx = new AudioCtx({ latencyHint: 'interactive' });
+          void ctx.resume().catch(() => {});
+          const source = ctx.createMediaStreamSource(rawMicStream);
+          const gainNode = ctx.createGain();
+          gainNode.gain.value = Math.max(0, Math.min(2, micGainPercentRef.current / 100));
+
+          const compressor = ctx.createDynamicsCompressor();
+          compressor.threshold.value = -4;
+          compressor.knee.value = 8;
+          compressor.ratio.value = 6;
+          compressor.attack.value = 0.003;
+          compressor.release.value = 0.14;
+
+          const dest = ctx.createMediaStreamDestination();
+          source.connect(gainNode);
+          gainNode.connect(compressor);
+          compressor.connect(dest);
+
+          micAudioCtxRef.current = ctx;
+          micSourceNodeRef.current = source;
+          micGainNodeRef.current = gainNode;
+          micDestNodeRef.current = dest;
+          if (dest.stream.getAudioTracks().length > 0) {
+            publishedStream = dest.stream;
+          }
+        } catch {
+          // Fallback cleanly to raw stream
+        }
+      }
+
+      localMicRef.current = publishedStream;
+      setLocalMicStream(publishedStream);
 
       for (const entry of peersRef.current.values()) {
         for (const sender of entry.micSenders) {
@@ -1540,8 +1966,8 @@ export function useGangRoom({
           }
         }
         entry.micSenders = [];
-        for (const track of micStream.getAudioTracks()) {
-          entry.micSenders.push(entry.pc.addTrack(track, micStream));
+        for (const track of publishedStream.getAudioTracks()) {
+          entry.micSenders.push(entry.pc.addTrack(track, publishedStream));
         }
       }
 
@@ -1557,7 +1983,7 @@ export function useGangRoom({
         showNotice('Acesso ao microfone negado pelo sistema.');
       }
     }
-  }, [forceMuteLocalMic, showNotice, syncMediaStateToServer]);
+  }, [acquireRawMicStream, forceMuteLocalMic, showNotice, syncMediaStateToServer]);
 
   const toggleDeafen = useCallback(() => {
     const next = !isDeafenedRef.current;
@@ -2546,7 +2972,7 @@ export function useGangRoom({
         // Ignore unsupported hint
       }
       void videoTrack
-        .applyConstraints(getDisplayVideoConstraints(screenQuality))
+        .applyConstraints(getDisplayVideoConstraints(screenQuality, screenFramerateCap))
         .catch(() => {})
         .finally(() => {
           applyAllSenderSettings();
@@ -2556,19 +2982,35 @@ export function useGangRoom({
     }
     syncMediaStateToServer();
   }, [
+    adaptiveBitrateEnabled,
     applyScreenEncodingForStep,
     localScreenStream,
     performanceMode,
     preferredCodec,
+    screenBitrateKbps,
     screenFocus,
+    screenFramerateCap,
     screenQuality,
+    screenResolutionScale,
     syncMediaStateToServer,
   ]);
 
   useEffect(() => {
-    const activeMic = localMicStream;
-    if (!activeMic) return;
-    for (const track of activeMic.getAudioTracks()) {
+    syncScreenAudioGuardRemoteMics(remoteStreamsByPeer, participants);
+  }, [isDeafened, participants, remoteStreamsByPeer, syncScreenAudioGuardRemoteMics]);
+
+  useEffect(() => {
+    const gainNode = micGainNodeRef.current;
+    const ctx = micAudioCtxRef.current;
+    if (!gainNode || !ctx) return;
+    const targetGain = Math.max(0, Math.min(2, micGainPercent / 100));
+    gainNode.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.02);
+  }, [localMicStream, micGainPercent]);
+
+  useEffect(() => {
+    const rawMic = rawLocalMicRef.current ?? localMicStream;
+    if (!rawMic) return;
+    for (const track of rawMic.getAudioTracks()) {
       if (track.readyState === 'live') {
         void track
           .applyConstraints({
@@ -2582,10 +3024,72 @@ export function useGangRoom({
   }, [localMicStream, micAutoGainControl, micEchoCancellation, micNoiseSuppression]);
 
   useEffect(() => {
-    if (!localScreenStream) return;
+    if (!localMicStream) return;
+    if (activeMicDeviceRef.current === micDeviceId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const nextRaw = await acquireRawMicStream(micDeviceId);
+        if (cancelled || !localMicRef.current) {
+          for (const t of nextRaw.getTracks()) t.stop();
+          return;
+        }
+        activeMicDeviceRef.current = micDeviceId;
+        const prevRaw = rawLocalMicRef.current;
+        rawLocalMicRef.current = nextRaw;
+
+        const ctx = micAudioCtxRef.current;
+        const gainNode = micGainNodeRef.current;
+        if (ctx && gainNode) {
+          if (micSourceNodeRef.current) {
+            try {
+              micSourceNodeRef.current.disconnect();
+            } catch {
+              // ignore
+            }
+          }
+          const nextSrc = ctx.createMediaStreamSource(nextRaw);
+          nextSrc.connect(gainNode);
+          micSourceNodeRef.current = nextSrc;
+        } else {
+          const nextTrack = nextRaw.getAudioTracks()[0] ?? null;
+          if (nextTrack) {
+            localMicRef.current = nextRaw;
+            setLocalMicStream(nextRaw);
+            for (const entry of peersRef.current.values()) {
+              for (const sender of entry.micSenders) {
+                try {
+                  await sender.replaceTrack(nextTrack);
+                } catch {
+                  // ignore
+                }
+              }
+            }
+          }
+        }
+
+        if (prevRaw && prevRaw !== localMicRef.current) {
+          for (const t of prevRaw.getTracks()) t.stop();
+        }
+      } catch {
+        // Keep current active device if switching fails
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [acquireRawMicStream, localMicStream, micDeviceId]);
+
+  useEffect(() => {
+    if (!localScreenStream || !adaptiveBitrateEnabled) {
+      screenAdaptiveStepRef.current = 0;
+      screenCongestionTicksRef.current = 0;
+      screenRecoveryTicksRef.current = 0;
+      return;
+    }
     let cancelled = false;
     const monitorTimer = window.setInterval(() => {
-      if (cancelled) return;
+      if (cancelled || !adaptiveBitrateEnabledRef.current) return;
       void (async () => {
         let congested = false;
         let hasConnectedPeer = false;
@@ -2665,7 +3169,7 @@ export function useGangRoom({
       cancelled = true;
       clearInterval(monitorTimer);
     };
-  }, [applyScreenEncodingForStep, localScreenStream, showNotice]);
+  }, [adaptiveBitrateEnabled, applyScreenEncodingForStep, localScreenStream, showNotice]);
 
   useEffect(() => {
     if (reactionCooldownUntil <= Date.now()) return;

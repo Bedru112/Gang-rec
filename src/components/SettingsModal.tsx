@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bug,
   Check,
@@ -7,14 +7,19 @@ import {
   ExternalLink,
   Gauge,
   Globe,
+  Headphones,
   Laptop,
   Mic,
+  MicOff,
   Monitor,
   Palette,
   RefreshCw,
   RotateCcw,
   Settings,
+  Sliders,
   Sparkles,
+  Square,
+  Volume2,
   X,
   Zap,
 } from 'lucide-react';
@@ -121,12 +126,205 @@ export function SettingsModal({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckMessage, setUpdateCheckMessage] = useState<string | null>(null);
 
+  // Audio device listing & live mic test state
+  const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
+  const [loadingDevices, setLoadingDevices] = useState(false);
+  const [isTestingMic, setIsTestingMic] = useState(false);
+  const [monitorMicAudio, setMonitorMicAudio] = useState(false);
+  const [micTestLevel, setMicTestLevel] = useState(0);
+  const [micTestError, setMicTestError] = useState<string | null>(null);
+
+  const micTestRef = useRef<{
+    stream: MediaStream;
+    ctx: AudioContext;
+    source: MediaStreamAudioSourceNode;
+    gainNode: GainNode;
+    analyser: AnalyserNode;
+    monitorConnected: boolean;
+    rafId: number;
+  } | null>(null);
+
+  const stopMicTest = useCallback(() => {
+    const active = micTestRef.current;
+    if (active) {
+      micTestRef.current = null;
+      if (active.rafId) {
+        cancelAnimationFrame(active.rafId);
+      }
+      try {
+        active.source.disconnect();
+        active.gainNode.disconnect();
+        active.analyser.disconnect();
+      } catch {
+        // ignore
+      }
+      try {
+        active.stream.getTracks().forEach((track) => track.stop());
+      } catch {
+        // ignore
+      }
+      try {
+        if (active.ctx.state !== 'closed') {
+          void active.ctx.close().catch(() => {});
+        }
+      } catch {
+        // ignore
+      }
+    }
+    setIsTestingMic(false);
+    setMicTestLevel(0);
+  }, []);
+
+  const refreshMicDevices = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    setLoadingDevices(true);
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      setMicDevices(devices.filter((d) => d.kind === 'audioinput'));
+    } catch {
+      // ignore
+    } finally {
+      setLoadingDevices(false);
+    }
+  }, []);
+
+  const startMicTest = useCallback(async () => {
+    stopMicTest();
+    setMicTestError(null);
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setMicTestError(t('settings.micTestUnsupported'));
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: settings.micDeviceId ? { exact: settings.micDeviceId } : undefined,
+          noiseSuppression: settings.micNoiseSuppression,
+          echoCancellation: settings.micEchoCancellation,
+          autoGainControl: settings.micAutoGainControl,
+        },
+        video: false,
+      });
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        setMicTestError(t('settings.micTestUnsupported'));
+        return;
+      }
+
+      const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+      const source = ctx.createMediaStreamSource(stream);
+      const gainNode = ctx.createGain();
+      gainNode.gain.value = Math.max(0, Math.min(2, settings.micGainPercent / 100));
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.5;
+
+      source.connect(gainNode);
+      gainNode.connect(analyser);
+      if (monitorMicAudio) {
+        gainNode.connect(ctx.destination);
+      }
+
+      const data = new Float32Array(analyser.fftSize);
+      const tick = () => {
+        if (!micTestRef.current) return;
+        analyser.getFloatTimeDomainData(data);
+        let sumSq = 0;
+        for (let i = 0; i < data.length; i += 1) {
+          sumSq += data[i] * data[i];
+        }
+        const rms = Math.sqrt(sumSq / data.length);
+        const pct = Math.min(100, Math.round(rms * 260));
+        setMicTestLevel(pct);
+        micTestRef.current.rafId = requestAnimationFrame(tick);
+      };
+
+      micTestRef.current = {
+        stream,
+        ctx,
+        source,
+        gainNode,
+        analyser,
+        monitorConnected: monitorMicAudio,
+        rafId: 0,
+      };
+      micTestRef.current.rafId = requestAnimationFrame(tick);
+      setIsTestingMic(true);
+      void refreshMicDevices();
+    } catch {
+      stopMicTest();
+      setMicTestError(t('settings.micTestDenied'));
+    }
+  }, [
+    monitorMicAudio,
+    refreshMicDevices,
+    settings.micAutoGainControl,
+    settings.micDeviceId,
+    settings.micEchoCancellation,
+    settings.micGainPercent,
+    settings.micNoiseSuppression,
+    stopMicTest,
+    t,
+  ]);
+
   useEffect(() => {
     if (isOpen) {
       setActiveTab(isQuickAccount && initialTab === 'appearance' ? 'performance' : initialTab);
       setUpdateCheckMessage(null);
+      setMicTestError(null);
+    } else {
+      stopMicTest();
     }
-  }, [initialTab, isOpen, isQuickAccount]);
+  }, [initialTab, isOpen, isQuickAccount, stopMicTest]);
+
+  useEffect(() => {
+    if (isOpen && activeTab === 'audio') {
+      void refreshMicDevices();
+    } else {
+      stopMicTest();
+    }
+  }, [activeTab, isOpen, refreshMicDevices, stopMicTest]);
+
+  useEffect(() => {
+    const active = micTestRef.current;
+    if (!active) return;
+    try {
+      const gainVal = Math.max(0, Math.min(2, settings.micGainPercent / 100));
+      active.gainNode.gain.setTargetAtTime(gainVal, active.ctx.currentTime, 0.02);
+    } catch {
+      // ignore
+    }
+  }, [settings.micGainPercent]);
+
+  useEffect(() => {
+    const active = micTestRef.current;
+    if (!active) return;
+    try {
+      if (monitorMicAudio && !active.monitorConnected) {
+        active.gainNode.connect(active.ctx.destination);
+        active.monitorConnected = true;
+      } else if (!monitorMicAudio && active.monitorConnected) {
+        active.gainNode.disconnect(active.ctx.destination);
+        active.monitorConnected = false;
+      }
+    } catch {
+      // ignore
+    }
+  }, [monitorMicAudio]);
+
+  useEffect(() => {
+    return () => {
+      stopMicTest();
+    };
+  }, [stopMicTest]);
 
   if (!isOpen) return null;
 
@@ -141,6 +339,8 @@ export function SettingsModal({
       setInstallingPwa(false);
     }
   };
+
+  const micGainPresets = [0, 50, 100, 150, 200];
 
   return (
     <div
@@ -455,7 +655,133 @@ export function SettingsModal({
                 </div>
               </div>
 
+              {/* Custom Fine-Tuning Controls */}
+              <div className="p-3.5 rounded-md bg-[#070709] border border-zinc-800 space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Sliders className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>{t('settings.customTuningTitle')}</span>
+                  </div>
+                  {(settings.screenBitrateKbps > 0 ||
+                    settings.screenFramerateCap > 0 ||
+                    settings.screenResolutionScale !== 1) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings({
+                          screenBitrateKbps: 0,
+                          screenFramerateCap: 0,
+                          screenResolutionScale: 1,
+                        })
+                      }
+                      className="text-[11px] font-medium text-zinc-400 hover:text-white transition-colors"
+                    >
+                      {t('settings.customBackToAuto')}
+                    </button>
+                  )}
+                </div>
+
+                {/* Custom Max Bitrate */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <label htmlFor="settings-custom-bitrate" className="text-zinc-300 font-medium">
+                      {t('settings.customBitrateLabel')}
+                    </label>
+                    <span className="font-mono text-white">
+                      {settings.screenBitrateKbps === 0
+                        ? t('settings.autoLabel')
+                        : `${settings.screenBitrateKbps} kbps`}
+                    </span>
+                  </div>
+                  <input
+                    id="settings-custom-bitrate"
+                    type="range"
+                    min={0}
+                    max={6000}
+                    step={200}
+                    value={settings.screenBitrateKbps}
+                    onChange={(e) => {
+                      const raw = Number(e.target.value);
+                      const nextKbps = raw > 0 && raw < 400 ? 400 : raw;
+                      onUpdateSettings({ screenBitrateKbps: nextKbps });
+                    }}
+                    className="w-full accent-white cursor-pointer"
+                  />
+                  <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500">
+                    <span>{t('settings.autoLabel')}</span>
+                    <span>1500 kbps</span>
+                    <span>3000 kbps</span>
+                    <span>6000 kbps</span>
+                  </div>
+                </div>
+
+                {/* Manual FPS Cap & Downscale */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="settings-fps-cap"
+                      className="block text-[11px] font-medium text-zinc-400"
+                    >
+                      {t('settings.customFpsLabel')}
+                    </label>
+                    <select
+                      id="settings-fps-cap"
+                      value={settings.screenFramerateCap}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          screenFramerateCap: Number(e.target.value) as 0 | 15 | 24 | 30 | 60,
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs font-mono text-white focus:outline-none focus:border-zinc-600 cursor-pointer"
+                    >
+                      <option value={0}>{t('settings.fpsAuto')}</option>
+                      <option value={15}>15 fps ({t('settings.fpsUltraLight')})</option>
+                      <option value={24}>24 fps</option>
+                      <option value={30}>30 fps</option>
+                      <option value={60}>60 fps</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="settings-res-scale"
+                      className="block text-[11px] font-medium text-zinc-400"
+                    >
+                      {t('settings.customScaleLabel')}
+                    </label>
+                    <select
+                      id="settings-res-scale"
+                      value={settings.screenResolutionScale}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          screenResolutionScale: Number(e.target.value) as 1 | 1.33 | 2,
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-600 cursor-pointer"
+                    >
+                      <option value={1}>{t('settings.scale100')}</option>
+                      <option value={1.33}>{t('settings.scale75')}</option>
+                      <option value={2}>{t('settings.scale50')}</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
               <div className="space-y-2.5">
+                <ToggleRow
+                  title={t('settings.adaptiveBitrateTitle')}
+                  description={t('settings.adaptiveBitrateDesc')}
+                  checked={settings.adaptiveBitrateEnabled}
+                  onChange={(next) => onUpdateSettings({ adaptiveBitrateEnabled: next })}
+                />
+
+                <ToggleRow
+                  title={t('settings.autoDetectGameTitle')}
+                  description={t('settings.autoDetectGameDesc')}
+                  checked={settings.autoDetectGame}
+                  onChange={(next) => onUpdateSettings({ autoDetectGame: next })}
+                />
+
                 <ToggleRow
                   title={t('settings.hideSelfPreviewTitle')}
                   description={t('settings.hideSelfPreviewDesc')}
@@ -474,31 +800,252 @@ export function SettingsModal({
           )}
 
           {activeTab === 'audio' && (
-            <div className="space-y-2.5">
-              <ToggleRow
-                title={t('settings.micNoiseTitle')}
-                description={t('settings.micNoiseDesc')}
-                checked={settings.micNoiseSuppression}
-                onChange={(next) => onUpdateSettings({ micNoiseSuppression: next })}
-              />
-              <ToggleRow
-                title={t('settings.micEchoTitle')}
-                description={t('settings.micEchoDesc')}
-                checked={settings.micEchoCancellation}
-                onChange={(next) => onUpdateSettings({ micEchoCancellation: next })}
-              />
-              <ToggleRow
-                title={t('settings.micAgcTitle')}
-                description={t('settings.micAgcDesc')}
-                checked={settings.micAutoGainControl}
-                onChange={(next) => onUpdateSettings({ micAutoGainControl: next })}
-              />
-              <ToggleRow
-                title={t('settings.sfxTitle')}
-                description={t('settings.sfxDesc')}
-                checked={settings.soundEffectsEnabled}
-                onChange={(next) => onUpdateSettings({ soundEffectsEnabled: next })}
-              />
+            <div className="space-y-3">
+              {/* Mic Gain 0-200% + Device + Live Test */}
+              <div className="p-3.5 rounded-md bg-[#070709] border border-zinc-800 space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-white">
+                    {settings.micGainPercent === 0 ? (
+                      <MicOff className="w-4 h-4 text-red-400 shrink-0" />
+                    ) : (
+                      <Mic className="w-4 h-4 text-emerald-400 shrink-0" />
+                    )}
+                    <span>{t('settings.micGainTitle')}</span>
+                  </div>
+                  <span
+                    className={`font-mono text-xs px-2 py-0.5 rounded border ${
+                      settings.micGainPercent > 100
+                        ? 'bg-amber-950/50 border-amber-600/40 text-amber-300 font-semibold'
+                        : settings.micGainPercent === 0
+                          ? 'bg-red-950/50 border-red-700/40 text-red-300'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-200'
+                    }`}
+                  >
+                    {settings.micGainPercent}%
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  <input
+                    type="range"
+                    min={0}
+                    max={200}
+                    step={5}
+                    value={settings.micGainPercent}
+                    onChange={(e) =>
+                      onUpdateSettings({ micGainPercent: Number(e.target.value) })
+                    }
+                    aria-label={t('settings.micGainTitle')}
+                    className="w-full accent-white cursor-pointer"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {micGainPresets.map((presetPct) => (
+                        <button
+                          key={presetPct}
+                          type="button"
+                          onClick={() => onUpdateSettings({ micGainPercent: presetPct })}
+                          className={`px-2 py-0.5 rounded text-[11px] font-mono border transition-colors ${
+                            settings.micGainPercent === presetPct
+                              ? 'bg-white text-black border-white font-semibold'
+                              : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
+                          }`}
+                        >
+                          {presetPct}%
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-[11px] text-zinc-500">
+                      {t('settings.micGainHint')}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Microphone Device Picker */}
+                <div className="space-y-1.5 pt-2 border-t border-zinc-800/70">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="settings-mic-device"
+                      className="text-xs font-medium text-zinc-300"
+                    >
+                      {t('settings.micDeviceLabel')}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void refreshMicDevices()}
+                      disabled={loadingDevices}
+                      className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white transition-colors"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${loadingDevices ? 'animate-spin' : ''}`} />
+                      <span>{t('settings.refreshDevices')}</span>
+                    </button>
+                  </div>
+                  <select
+                    id="settings-mic-device"
+                    value={settings.micDeviceId}
+                    onChange={(e) => onUpdateSettings({ micDeviceId: e.target.value })}
+                    className="w-full px-2.5 py-2 rounded-md bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-600 cursor-pointer"
+                  >
+                    <option value="">{t('settings.micDeviceDefault')}</option>
+                    {micDevices.map((dev, index) => (
+                      <option key={dev.deviceId || `mic-${index}`} value={dev.deviceId}>
+                        {dev.label || t('settings.micDeviceUnnamed', { num: index + 1 })}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Live Mic Test Meter */}
+                <div className="space-y-2 pt-2 border-t border-zinc-800/70">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isTestingMic) {
+                          stopMicTest();
+                        } else {
+                          void startMicTest();
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                        isTestingMic
+                          ? 'bg-red-600 text-white hover:bg-red-500'
+                          : 'bg-white text-black hover:bg-zinc-200'
+                      }`}
+                    >
+                      {isTestingMic ? (
+                        <>
+                          <Square className="w-3.5 h-3.5 fill-current" />
+                          <span>{t('settings.micTestStop')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="w-3.5 h-3.5" />
+                          <span>{t('settings.micTestStart')}</span>
+                        </>
+                      )}
+                    </button>
+
+                    <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={monitorMicAudio}
+                        onChange={(e) => setMonitorMicAudio(e.target.checked)}
+                        className="accent-white rounded"
+                      />
+                      <span>{t('settings.micTestMonitor')}</span>
+                    </label>
+                  </div>
+
+                  <div className="h-2.5 w-full rounded-full bg-zinc-900 border border-zinc-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-75 ${
+                        micTestLevel > 82
+                          ? 'bg-amber-400'
+                          : micTestLevel > 5
+                            ? 'bg-emerald-400'
+                            : 'bg-zinc-700'
+                      }`}
+                      style={{ width: `${isTestingMic ? micTestLevel : 0}%` }}
+                    />
+                  </div>
+                  {micTestError && (
+                    <p className="text-[11px] text-red-400">{micTestError}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Screen Default Volume & SFX Volume */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="p-3 rounded-md bg-[#070709] border border-zinc-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <label
+                      htmlFor="settings-default-screen-vol"
+                      className="inline-flex items-center gap-1.5 font-semibold text-zinc-200"
+                    >
+                      <Volume2 className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>{t('settings.defaultScreenVolLabel')}</span>
+                    </label>
+                    <span className="font-mono text-zinc-300">
+                      {settings.defaultScreenVolumePercent}%
+                    </span>
+                  </div>
+                  <input
+                    id="settings-default-screen-vol"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={settings.defaultScreenVolumePercent}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        defaultScreenVolumePercent: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-white cursor-pointer"
+                  />
+                </div>
+
+                <div className="p-3 rounded-md bg-[#070709] border border-zinc-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <label
+                      htmlFor="settings-sfx-vol"
+                      className="inline-flex items-center gap-1.5 font-semibold text-zinc-200"
+                    >
+                      <Headphones className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>{t('settings.sfxVolLabel')}</span>
+                    </label>
+                    <span className="font-mono text-zinc-300">
+                      {settings.sfxVolumePercent}%
+                    </span>
+                  </div>
+                  <input
+                    id="settings-sfx-vol"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={settings.sfxVolumePercent}
+                    onChange={(e) =>
+                      onUpdateSettings({ sfxVolumePercent: Number(e.target.value) })
+                    }
+                    className="w-full accent-white cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <ToggleRow
+                  title={t('settings.micNoiseTitle')}
+                  description={t('settings.micNoiseDesc')}
+                  checked={settings.micNoiseSuppression}
+                  onChange={(next) => onUpdateSettings({ micNoiseSuppression: next })}
+                />
+                <ToggleRow
+                  title={t('settings.micEchoTitle')}
+                  description={t('settings.micEchoDesc')}
+                  checked={settings.micEchoCancellation}
+                  onChange={(next) => onUpdateSettings({ micEchoCancellation: next })}
+                />
+                <ToggleRow
+                  title={t('settings.micAgcTitle')}
+                  description={t('settings.micAgcDesc')}
+                  checked={settings.micAutoGainControl}
+                  onChange={(next) => onUpdateSettings({ micAutoGainControl: next })}
+                />
+                <ToggleRow
+                  title={t('settings.screenEchoGuardTitle')}
+                  description={t('settings.screenEchoGuardDesc')}
+                  checked={settings.screenAudioEchoGuard}
+                  onChange={(next) => onUpdateSettings({ screenAudioEchoGuard: next })}
+                />
+                <ToggleRow
+                  title={t('settings.sfxTitle')}
+                  description={t('settings.sfxDesc')}
+                  checked={settings.soundEffectsEnabled}
+                  onChange={(next) => onUpdateSettings({ soundEffectsEnabled: next })}
+                />
+              </div>
             </div>
           )}
 

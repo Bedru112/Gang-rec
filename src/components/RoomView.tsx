@@ -147,6 +147,7 @@ interface RoomViewProps {
   ) => void;
   hideSelfPreview?: boolean;
   liteVisualMode?: boolean;
+  defaultScreenVolumePercent?: number;
   onOpenSettings?: () => void;
   onMinimizeRoom: () => void;
   onLeaveRoom: () => void;
@@ -274,6 +275,7 @@ export function RoomView({
   onSaveProfile,
   hideSelfPreview = false,
   liteVisualMode = false,
+  defaultScreenVolumePercent = 85,
   onOpenSettings,
   onMinimizeRoom,
   onLeaveRoom,
@@ -528,7 +530,7 @@ export function RoomView({
   };
 
   const setPeerVolume = (peerId: string, nextVol: number) => {
-    const clamped = Math.max(0, Math.min(1, nextVol));
+    const clamped = Math.max(0, Math.min(2, nextVol));
     setPeerVolumes((prev) => ({
       ...prev,
       [peerId]: clamped,
@@ -727,6 +729,7 @@ export function RoomView({
             onToggleReactionsEnabled={onToggleReactionsEnabled}
             hideSelfPreview={hideSelfPreview}
             liteVisualMode={liteVisualMode}
+            defaultScreenVolume={defaultScreenVolumePercent / 100}
             onOpenSettings={onOpenSettings}
           />
 
@@ -1499,7 +1502,7 @@ export function RoomView({
                             <input
                               type="range"
                               min={0}
-                              max={100}
+                              max={200}
                               step={5}
                               value={effectivePercent}
                               onChange={(e) => setPeerVolume(p.id, Number(e.target.value) / 100)}
@@ -1507,7 +1510,13 @@ export function RoomView({
                               className="flex-1 min-w-0 accent-white h-1 cursor-pointer"
                             />
 
-                            <span className="text-[10px] font-mono text-zinc-400 w-9 text-right shrink-0">
+                            <span
+                              className={`text-[10px] font-mono w-10 text-right shrink-0 ${
+                                effectivePercent > 100
+                                  ? 'text-amber-300 font-semibold'
+                                  : 'text-zinc-400'
+                              }`}
+                            >
                               {effectivePercent}%
                             </span>
                           </div>
