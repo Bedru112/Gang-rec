@@ -184,6 +184,11 @@ async function clearStaleWebCaches() {
   }
 }
 
+function loadTargetUrl(win, target = TARGET_URL) {
+  if (!win || win.isDestroyed()) return;
+  win.loadURL(target).catch(() => {});
+}
+
 function loadFreshTargetUrl(win, target = TARGET_URL) {
   if (!win || win.isDestroyed()) return;
   win
@@ -231,7 +236,7 @@ function createMainWindow() {
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isTrustedOrigin(url)) {
-      loadFreshTargetUrl(mainWindow, url);
+      loadTargetUrl(mainWindow, url);
       return { action: 'deny' };
     }
     try {
@@ -254,7 +259,7 @@ function createMainWindow() {
     }
   });
 
-  loadFreshTargetUrl(mainWindow, TARGET_URL);
+  loadTargetUrl(mainWindow, TARGET_URL);
 }
 
 app.whenReady().then(async () => {
@@ -335,8 +340,11 @@ app.whenReady().then(async () => {
     return true;
   });
 
-  await clearStaleWebCaches();
   createMainWindow();
+  // Strip any stale Service Workers in the background without nuking Chromium asset/shader caches
+  session.defaultSession
+    .clearStorageData({ storages: ['serviceworkers'] })
+    .catch(() => {});
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

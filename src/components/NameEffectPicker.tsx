@@ -50,8 +50,10 @@ export function NameEffectPicker({ value, onChange }: NameEffectPickerProps) {
               key={item.id}
               type="button"
               onClick={() => onChange(item.id)}
-              className={`py-1 px-2 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
-                active ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
+              className={`py-1.5 px-2 rounded text-[11px] transition-colors whitespace-nowrap ${
+                active
+                  ? 'bg-zinc-800 border border-zinc-500/80 text-white font-semibold shadow-sm'
+                  : 'border border-transparent text-zinc-400 hover:text-white'
               }`}
             >
               {t(item.labelKey)}

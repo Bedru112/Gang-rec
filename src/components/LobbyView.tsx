@@ -38,6 +38,7 @@ import {
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
   type AnyAppTheme,
+  type BadgeId,
   type CustomThemeDefinition,
   type LocalSavedAccountSlot,
   type NameEffect,
@@ -60,11 +61,14 @@ import {
   sanitizePublicNameColor,
 } from '../utils/avatar';
 import { AccountSyncSection } from './AccountSyncSection';
+import { AppUpdateBanner } from './AppUpdateBanner';
 import { Avatar } from './Avatar';
+import { BadgeCollectionSection } from './BadgeCollectionSection';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import type { LegalTab } from './LegalModal';
 import { NameEffectPicker } from './NameEffectPicker';
 import { getNameEffectClassName, OwnerName } from './OwnerName';
+import { PromoBannerCarousel } from './PromoBannerCarousel';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { TopLeftFriendBar } from './TopLeftFriendBar';
@@ -102,6 +106,12 @@ interface LobbyViewProps {
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
   hasDiscord?: boolean;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
+  onToggleEquipBadge?: (badgeId: BadgeId) => void;
+  pendingUpdateBuildId?: string | null;
+  onRestartToUpdate?: () => void;
+  onHighlightChristmasEvent?: () => void;
   theme: AnyAppTheme;
   customThemes?: CustomThemeDefinition[];
   onChangeTheme: (theme: AnyAppTheme) => void;
@@ -168,6 +178,12 @@ export function LobbyView({
   nameEffect = 'none',
   nameTag = null,
   hasDiscord = false,
+  unlockedBadges = [],
+  equippedBadges = [],
+  onToggleEquipBadge,
+  pendingUpdateBuildId = null,
+  onRestartToUpdate,
+  onHighlightChristmasEvent,
   theme,
   customThemes = [],
   onChangeTheme,
@@ -497,8 +513,8 @@ export function LobbyView({
         )}
       </div>
 
-      <div className="flex-1 flex flex-col justify-between p-3.5 gap-4 overflow-y-auto">
-        <div className="space-y-4">
+      <div className="flex-1 flex flex-col justify-between p-4 gap-5 overflow-y-auto">
+        <div className="space-y-5">
           {/* Primary Action */}
           <button
             type="button"
@@ -506,24 +522,24 @@ export function LobbyView({
               setMobileSidebarOpen(false);
               void handleCreateRoom();
             }}
-            className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-md bg-white text-black text-xs sm:text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
+            className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-md bg-white text-black text-xs sm:text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4 shrink-0" />
             <span>{isQuickAccount ? t('lobby.createCall') : t('lobby.createRoom')}</span>
           </button>
 
           {/* Clean 2-Tab Navigation — Profile FIRST */}
-          <nav aria-label={t('lobby.navAria')} className="space-y-1">
+          <nav aria-label={t('lobby.navAria')} className="space-y-1.5">
           <button
             type="button"
             onClick={() => selectTab('profile')}
-            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'profile'
                 ? 'bg-zinc-900 text-white border border-zinc-800 font-semibold'
                 : 'text-zinc-400 hover:text-white hover:bg-zinc-900/50 border border-transparent'
             }`}
           >
-            <span className="inline-flex items-center gap-2">
+            <span className="inline-flex items-center gap-2.5">
               {isQuickAccount ? (
                 <Ghost className="w-3.5 h-3.5 shrink-0" />
               ) : (
@@ -536,13 +552,13 @@ export function LobbyView({
           <button
             type="button"
             onClick={() => selectTab('rooms')}
-            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'rooms'
                 ? 'bg-zinc-900 text-white border border-zinc-800 font-semibold'
                 : 'text-zinc-400 hover:text-white hover:bg-zinc-900/50 border border-transparent'
             }`}
           >
-            <span className="inline-flex items-center gap-2">
+            <span className="inline-flex items-center gap-2.5">
               <Globe className="w-3.5 h-3.5 shrink-0" />
               <span>{t('lobby.navRooms')}</span>
             </span>
@@ -556,7 +572,7 @@ export function LobbyView({
 
         {/* Theme Switcher — HIDDEN in Ghost / Quick Account */}
         {!isQuickAccount && (
-          <div className="pt-3.5 border-t border-zinc-800/80">
+          <div className="pt-4 border-t border-zinc-800/80">
             <ThemeSwitcher
               theme={theme}
               customThemes={customThemes}
@@ -571,7 +587,7 @@ export function LobbyView({
         )}
 
         {/* Clean System Links */}
-        <div className="space-y-1 pt-3.5 border-t border-zinc-800/80">
+        <div className="space-y-1.5 pt-4 border-t border-zinc-800/80">
           {onOpenSettings && (
             <button
               type="button"
@@ -579,7 +595,7 @@ export function LobbyView({
                 setMobileSidebarOpen(false);
                 onOpenSettings();
               }}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
             >
               <Settings className="w-3.5 h-3.5 shrink-0" />
               <span>{t('common.settings')}</span>
@@ -593,7 +609,7 @@ export function LobbyView({
                 setMobileSidebarOpen(false);
                 onOpenDesktopDownload();
               }}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium text-emerald-300 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium text-emerald-300 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
               <span>{t('lobby.appPc')}</span>
@@ -607,9 +623,9 @@ export function LobbyView({
                 setMobileSidebarOpen(false);
                 onOpenInbox();
               }}
-              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
             >
-              <span className="flex items-center gap-2 min-w-0">
+              <span className="flex items-center gap-2.5 min-w-0">
                 <Inbox className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
                 <span className="truncate">{t('lobby.inboxShort')}</span>
               </span>
@@ -628,7 +644,7 @@ export function LobbyView({
                 setMobileSidebarOpen(false);
                 onOpenFeedback();
               }}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
             >
               <Bug className="w-3.5 h-3.5 shrink-0 text-amber-400" />
               <span>{t('lobby.reportShort')}</span>
@@ -646,7 +662,7 @@ export function LobbyView({
                   onOpenWelcome?.();
                 }
               }}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors whitespace-nowrap"
             >
               <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               <span>
@@ -659,7 +675,7 @@ export function LobbyView({
             </button>
           )}
 
-          <div className="pt-1.5">
+          <div className="pt-2">
             <LanguageSwitcher fullWidth />
           </div>
 
@@ -692,6 +708,7 @@ export function LobbyView({
                   nameEffect={!isQuickAccount ? nameEffect : 'none'}
                   nameTag={!isQuickAccount ? nameTag : null}
                   hasDiscord={!isQuickAccount && hasDiscord}
+                  equippedBadges={!isQuickAccount ? equippedBadges : []}
                   className="text-xs font-semibold text-white"
                 />
               </div>
@@ -855,6 +872,17 @@ export function LobbyView({
         </header>
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
+          {pendingUpdateBuildId && onRestartToUpdate && (
+            <AppUpdateBanner
+              visible
+              onRestartToUpdate={onRestartToUpdate}
+            />
+          )}
+
+          <PromoBannerCarousel
+            isChristmasActive={theme === 'christmas'}
+            onHighlightChristmasEvent={onHighlightChristmasEvent}
+          />
           {activeCallRoomId && (
             <section
               aria-label={t('lobby.ongoingCallAria')}
@@ -1088,6 +1116,7 @@ export function LobbyView({
                               nameEffect={nameEffect}
                               nameTag={nameTag}
                               hasDiscord={hasDiscord}
+                              equippedBadges={equippedBadges}
                               className="text-base font-semibold"
                             />
                           ) : (
@@ -1157,15 +1186,15 @@ export function LobbyView({
                                     : 'text-white'
                               }`}
                               style={
-                                !isStylized && resolvedHex
+                                !isStylized && (resolvedHex || activeEffect === 'glow')
                                   ? {
-                                      color: resolvedHex,
+                                      ...(resolvedHex ? { color: resolvedHex } : {}),
                                       textShadow:
                                         activeEffect === 'glow'
-                                          ? `0 0 10px ${resolvedHex}`
-                                          : undefined,
+                                          ? `0 0 6px ${resolvedHex ?? '#ffffff'}, 0 0 14px ${resolvedHex ?? '#ffffff'}cc`
+                                          : 'none',
                                     }
-                                  : undefined
+                                  : { textShadow: 'none' }
                               }
                             />
                           );
@@ -1297,6 +1326,14 @@ export function LobbyView({
                           </div>
                         );
                       })()}
+
+                      {/* Badges & Collection directly inside User Profile */}
+                      <BadgeCollectionSection
+                        unlockedBadges={unlockedBadges}
+                        equippedBadges={equippedBadges}
+                        interactive
+                        onToggleEquip={onToggleEquipBadge}
+                      />
                     </div>
                   </div>
 
@@ -1400,6 +1437,7 @@ export function LobbyView({
                       nameEffect={nameEffect}
                       nameTag={nameTag}
                       hasDiscord={hasDiscord}
+                      equippedBadges={equippedBadges}
                       className="text-xs font-semibold text-white"
                     />
                   </button>
@@ -1750,6 +1788,7 @@ export function LobbyView({
                                     nameEffect={room.hostNameEffect}
                                     nameTag={room.hostNameTag}
                                     hasDiscord={room.hostHasDiscord}
+                                    equippedBadges={room.hostEquippedBadges}
                                     className="text-xs text-zinc-300"
                                   />
                                 </div>
@@ -1780,7 +1819,7 @@ export function LobbyView({
 
               {/* Compact 1-Row Discord Strip */}
               <a
-                href="https://discord.gg/R7zMxnQjb"
+                href="https://discord.gg/sQ5qteARy"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#0D0E13] border border-zinc-800 hover:border-zinc-700 px-4 py-3 transition-colors"
@@ -1792,7 +1831,7 @@ export function LobbyView({
                       {t('lobby.discordServer')}
                     </div>
                     <div className="text-xs text-zinc-400 truncate">
-                      discord.gg/R7zMxnQjb
+                      discord.gg/sQ5qteARy
                     </div>
                   </div>
                 </div>

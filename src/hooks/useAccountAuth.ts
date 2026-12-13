@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  normalizeBadgeList,
+  normalizeEquippedBadges,
   normalizeNameEffect,
+  type AnyAppTheme,
+  type AppSettings,
   type AuthProvidersAvailability,
+  type BadgeId,
+  type CustomThemeDefinition,
   type LocalSavedAccountSlot,
   type NameEffect,
   type OAuthProvider,
   type SavedAccountProfile,
+  type SyncedLanguage,
 } from '../types/room';
 import { checkNickAvailability, generateFreshUserCode } from '../utils/avatar';
 
@@ -24,6 +31,12 @@ interface LocalSnapshot {
   isAppOwner: boolean;
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
+  preferredTheme?: AnyAppTheme | null;
+  customThemes?: CustomThemeDefinition[];
+  preferredLanguage?: SyncedLanguage | null;
+  appSettings?: AppSettings | null;
   friendCodes: string[];
 }
 
@@ -57,8 +70,16 @@ function buildSnapshotHash(data: {
   isAppOwner: boolean;
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
+  preferredTheme?: AnyAppTheme | null;
+  customThemes?: CustomThemeDefinition[];
+  preferredLanguage?: SyncedLanguage | null;
+  appSettings?: AppSettings | null;
   friendCodes: string[];
 }) {
+  const unlockedBadges = normalizeBadgeList(data.unlockedBadges);
+  const equippedBadges = normalizeEquippedBadges(data.equippedBadges, unlockedBadges);
   return JSON.stringify({
     nick: data.nick.trim() || 'Convidado',
     avatar: data.avatar,
@@ -68,6 +89,12 @@ function buildSnapshotHash(data: {
     isAppOwner: data.isAppOwner,
     nameColor: data.nameColor ?? null,
     nameEffect: data.nameEffect ?? 'none',
+    unlockedBadges,
+    equippedBadges,
+    preferredTheme: data.preferredTheme ?? null,
+    customThemes: data.customThemes ?? [],
+    preferredLanguage: data.preferredLanguage ?? null,
+    appSettings: data.appSettings ?? null,
     friendCodes: data.friendCodes,
   });
 }
@@ -122,6 +149,26 @@ function loadSavedSlotsFromStorage(): LocalSavedAccountSlot[] {
         nameColor: typeof item.nameColor === 'string' ? item.nameColor : null,
         nameEffect: normalizeNameEffect(item.nameEffect),
         nameTag: typeof item.nameTag === 'string' ? item.nameTag : null,
+        unlockedBadges: normalizeBadgeList(item.unlockedBadges),
+        equippedBadges: normalizeEquippedBadges(
+          item.equippedBadges,
+          normalizeBadgeList(item.unlockedBadges)
+        ),
+        preferredTheme: typeof item.preferredTheme === 'string' ? (item.preferredTheme as AnyAppTheme) : null,
+        customThemes: Array.isArray(item.customThemes)
+          ? (item.customThemes as CustomThemeDefinition[])
+          : undefined,
+        preferredLanguage:
+          item.preferredLanguage === 'pt-BR' ||
+          item.preferredLanguage === 'en' ||
+          item.preferredLanguage === 'es' ||
+          item.preferredLanguage === 'fr'
+            ? item.preferredLanguage
+            : null,
+        appSettings:
+          item.appSettings && typeof item.appSettings === 'object'
+            ? (item.appSettings as AppSettings)
+            : null,
         friendCodes: Array.isArray(item.friendCodes)
           ? item.friendCodes.filter((c: unknown): c is string => typeof c === 'string')
           : [],
@@ -170,6 +217,7 @@ function persistActiveSlotId(slotId: string | null) {
 }
 
 function toSlotFromServerAccount(acc: SavedAccountProfile): LocalSavedAccountSlot {
+  const unlockedBadges = normalizeBadgeList(acc.unlockedBadges);
   return {
     slotId: acc.accountId,
     kind: 'discord',
@@ -186,6 +234,12 @@ function toSlotFromServerAccount(acc: SavedAccountProfile): LocalSavedAccountSlo
     nameColor: acc.nameColor ?? null,
     nameEffect: normalizeNameEffect(acc.nameEffect),
     nameTag: acc.nameTag ?? null,
+    unlockedBadges,
+    equippedBadges: normalizeEquippedBadges(acc.equippedBadges, unlockedBadges),
+    preferredTheme: acc.preferredTheme ?? null,
+    customThemes: acc.customThemes ?? [],
+    preferredLanguage: acc.preferredLanguage ?? null,
+    appSettings: acc.appSettings ?? null,
     friendCodes: acc.friendCodes,
     providers: acc.providers,
     updatedAt: acc.updatedAt || Date.now(),
@@ -193,6 +247,7 @@ function toSlotFromServerAccount(acc: SavedAccountProfile): LocalSavedAccountSlo
 }
 
 function toSavedProfileFromSlot(slot: LocalSavedAccountSlot): SavedAccountProfile {
+  const unlockedBadges = normalizeBadgeList(slot.unlockedBadges);
   return {
     accountId: slot.accountId || slot.slotId,
     userCode: slot.userCode,
@@ -207,6 +262,12 @@ function toSavedProfileFromSlot(slot: LocalSavedAccountSlot): SavedAccountProfil
     nameColor: slot.nameColor ?? null,
     nameEffect: normalizeNameEffect(slot.nameEffect),
     nameTag: slot.nameTag ?? null,
+    unlockedBadges,
+    equippedBadges: normalizeEquippedBadges(slot.equippedBadges, unlockedBadges),
+    preferredTheme: slot.preferredTheme ?? null,
+    customThemes: slot.customThemes ?? [],
+    preferredLanguage: slot.preferredLanguage ?? null,
+    appSettings: slot.appSettings ?? null,
     friendCodes: slot.friendCodes,
     providers: slot.providers,
     updatedAt: slot.updatedAt,
@@ -371,6 +432,15 @@ export function useAccountAuth({
             appearOffline: snap.appearOffline,
             nameColor: snap.nameColor ?? null,
             nameEffect: snap.nameEffect ?? 'none',
+            unlockedBadges: normalizeBadgeList(snap.unlockedBadges),
+            equippedBadges: normalizeEquippedBadges(
+              snap.equippedBadges,
+              normalizeBadgeList(snap.unlockedBadges)
+            ),
+            preferredTheme: snap.preferredTheme ?? null,
+            customThemes: snap.customThemes ?? [],
+            preferredLanguage: snap.preferredLanguage ?? null,
+            appSettings: snap.appSettings ?? null,
             friendCodes: snap.friendCodes,
           }),
         });
@@ -461,12 +531,63 @@ export function useAccountAuth({
       const nextBio =
         serverAccount.bio ?? (serverAccount.updatedAt === 0 ? cachedBio : null);
 
+      const serverUnlocked = normalizeBadgeList(serverAccount.unlockedBadges);
+      const cachedUnlocked = normalizeBadgeList(cachedSlot?.unlockedBadges ?? localSnap?.unlockedBadges);
+      const mergedUnlocked = Array.from(new Set<BadgeId>([...serverUnlocked, ...cachedUnlocked]));
+      if (mergedUnlocked.length > serverUnlocked.length) {
+        needsReupload = true;
+      }
+
+      const serverEquipped = normalizeEquippedBadges(serverAccount.equippedBadges, mergedUnlocked);
+      const cachedEquipped = normalizeEquippedBadges(
+        cachedSlot?.equippedBadges ?? localSnap?.equippedBadges,
+        mergedUnlocked
+      );
+      const mergedEquipped =
+        serverEquipped.length > 0 || (serverAccount.updatedAt ?? 0) > 0
+          ? serverEquipped
+          : cachedEquipped;
+
+      const mergedPreferredTheme =
+        serverAccount.preferredTheme ??
+        cachedSlot?.preferredTheme ??
+        localSnap?.preferredTheme ??
+        null;
+      const mergedCustomThemes =
+        serverAccount.customThemes && serverAccount.customThemes.length > 0
+          ? serverAccount.customThemes
+          : (cachedSlot?.customThemes ?? localSnap?.customThemes ?? []);
+      const mergedPreferredLanguage =
+        serverAccount.preferredLanguage ??
+        cachedSlot?.preferredLanguage ??
+        localSnap?.preferredLanguage ??
+        null;
+      const mergedAppSettings =
+        serverAccount.appSettings ??
+        cachedSlot?.appSettings ??
+        localSnap?.appSettings ??
+        null;
+
+      if (
+        (!serverAccount.preferredTheme && mergedPreferredTheme) ||
+        (!serverAccount.preferredLanguage && mergedPreferredLanguage) ||
+        (!serverAccount.appSettings && mergedAppSettings)
+      ) {
+        needsReupload = true;
+      }
+
       return {
         merged: {
           ...serverAccount,
           avatar: nextAvatar,
           banner: nextBanner,
           bio: nextBio,
+          unlockedBadges: mergedUnlocked,
+          equippedBadges: mergedEquipped,
+          preferredTheme: mergedPreferredTheme,
+          customThemes: mergedCustomThemes,
+          preferredLanguage: mergedPreferredLanguage,
+          appSettings: mergedAppSettings,
           updatedAt:
             needsReupload && cachedSlot?.updatedAt
               ? cachedSlot.updatedAt
@@ -929,6 +1050,15 @@ export function useAccountAuth({
       isAppOwner: localSnapshot.isAppOwner,
       nameColor: localSnapshot.nameColor ?? null,
       nameEffect: localSnapshot.nameEffect ?? 'none',
+      unlockedBadges: normalizeBadgeList(localSnapshot.unlockedBadges),
+      equippedBadges: normalizeEquippedBadges(
+        localSnapshot.equippedBadges,
+        normalizeBadgeList(localSnapshot.unlockedBadges)
+      ),
+      preferredTheme: localSnapshot.preferredTheme ?? null,
+      customThemes: localSnapshot.customThemes ?? [],
+      preferredLanguage: localSnapshot.preferredLanguage ?? null,
+      appSettings: localSnapshot.appSettings ?? null,
       friendCodes: localSnapshot.friendCodes,
       updatedAt: Date.now(),
     };
@@ -1051,6 +1181,7 @@ export function useAccountAuth({
         };
       }
 
+      const snapNow = localSnapshotRef.current;
       const newSlot: LocalSavedAccountSlot = {
         slotId: `local:${freshCode}`,
         kind: 'local',
@@ -1065,6 +1196,15 @@ export function useAccountAuth({
         nameColor: null,
         nameEffect: 'none',
         nameTag: null,
+        unlockedBadges: normalizeBadgeList(snapNow.unlockedBadges),
+        equippedBadges: normalizeEquippedBadges(
+          snapNow.equippedBadges,
+          normalizeBadgeList(snapNow.unlockedBadges)
+        ),
+        preferredTheme: snapNow.preferredTheme ?? null,
+        customThemes: snapNow.customThemes ?? [],
+        preferredLanguage: snapNow.preferredLanguage ?? null,
+        appSettings: snapNow.appSettings ?? null,
         friendCodes: [],
         providers: {},
         updatedAt: Date.now(),
@@ -1109,6 +1249,15 @@ export function useAccountAuth({
           isAppOwner: snap.isAppOwner,
           nameColor: snap.nameColor ?? null,
           nameEffect: snap.nameEffect ?? 'none',
+          unlockedBadges: normalizeBadgeList(snap.unlockedBadges),
+          equippedBadges: normalizeEquippedBadges(
+            snap.equippedBadges,
+            normalizeBadgeList(snap.unlockedBadges)
+          ),
+          preferredTheme: snap.preferredTheme ?? null,
+          customThemes: snap.customThemes ?? [],
+          preferredLanguage: snap.preferredLanguage ?? null,
+          appSettings: snap.appSettings ?? null,
           friendCodes: snap.friendCodes,
           updatedAt: Date.now(),
         };

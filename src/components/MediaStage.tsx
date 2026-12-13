@@ -664,6 +664,8 @@ export const MediaStage = memo(function MediaStage({
                   nameEffect={cam.owner.nameEffect}
                   nameTag={cam.owner.nameTag}
                   hasDiscord={cam.owner.hasDiscord}
+                  equippedBadges={cam.owner.equippedBadges}
+                  showCallSantaHat
                   className="text-xs font-medium text-white"
                 />
               </div>
@@ -754,17 +756,18 @@ export const MediaStage = memo(function MediaStage({
           </div>
 
           <a
-            href="https://discord.gg/R7zMxnQjb"
+            href="https://discord.gg/sQ5qteARy"
             target="_blank"
             rel="noopener noreferrer"
             className="group max-w-md mx-auto w-full rounded-lg bg-black border border-zinc-800/90 hover:border-zinc-600 px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
               <img
-                src="/assets/gang_server_banner.png"
+                src="/assets/aistudio/GANG__2__ca9fa24e.png"
                 alt="GANG Discord"
                 loading="lazy"
                 decoding="async"
+                referrerPolicy="no-referrer"
                 className="h-10 w-18 object-contain rounded-md bg-black gang-keep-black shrink-0"
               />
               <div className="min-w-0">
@@ -772,7 +775,7 @@ export const MediaStage = memo(function MediaStage({
                   {t('stage.joinGangDiscord')}
                 </div>
                 <div className="text-[11px] font-mono text-zinc-400 truncate">
-                  discord.gg/R7zMxnQjb
+                  discord.gg/sQ5qteARy
                 </div>
               </div>
             </div>
@@ -954,6 +957,8 @@ export const MediaStage = memo(function MediaStage({
                       nameEffect={spotlight.owner.nameEffect}
                       nameTag={spotlight.owner.nameTag}
                       hasDiscord={spotlight.owner.hasDiscord}
+                      equippedBadges={spotlight.owner.equippedBadges}
+                      showCallSantaHat
                     />
                   </span>
                 )}

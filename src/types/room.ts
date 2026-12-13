@@ -104,6 +104,32 @@ export interface CustomThemeDefinition {
   updatedAt: number;
 }
 
+export type BadgeId = 'christmas_santa';
+
+export const ALL_BADGE_IDS: readonly BadgeId[] = ['christmas_santa'] as const;
+
+export const MAX_EQUIPPED_BADGES = 2;
+
+export type SyncedLanguage = 'pt-BR' | 'en' | 'es' | 'fr';
+
+export function normalizeBadgeList(raw: unknown): BadgeId[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<BadgeId>();
+  for (const item of raw) {
+    if (typeof item === 'string' && (ALL_BADGE_IDS as readonly string[]).includes(item)) {
+      seen.add(item as BadgeId);
+    }
+  }
+  return Array.from(seen);
+}
+
+export function normalizeEquippedBadges(raw: unknown, unlocked?: readonly BadgeId[]): BadgeId[] {
+  const list = normalizeBadgeList(raw);
+  const allowed = unlocked ? new Set<BadgeId>(unlocked) : null;
+  const filtered = allowed ? list.filter((id) => allowed.has(id)) : list;
+  return filtered.slice(0, MAX_EQUIPPED_BADGES);
+}
+
 export type NameEffect =
   | 'none'
   | 'glow'
@@ -195,6 +221,8 @@ export interface Participant {
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
   hasDiscord?: boolean;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
   isHost: boolean;
   isSharingScreen: boolean;
   isScreenPaused?: boolean;
@@ -222,6 +250,8 @@ export interface FriendProfile {
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
   hasDiscord?: boolean;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
   online: boolean;
   currentRoomId: string | null;
   currentGame: string | null;
@@ -241,6 +271,7 @@ export interface IncomingFriendRequest {
   fromNameEffect?: NameEffect | null;
   fromNameTag?: string | null;
   fromHasDiscord?: boolean;
+  fromEquippedBadges?: BadgeId[];
   createdAt: number;
 }
 
@@ -266,6 +297,7 @@ export interface IncomingJoinRequest {
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
   hasDiscord?: boolean;
+  equippedBadges?: BadgeId[];
   createdAt: number;
 }
 
@@ -280,6 +312,7 @@ export interface IncomingScreenRequest {
   fromNameEffect?: NameEffect | null;
   fromNameTag?: string | null;
   fromHasDiscord?: boolean;
+  fromEquippedBadges?: BadgeId[];
   roomId: string | null;
   createdAt: number;
 }
@@ -295,6 +328,7 @@ export interface ChatMessage {
   senderNameEffect?: NameEffect | null;
   senderNameTag?: string | null;
   senderHasDiscord?: boolean;
+  senderEquippedBadges?: BadgeId[];
   text: string;
   createdAt: number;
   kind: 'user' | 'system';
@@ -320,6 +354,7 @@ export interface PublicRoomItem {
   hostNameEffect?: NameEffect | null;
   hostNameTag?: string | null;
   hostHasDiscord?: boolean;
+  hostEquippedBadges?: BadgeId[];
   participantCount: number;
   maxParticipants: number | null;
   activeSharers: number;
@@ -384,6 +419,12 @@ export interface SavedAccountProfile {
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
+  preferredTheme?: AnyAppTheme | null;
+  customThemes?: CustomThemeDefinition[];
+  preferredLanguage?: SyncedLanguage | null;
+  appSettings?: AppSettings | null;
   friendCodes: string[];
   providers: {
     discord?: LinkedProviderSummary;
@@ -407,6 +448,12 @@ export interface LocalSavedAccountSlot {
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
+  preferredTheme?: AnyAppTheme | null;
+  customThemes?: CustomThemeDefinition[];
+  preferredLanguage?: SyncedLanguage | null;
+  appSettings?: AppSettings | null;
   friendCodes: string[];
   providers: {
     discord?: LinkedProviderSummary;
@@ -432,6 +479,8 @@ export type ClientToServerMessage =
         bio?: string | null;
         nameColor?: string | null;
         nameEffect?: NameEffect | null;
+        unlockedBadges?: BadgeId[];
+        equippedBadges?: BadgeId[];
         appearOffline: boolean;
         isQuickAccount?: boolean;
         currentGame?: string | null;
@@ -500,6 +549,8 @@ export type ClientToServerMessage =
         bio?: string | null;
         nameColor?: string | null;
         nameEffect?: NameEffect | null;
+        unlockedBadges?: BadgeId[];
+        equippedBadges?: BadgeId[];
         appearOffline: boolean;
         isQuickAccount?: boolean;
         currentGame?: string | null;
@@ -607,6 +658,8 @@ export type ClientToServerMessage =
         bio?: string | null;
         nameColor?: string | null;
         nameEffect?: NameEffect | null;
+        unlockedBadges?: BadgeId[];
+        equippedBadges?: BadgeId[];
       };
     }
   | {
@@ -661,6 +714,8 @@ export type ServerToClientMessage =
         nameColor?: string | null;
         nameEffect?: NameEffect | null;
         canCreateThemes?: boolean;
+        unlockedBadges?: BadgeId[];
+        equippedBadges?: BadgeId[];
       };
     }
   | {

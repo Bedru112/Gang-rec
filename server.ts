@@ -12,7 +12,14 @@ import {
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
   SCREEN_REACTION_EMOJIS,
+  isCustomThemeId,
+  normalizeBadgeList,
+  normalizeEquippedBadges,
+  type AnyAppTheme,
+  type AppSettings,
+  type BadgeId,
   type BugReportItem,
+  type CustomThemeDefinition,
   type InboxUpdateItem,
   type NameEffect,
   type Participant,
@@ -28,6 +35,7 @@ import {
   type SavedAccountProfile,
   type PublicRoomItem,
   type ScreenReaction,
+  type SyncedLanguage,
 } from './src/types/room.ts';
 import {
   findCanonicalKnownGame,
@@ -46,6 +54,8 @@ interface StoredUserRecord {
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
   lastSeen: number;
 }
 
@@ -63,6 +73,12 @@ interface SavedAccountRecord {
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
+  preferredTheme?: AnyAppTheme | null;
+  customThemes?: CustomThemeDefinition[];
+  preferredLanguage?: SyncedLanguage | null;
+  appSettings?: AppSettings | null;
   friendCodes: string[];
   providers: {
     discord?: LinkedProviderSummary;
@@ -83,6 +99,7 @@ interface PendingFriendRequestRecord {
   fromNameEffect?: NameEffect | null;
   fromNameTag?: string | null;
   fromHasDiscord?: boolean;
+  fromEquippedBadges?: BadgeId[];
   toUserCode: string;
   createdAt: number;
 }
@@ -109,6 +126,8 @@ interface ConnectedClient {
   nameEffect: NameEffect | null;
   nameTag: string | null;
   hasDiscord: boolean;
+  unlockedBadges: BadgeId[];
+  equippedBadges: BadgeId[];
   isQuickAccount: boolean;
   currentGame: string | null;
   roomId: string | null;
@@ -293,6 +312,11 @@ function loadUsersFromDisk() {
           nameColor: typeof rec.nameColor === 'string' ? rec.nameColor : null,
           nameEffect: sanitizeNameEffect(rec.nameEffect),
           nameTag: typeof rec.nameTag === 'string' ? rec.nameTag : null,
+          unlockedBadges: normalizeBadgeList(rec.unlockedBadges),
+          equippedBadges: normalizeEquippedBadges(
+            rec.equippedBadges,
+            normalizeBadgeList(rec.unlockedBadges)
+          ),
         });
       }
     }
@@ -308,6 +332,8 @@ function loadAccountsFromDisk() {
     const parsed = JSON.parse(raw) as Record<string, SavedAccountRecord>;
     for (const [accountId, rec] of Object.entries(parsed)) {
       if (!rec || typeof rec.accountId !== 'string' || typeof rec.userCode !== 'string') continue;
+      const unlockedBadges = normalizeBadgeList(rec.unlockedBadges);
+      const customThemes = sanitizeCustomThemesList(rec.customThemes);
       accountRegistry.set(accountId, {
         ...rec,
         banner: typeof rec.banner === 'string' ? rec.banner : null,
@@ -316,6 +342,12 @@ function loadAccountsFromDisk() {
         nameColor: typeof rec.nameColor === 'string' ? rec.nameColor : null,
         nameEffect: sanitizeNameEffect(rec.nameEffect),
         nameTag: typeof rec.nameTag === 'string' ? rec.nameTag : null,
+        unlockedBadges,
+        equippedBadges: normalizeEquippedBadges(rec.equippedBadges, unlockedBadges),
+        customThemes,
+        preferredTheme: sanitizePreferredTheme(rec.preferredTheme, customThemes),
+        preferredLanguage: sanitizePreferredLanguage(rec.preferredLanguage),
+        appSettings: sanitizeAppSettingsPayload(rec.appSettings),
       });
       if (rec.providers?.discord?.id) {
         providerKeyToAccountId.set(`discord:${rec.providers.discord.id}`, accountId);
@@ -594,6 +626,138 @@ function sanitizeRoomTitle(raw: string | null | undefined): string | null {
   return cleaned || null;
 }
 
+const VALID_SYNC_LANGUAGES: readonly SyncedLanguage[] = ['pt-BR', 'en', 'es', 'fr'];
+const VALID_PERF_MODES = ['lite', 'balanced', 'ultra'] as const;
+const VALID_SCREEN_QUALITIES = ['480p24', '720p30', '720p60', '1080p30', '1080p60'] as const;
+const VALID_SCREEN_FOCUS = ['balanced', 'detail', 'motion'] as const;
+const VALID_CODECS = ['vp8', 'h264', 'vp9'] as const;
+const VALID_FPS_CAPS = [0, 15, 24, 30, 60] as const;
+const VALID_RES_SCALES = [1, 1.33, 2] as const;
+
+function sanitizePreferredLanguage(raw: unknown): SyncedLanguage | null {
+  if (typeof raw === 'string' && (VALID_SYNC_LANGUAGES as readonly string[]).includes(raw)) {
+    return raw as SyncedLanguage;
+  }
+  return null;
+}
+
+function sanitizeCustomThemesList(raw: unknown): CustomThemeDefinition[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: CustomThemeDefinition[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    if (!isCustomThemeId(obj.id)) continue;
+    const cleanId = obj.id.slice(0, 48) as CustomThemeDefinition['id'];
+    if (seen.has(cleanId)) continue;
+    const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 28) : '';
+    if (!name) continue;
+    const isLight = Boolean(obj.isLight);
+    const now = Date.now();
+    seen.add(cleanId);
+    out.push({
+      id: cleanId,
+      name,
+      tagline:
+        typeof obj.tagline === 'string' && obj.tagline.trim()
+          ? obj.tagline.trim().slice(0, 40)
+          : 'Tema personalizado',
+      badge:
+        typeof obj.badge === 'string' && obj.badge.trim()
+          ? obj.badge.trim().slice(0, 14)
+          : 'Beta',
+      isLight,
+      bg: sanitizeHexColor(obj.bg) || (isLight ? '#f4f6fa' : '#090a0d'),
+      surface: sanitizeHexColor(obj.surface) || (isLight ? '#ffffff' : '#12131a'),
+      border: sanitizeHexColor(obj.border) || (isLight ? '#cbd5e1' : '#2e3244'),
+      text: sanitizeHexColor(obj.text) || (isLight ? '#0f172a' : '#f4f4f5'),
+      accent: sanitizeHexColor(obj.accent) || '#38bdf8',
+      createdAt: typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt) ? obj.createdAt : now,
+      updatedAt: typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : now,
+    });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+function sanitizePreferredTheme(
+  raw: unknown,
+  customThemes: CustomThemeDefinition[] = []
+): AnyAppTheme | null {
+  if (typeof raw !== 'string') return null;
+  if ((ALL_APP_THEMES as readonly string[]).includes(raw)) {
+    return raw as AnyAppTheme;
+  }
+  if (isCustomThemeId(raw) && customThemes.some((item) => item.id === raw)) {
+    return raw;
+  }
+  return null;
+}
+
+function sanitizeAppSettingsPayload(raw: unknown): AppSettings | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const clampInt = (val: unknown, min: number, max: number, fallback: number): number => {
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback;
+  };
+  const rawBitrate = Number(obj.screenBitrateKbps);
+  const screenBitrateKbps =
+    Number.isFinite(rawBitrate) && rawBitrate >= 400 && rawBitrate <= 8000
+      ? Math.round(rawBitrate)
+      : 0;
+  return {
+    performanceMode: (VALID_PERF_MODES as readonly string[]).includes(String(obj.performanceMode))
+      ? (obj.performanceMode as AppSettings['performanceMode'])
+      : 'balanced',
+    defaultScreenQuality: (VALID_SCREEN_QUALITIES as readonly string[]).includes(
+      String(obj.defaultScreenQuality)
+    )
+      ? (obj.defaultScreenQuality as AppSettings['defaultScreenQuality'])
+      : '720p30',
+    screenFocus: (VALID_SCREEN_FOCUS as readonly string[]).includes(String(obj.screenFocus))
+      ? (obj.screenFocus as AppSettings['screenFocus'])
+      : 'balanced',
+    preferredCodec: (VALID_CODECS as readonly string[]).includes(String(obj.preferredCodec))
+      ? (obj.preferredCodec as AppSettings['preferredCodec'])
+      : 'vp8',
+    screenBitrateKbps,
+    screenFramerateCap: VALID_FPS_CAPS.includes(
+      obj.screenFramerateCap as AppSettings['screenFramerateCap']
+    )
+      ? (obj.screenFramerateCap as AppSettings['screenFramerateCap'])
+      : 0,
+    screenResolutionScale: VALID_RES_SCALES.includes(
+      obj.screenResolutionScale as AppSettings['screenResolutionScale']
+    )
+      ? (obj.screenResolutionScale as AppSettings['screenResolutionScale'])
+      : 1,
+    adaptiveBitrateEnabled:
+      typeof obj.adaptiveBitrateEnabled === 'boolean' ? obj.adaptiveBitrateEnabled : true,
+    autoDetectGame: typeof obj.autoDetectGame === 'boolean' ? obj.autoDetectGame : true,
+    hideSelfPreview: typeof obj.hideSelfPreview === 'boolean' ? obj.hideSelfPreview : true,
+    liteVisualMode: typeof obj.liteVisualMode === 'boolean' ? obj.liteVisualMode : false,
+    micGainPercent: clampInt(obj.micGainPercent, 0, 200, 100),
+    micDeviceId:
+      typeof obj.micDeviceId === 'string' && obj.micDeviceId.trim()
+        ? obj.micDeviceId.trim().slice(0, 160)
+        : 'default',
+    micNoiseSuppression:
+      typeof obj.micNoiseSuppression === 'boolean' ? obj.micNoiseSuppression : true,
+    micEchoCancellation:
+      typeof obj.micEchoCancellation === 'boolean' ? obj.micEchoCancellation : true,
+    micAutoGainControl:
+      typeof obj.micAutoGainControl === 'boolean' ? obj.micAutoGainControl : true,
+    screenAudioEchoGuard:
+      typeof obj.screenAudioEchoGuard === 'boolean' ? obj.screenAudioEchoGuard : true,
+    defaultScreenVolumePercent: clampInt(obj.defaultScreenVolumePercent, 0, 100, 85),
+    sfxVolumePercent: clampInt(obj.sfxVolumePercent, 0, 100, 85),
+    soundEffectsEnabled:
+      typeof obj.soundEffectsEnabled === 'boolean' ? obj.soundEffectsEnabled : true,
+  };
+}
+
 function generatePermanentCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let suffix = '';
@@ -662,6 +826,10 @@ interface AccountBackupPayload {
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
+  preferredTheme?: AnyAppTheme | null;
+  preferredLanguage?: SyncedLanguage | null;
   friendCodes: string[];
   discord?: LinkedProviderSummary;
   exp: number;
@@ -749,6 +917,9 @@ function rehydrateAccountFromBackupCookie(
   const preservedAvatar =
     sanitizeAvatar(existingStoredUser?.avatar) ?? sanitizeAvatar(backup.discord?.avatarUrl) ?? null;
 
+  const backupUnlocked = normalizeBadgeList(backup.unlockedBadges);
+  const existingUnlocked = normalizeBadgeList(existingStoredUser?.unlockedBadges);
+  const mergedUnlocked = Array.from(new Set<BadgeId>([...backupUnlocked, ...existingUnlocked]));
   const rebuilt: SavedAccountRecord = {
     accountId: backup.accountId,
     userCode: normalizedUserCode,
@@ -763,6 +934,13 @@ function rehydrateAccountFromBackupCookie(
     nameColor: sanitizeHexColor(backup.nameColor),
     nameEffect: sanitizeNameEffect(backup.nameEffect),
     nameTag: sanitizeNameTag(backup.nameTag),
+    unlockedBadges: mergedUnlocked,
+    equippedBadges: normalizeEquippedBadges(
+      backup.equippedBadges ?? existingStoredUser?.equippedBadges,
+      mergedUnlocked
+    ),
+    preferredTheme: sanitizePreferredTheme(backup.preferredTheme),
+    preferredLanguage: sanitizePreferredLanguage(backup.preferredLanguage),
     friendCodes: Array.isArray(backup.friendCodes)
       ? backup.friendCodes
           .map((c) => sanitizeUserCode(String(c || '')))
@@ -790,6 +968,8 @@ function rehydrateAccountFromBackupCookie(
     nameColor: rebuilt.nameColor ?? null,
     nameEffect: rebuilt.nameEffect ?? null,
     nameTag: rebuilt.nameTag ?? null,
+    unlockedBadges: rebuilt.unlockedBadges,
+    equippedBadges: rebuilt.equippedBadges,
     lastSeen: Date.now(),
   });
   scheduleSaveAccountsToDisk();
@@ -917,6 +1097,34 @@ function resolveServerNameTag(userCode: string, isQuick: boolean): string | null
   return sanitizeNameTag(stored?.nameTag);
 }
 
+function resolveServerBadges(
+  userCode: string,
+  isQuick: boolean,
+  incomingUnlocked?: unknown,
+  incomingEquipped?: unknown
+): { unlockedBadges: BadgeId[]; equippedBadges: BadgeId[] } {
+  if (isQuick || !userCode) {
+    return { unlockedBadges: [], equippedBadges: [] };
+  }
+  const discordAcc = getDiscordAccountByUserCode(userCode);
+  const stored = userRegistry.get(userCode);
+  const existingUnlocked = Array.from(
+    new Set<BadgeId>([
+      ...normalizeBadgeList(discordAcc?.unlockedBadges),
+      ...normalizeBadgeList(stored?.unlockedBadges),
+    ])
+  );
+  const clientUnlocked = normalizeBadgeList(incomingUnlocked);
+  // Collectible Easter-egg badges (e.g. christmas_santa) union cleanly across devices
+  const unlockedBadges = Array.from(new Set<BadgeId>([...existingUnlocked, ...clientUnlocked]));
+  const rawEquipped =
+    incomingEquipped !== undefined
+      ? incomingEquipped
+      : (discordAcc?.equippedBadges ?? stored?.equippedBadges);
+  const equippedBadges = normalizeEquippedBadges(rawEquipped, unlockedBadges);
+  return { unlockedBadges, equippedBadges };
+}
+
 function ingestClientAuthToken(client: ConnectedClient, token: unknown) {
   if (typeof token !== 'string' || !token.trim()) return;
   const resolved = extractAuthorizedIdsFromToken(token.trim());
@@ -999,6 +1207,10 @@ function createBackupCookieValue(account: SavedAccountRecord): string | null {
     nameColor: account.nameColor ?? null,
     nameEffect: account.nameEffect ?? null,
     nameTag: account.nameTag ?? null,
+    unlockedBadges: account.unlockedBadges ?? [],
+    equippedBadges: account.equippedBadges ?? [],
+    preferredTheme: account.preferredTheme ?? null,
+    preferredLanguage: account.preferredLanguage ?? null,
     friendCodes: account.friendCodes.slice(0, 50),
     discord: account.providers.discord,
     exp: Date.now() + SESSION_TTL_MS,
@@ -1220,6 +1432,8 @@ function getOAuthCredentials(_provider: OAuthProvider): { clientId: string; clie
 }
 
 function toPublicAccountProfile(rec: SavedAccountRecord): SavedAccountProfile {
+  const unlockedBadges = normalizeBadgeList(rec.unlockedBadges);
+  const equippedBadges = normalizeEquippedBadges(rec.equippedBadges, unlockedBadges);
   return {
     accountId: rec.accountId,
     userCode: rec.userCode,
@@ -1234,6 +1448,12 @@ function toPublicAccountProfile(rec: SavedAccountRecord): SavedAccountProfile {
     nameColor: rec.nameColor ?? (rec.hasRedName ? '#f87171' : null),
     nameEffect: rec.nameEffect ?? null,
     nameTag: rec.nameTag ?? null,
+    unlockedBadges,
+    equippedBadges,
+    preferredTheme: rec.preferredTheme ?? null,
+    customThemes: rec.customThemes ?? [],
+    preferredLanguage: rec.preferredLanguage ?? null,
+    appSettings: rec.appSettings ?? null,
     friendCodes: rec.friendCodes,
     providers: rec.providers,
     updatedAt: rec.updatedAt,
@@ -1288,6 +1508,7 @@ function buildPublicRoomsList(): PublicRoomItem[] {
       hostNameEffect: firstClient?.nameEffect ?? null,
       hostNameTag: firstClient?.nameTag ?? null,
       hostHasDiscord: Boolean(firstClient?.hasDiscord),
+      hostEquippedBadges: firstClient?.equippedBadges ?? [],
       participantCount: room.clients.size,
       maxParticipants: room.maxParticipants,
       activeSharers,
@@ -1324,7 +1545,9 @@ function registerClientCode(
   nameEffect: NameEffect | null,
   nameTag: string | null,
   hasDiscord: boolean,
-  currentGame: string | null
+  currentGame: string | null,
+  unlockedBadges: BadgeId[] = [],
+  equippedBadges: BadgeId[] = []
 ) {
   if (!userCode) return;
 
@@ -1359,6 +1582,8 @@ function registerClientCode(
   client.nameEffect = nameEffect;
   client.nameTag = nameTag;
   client.hasDiscord = hasDiscord;
+  client.unlockedBadges = unlockedBadges;
+  client.equippedBadges = equippedBadges;
   client.currentGame = currentGame;
 
   if (client.isQuickAccount) {
@@ -1377,6 +1602,8 @@ function registerClientCode(
     nameColor,
     nameEffect,
     nameTag,
+    unlockedBadges,
+    equippedBadges,
     lastSeen: Date.now(),
   });
   scheduleSaveUsersToDisk();
@@ -1396,6 +1623,7 @@ function registerClientCode(
         fromNameEffect: req.fromNameEffect ?? null,
         fromNameTag: req.fromNameTag ?? null,
         fromHasDiscord: Boolean(req.fromHasDiscord),
+        fromEquippedBadges: normalizeEquippedBadges(req.fromEquippedBadges, req.fromEquippedBadges),
         createdAt: req.createdAt,
       };
       sendJson(client.ws, {
@@ -1441,6 +1669,7 @@ function buildFriendProfile(code: string): FriendProfile | null {
   const storedNameColor = resolveServerNameColor(code, false);
   const storedNameEffect = resolveServerNameEffect(code, false);
   const storedNameTag = resolveServerNameTag(code, false);
+  const storedBadges = resolveServerBadges(code, false);
 
   if (activeSet && activeSet.size > 0) {
     const clients = Array.from(activeSet).filter((c) => !c.isQuickAccount);
@@ -1453,6 +1682,12 @@ function buildFriendProfile(code: string): FriendProfile | null {
           visibleClients.find((c) => c.roomId !== null) ??
           visibleClients.find((c) => Boolean(c.avatar)) ??
           visibleClients[visibleClients.length - 1];
+        const unlockedBadges =
+          primary.unlockedBadges.length > 0 ? primary.unlockedBadges : storedBadges.unlockedBadges;
+        const equippedBadges = normalizeEquippedBadges(
+          primary.equippedBadges.length > 0 ? primary.equippedBadges : storedBadges.equippedBadges,
+          unlockedBadges
+        );
         return {
           userCode: code,
           nick: primary.nick,
@@ -1465,6 +1700,8 @@ function buildFriendProfile(code: string): FriendProfile | null {
           nameEffect: primary.nameEffect ?? storedNameEffect,
           nameTag: primary.nameTag ?? storedNameTag,
           hasDiscord: primary.hasDiscord || storedHasDiscord,
+          unlockedBadges,
+          equippedBadges,
           online: true,
           currentRoomId: primary.roomId,
           currentGame: primary.currentGame,
@@ -1475,6 +1712,12 @@ function buildFriendProfile(code: string): FriendProfile | null {
 
       const latest =
         clients.find((c) => Boolean(c.avatar)) ?? clients[clients.length - 1];
+      const unlockedBadges =
+        latest.unlockedBadges.length > 0 ? latest.unlockedBadges : storedBadges.unlockedBadges;
+      const equippedBadges = normalizeEquippedBadges(
+        latest.equippedBadges.length > 0 ? latest.equippedBadges : storedBadges.equippedBadges,
+        unlockedBadges
+      );
       return {
         userCode: code,
         nick: latest.nick,
@@ -1487,6 +1730,8 @@ function buildFriendProfile(code: string): FriendProfile | null {
         nameEffect: latest.nameEffect ?? storedNameEffect,
         nameTag: latest.nameTag ?? storedNameTag,
         hasDiscord: latest.hasDiscord || storedHasDiscord,
+        unlockedBadges,
+        equippedBadges,
         online: false,
         currentRoomId: null,
         currentGame: null,
@@ -1510,6 +1755,8 @@ function buildFriendProfile(code: string): FriendProfile | null {
       nameEffect: stored.nameEffect ?? storedNameEffect,
       nameTag: stored.nameTag ?? storedNameTag,
       hasDiscord: storedHasDiscord,
+      unlockedBadges: storedBadges.unlockedBadges,
+      equippedBadges: storedBadges.equippedBadges,
       online: false,
       currentRoomId: null,
       currentGame: null,
@@ -1533,6 +1780,8 @@ function buildFriendProfile(code: string): FriendProfile | null {
     nameEffect: discordAcc.nameEffect ?? null,
     nameTag: discordAcc.nameTag ?? null,
     hasDiscord: Boolean(discordAcc.providers.discord?.id),
+    unlockedBadges: storedBadges.unlockedBadges,
+    equippedBadges: storedBadges.equippedBadges,
     online: false,
     currentRoomId: null,
     currentGame: null,
@@ -1645,6 +1894,8 @@ function admitClientToRoom(client: ConnectedClient, room: RoomState) {
     nameEffect: client.nameEffect,
     nameTag: client.nameTag,
     hasDiscord: client.hasDiscord,
+    unlockedBadges: client.unlockedBadges,
+    equippedBadges: client.equippedBadges,
     isHost: room.hostId === client.id,
     isSharingScreen: false,
     isScreenPaused: false,
@@ -2169,6 +2420,11 @@ async function startServer() {
         const storedExisting = userRegistry.get(userCode);
         const initialAvatar =
           sanitizeAvatar(storedExisting?.avatar) ?? sanitizeAvatar(linkedInfo.avatarUrl) ?? null;
+        const initialUnlockedBadges = normalizeBadgeList(storedExisting?.unlockedBadges);
+        const initialEquippedBadges = normalizeEquippedBadges(
+          storedExisting?.equippedBadges,
+          initialUnlockedBadges
+        );
         account = {
           accountId: randomUUID(),
           userCode,
@@ -2183,6 +2439,8 @@ async function startServer() {
           nameColor: storedExisting?.nameColor ?? (storedExisting?.hasRedName ? '#f87171' : null),
           nameEffect: storedExisting?.nameEffect ?? null,
           nameTag: storedExisting?.nameTag ?? null,
+          unlockedBadges: initialUnlockedBadges,
+          equippedBadges: initialEquippedBadges,
           friendCodes: [],
           providers: {
             discord: linkedInfo,
@@ -2204,6 +2462,8 @@ async function startServer() {
           nameColor: account.nameColor ?? null,
           nameEffect: account.nameEffect ?? null,
           nameTag: account.nameTag ?? null,
+          unlockedBadges: initialUnlockedBadges,
+          equippedBadges: initialEquippedBadges,
           lastSeen: Date.now(),
         });
         scheduleSaveUsersToDisk();
@@ -2477,6 +2737,7 @@ async function startServer() {
   });
 
   app.put('/api/account/sync', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     if (!checkRateLimit(`account-sync:${getRequestClientIp(req)}`, 60, 60_000)) {
       res.status(429).json({ error: 'Muitas tentativas. Aguarde um instante.' });
       return;
@@ -2506,6 +2767,12 @@ async function startServer() {
       nameEffect?: unknown;
       appearOffline?: unknown;
       friendCodes?: unknown;
+      unlockedBadges?: unknown;
+      equippedBadges?: unknown;
+      preferredTheme?: unknown;
+      customThemes?: unknown;
+      preferredLanguage?: unknown;
+      appSettings?: unknown;
     };
 
     if (
@@ -2558,6 +2825,32 @@ async function startServer() {
       account.friendCodes = cleanedCodes;
     }
 
+    if (body.unlockedBadges !== undefined || body.equippedBadges !== undefined) {
+      const mergedBadges = resolveServerBadges(
+        account.userCode,
+        false,
+        body.unlockedBadges,
+        body.equippedBadges !== undefined ? body.equippedBadges : account.equippedBadges
+      );
+      account.unlockedBadges = mergedBadges.unlockedBadges;
+      account.equippedBadges = mergedBadges.equippedBadges;
+    }
+    if (body.customThemes !== undefined) {
+      account.customThemes = sanitizeCustomThemesList(body.customThemes);
+    }
+    if (body.preferredTheme !== undefined) {
+      account.preferredTheme = sanitizePreferredTheme(
+        body.preferredTheme,
+        account.customThemes ?? []
+      );
+    }
+    if (body.preferredLanguage !== undefined) {
+      account.preferredLanguage = sanitizePreferredLanguage(body.preferredLanguage);
+    }
+    if (body.appSettings !== undefined) {
+      account.appSettings = sanitizeAppSettingsPayload(body.appSettings);
+    }
+
     account.updatedAt = Date.now();
     userRegistry.set(account.userCode, {
       userCode: account.userCode,
@@ -2571,6 +2864,8 @@ async function startServer() {
       nameColor: account.nameColor ?? null,
       nameEffect: account.nameEffect ?? null,
       nameTag: account.nameTag ?? null,
+      unlockedBadges: account.unlockedBadges ?? [],
+      equippedBadges: account.equippedBadges ?? [],
       lastSeen: Date.now(),
     });
     const onlinePeers = onlineByUserCode.get(account.userCode);
@@ -2586,6 +2881,8 @@ async function startServer() {
         peer.hasRedName = Boolean(account.hasRedName);
         peer.nameColor = account.nameColor ?? null;
         peer.nameEffect = account.nameEffect ?? null;
+        peer.unlockedBadges = account.unlockedBadges ?? [];
+        peer.equippedBadges = account.equippedBadges ?? [];
         if (peer.roomId && peer.participant) {
           const peerRoom = rooms.get(peer.roomId);
           if (peerRoom) {
@@ -2599,6 +2896,8 @@ async function startServer() {
               hasRedName: Boolean(account.hasRedName),
               nameColor: account.nameColor ?? null,
               nameEffect: account.nameEffect ?? null,
+              unlockedBadges: peer.unlockedBadges,
+              equippedBadges: peer.equippedBadges,
             };
             broadcastToRoom(peerRoom, {
               type: 'user:updated',
@@ -3364,6 +3663,8 @@ async function startServer() {
       nameEffect: null,
       nameTag: null,
       hasDiscord: false,
+      unlockedBadges: [],
+      equippedBadges: [],
       isQuickAccount: false,
       currentGame: null,
       roomId: null,
@@ -3443,6 +3744,12 @@ async function startServer() {
             : resolveServerNameEffect(userCode, isQuick);
         const nameTag = resolveServerNameTag(userCode, isQuick);
         const hasDiscord = resolveServerDiscordFlag(userCode, isQuick);
+        const resolvedBadges = resolveServerBadges(
+          userCode,
+          isQuick,
+          (parsed.payload as { unlockedBadges?: unknown }).unlockedBadges,
+          (parsed.payload as { equippedBadges?: unknown }).equippedBadges
+        );
         const currentGame = sanitizeGame(parsed.payload.currentGame);
 
         const existingSavedNick = userRegistry.get(userCode)?.nick;
@@ -3468,7 +3775,9 @@ async function startServer() {
           nameEffect,
           nameTag,
           hasDiscord,
-          currentGame
+          currentGame,
+          resolvedBadges.unlockedBadges,
+          resolvedBadges.equippedBadges
         );
         if (!isQuick) {
           notifyFriendsOfProfileUpdate(client.userCode);
@@ -3480,6 +3789,8 @@ async function startServer() {
             nameColor: client.nameColor,
             nameEffect: client.nameEffect,
             canCreateThemes: client.canCreateThemes,
+            unlockedBadges: client.unlockedBadges,
+            equippedBadges: client.equippedBadges,
           },
         });
         if (isQuick) {
@@ -3516,6 +3827,8 @@ async function startServer() {
         client.nameEffect = null;
         client.nameTag = null;
         client.hasDiscord = false;
+        client.unlockedBadges = [];
+        client.equippedBadges = [];
         if (client.participant) {
           client.participant = {
             ...client.participant,
@@ -3528,6 +3841,8 @@ async function startServer() {
             nameEffect: null,
             nameTag: null,
             hasDiscord: false,
+            unlockedBadges: [],
+            equippedBadges: [],
           };
         }
         scheduleSaveUsersToDisk();
@@ -3657,6 +3972,7 @@ async function startServer() {
           fromNameEffect: client.nameEffect,
           fromNameTag: client.nameTag,
           fromHasDiscord: client.hasDiscord,
+          fromEquippedBadges: client.equippedBadges,
           toUserCode: targetCode,
           createdAt: Date.now(),
         };
@@ -3680,6 +3996,10 @@ async function startServer() {
                   fromNameEffect: reqRecord.fromNameEffect ?? null,
                   fromNameTag: reqRecord.fromNameTag ?? null,
                   fromHasDiscord: Boolean(reqRecord.fromHasDiscord),
+                  fromEquippedBadges: normalizeEquippedBadges(
+                    reqRecord.fromEquippedBadges,
+                    reqRecord.fromEquippedBadges
+                  ),
                   createdAt: reqRecord.createdAt,
                 },
               },
@@ -3928,6 +4248,7 @@ async function startServer() {
                 fromNameEffect: client.nameEffect,
                 fromNameTag: client.nameTag,
                 fromHasDiscord: client.hasDiscord,
+                fromEquippedBadges: client.equippedBadges,
                 roomId: reqRoomId,
                 createdAt: Date.now(),
               },
@@ -4011,6 +4332,12 @@ async function startServer() {
             : resolveServerNameEffect(effectiveUserCode || '', isQuick);
         const nameTag = resolveServerNameTag(effectiveUserCode || '', isQuick);
         const hasDiscord = resolveServerDiscordFlag(effectiveUserCode || '', isQuick);
+        const resolvedBadges = resolveServerBadges(
+          effectiveUserCode || '',
+          isQuick,
+          (parsed.payload as { unlockedBadges?: unknown }).unlockedBadges,
+          (parsed.payload as { equippedBadges?: unknown }).equippedBadges
+        );
         const currentGame = sanitizeGame(parsed.payload.currentGame);
         const joinSource =
           parsed.payload.joinSource === 'friends'
@@ -4066,7 +4393,9 @@ async function startServer() {
             nameEffect,
             nameTag,
             hasDiscord,
-            currentGame
+            currentGame,
+            resolvedBadges.unlockedBadges,
+            resolvedBadges.equippedBadges
           );
         } else {
           client.nick = nick;
@@ -4081,6 +4410,8 @@ async function startServer() {
           client.nameEffect = nameEffect;
           client.nameTag = nameTag;
           client.hasDiscord = hasDiscord;
+          client.unlockedBadges = resolvedBadges.unlockedBadges;
+          client.equippedBadges = resolvedBadges.equippedBadges;
           client.currentGame = currentGame;
         }
 
@@ -4153,6 +4484,7 @@ async function startServer() {
             nameEffect: client.nameEffect,
             nameTag: client.nameTag,
             hasDiscord: client.hasDiscord,
+            equippedBadges: client.equippedBadges,
             createdAt: Date.now(),
           };
           client.pendingRoomId = roomId;
@@ -4747,6 +5079,12 @@ async function startServer() {
         const nextRedName = nextNameColor === '#f87171';
         const nextNameTag = resolveServerNameTag(client.userCode || '', client.isQuickAccount);
         const nextDiscord = resolveServerDiscordFlag(client.userCode || '', client.isQuickAccount);
+        const nextBadges = resolveServerBadges(
+          client.userCode || '',
+          client.isQuickAccount,
+          (parsed.payload as { unlockedBadges?: unknown }).unlockedBadges,
+          (parsed.payload as { equippedBadges?: unknown }).equippedBadges
+        );
 
         client.nick = nextNick;
         client.avatar = nextAvatar;
@@ -4758,6 +5096,8 @@ async function startServer() {
         client.nameEffect = nextNameEffect;
         client.nameTag = nextNameTag;
         client.hasDiscord = nextDiscord;
+        client.unlockedBadges = nextBadges.unlockedBadges;
+        client.equippedBadges = nextBadges.equippedBadges;
 
         if (client.userCode) {
           const existingStored = userRegistry.get(client.userCode);
@@ -4775,6 +5115,8 @@ async function startServer() {
             nameColor: nextNameColor,
             nameEffect: nextNameEffect,
             nameTag: nextNameTag,
+            unlockedBadges: nextBadges.unlockedBadges,
+            equippedBadges: nextBadges.equippedBadges,
             lastSeen: Date.now(),
           });
           scheduleSaveUsersToDisk();
@@ -4788,6 +5130,8 @@ async function startServer() {
             acc.hasRedName = nextRedName;
             acc.nameColor = nextNameColor;
             acc.nameEffect = nextNameEffect;
+            acc.unlockedBadges = nextBadges.unlockedBadges;
+            acc.equippedBadges = nextBadges.equippedBadges;
             acc.updatedAt = Date.now();
             scheduleSaveAccountsToDisk();
           }
@@ -4809,6 +5153,8 @@ async function startServer() {
               nameEffect: nextNameEffect,
               nameTag: nextNameTag,
               hasDiscord: nextDiscord,
+              unlockedBadges: client.unlockedBadges,
+              equippedBadges: client.equippedBadges,
             };
             broadcastToRoom(room, {
               type: 'user:updated',
@@ -4874,6 +5220,7 @@ async function startServer() {
           senderNameEffect: client.participant.nameEffect ?? null,
           senderNameTag: client.participant.nameTag ?? null,
           senderHasDiscord: client.participant.hasDiscord,
+          senderEquippedBadges: client.participant.equippedBadges ?? [],
           text,
           createdAt: Date.now(),
           kind: 'user',

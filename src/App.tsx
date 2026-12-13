@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Info, RefreshCw, X } from 'lucide-react';
+import { Info, X } from 'lucide-react';
+import { ChristmasExperience } from './components/ChristmasExperience';
 import {
   CookieConsentBanner,
   loadCookieConsent,
@@ -21,14 +22,19 @@ import { useGangRoom } from './hooks/useGangRoom';
 import { useI18n } from './i18n/LanguageContext';
 import {
   isCustomThemeId,
+  MAX_EQUIPPED_BADGES,
+  normalizeBadgeList,
+  normalizeEquippedBadges,
   normalizeNameEffect,
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
   type AnyAppTheme,
+  type BadgeId,
   type IncomingScreenRequest,
   type JoinSource,
   type NameEffect,
   type SavedAccountProfile,
+  type SyncedLanguage,
 } from './types/room';
 
 const RoomView = lazy(() =>
@@ -77,8 +83,30 @@ const ENTERED_APP_SESSION_KEY = 'gangrec_entered_app_v1';
 const SKIP_APP_PROMPT_SESSION_KEY = 'gangrec_skip_app_prompt_v1';
 const HIDE_APP_PROMPT_STORAGE_KEY = 'gangrec_hide_app_prompt_v1';
 const APPLIED_BUILD_SESSION_KEY = 'gangrec_applied_build_v1';
+const LAST_SEEN_BUILD_STORAGE_KEY = 'gangrec_last_seen_build_id_v1';
+const BADGES_STORAGE_KEY = 'gangrec_badges_v1';
 const INBOX_SEEN_AT_STORAGE_KEY = 'gangrec_inbox_seen_at_v1';
 const INBOX_CLEARED_AT_STORAGE_KEY = 'gangrec_inbox_cleared_at_v1';
+
+interface SavedBadgeState {
+  unlocked: BadgeId[];
+  equipped: BadgeId[];
+}
+
+function loadSavedBadges(): SavedBadgeState {
+  try {
+    const raw = localStorage.getItem(BADGES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavedBadgeState>;
+      const unlocked = normalizeBadgeList(parsed.unlocked);
+      const equipped = normalizeEquippedBadges(parsed.equipped, unlocked);
+      return { unlocked, equipped };
+    }
+  } catch {
+    // ignore storage read error
+  }
+  return { unlocked: [], equipped: [] };
+}
 
 function loadInboxSeenAt(): number {
   try {
@@ -200,7 +228,14 @@ function isKnownAppRoute(pathname: string): boolean {
 }
 
 export default function App() {
-  const { t, currentOption, partialNoticeDismissed, dismissPartialNotice } = useI18n();
+  const {
+    t,
+    language,
+    setLanguage,
+    currentOption,
+    partialNoticeDismissed,
+    dismissPartialNotice,
+  } = useI18n();
   const {
     theme,
     installedThemes,
@@ -210,15 +245,19 @@ export default function App() {
     uninstallTheme,
     saveCustomTheme,
     deleteCustomTheme,
+    syncThemeState,
   } = useAppTheme();
   const {
     settings: appSettings,
     updateSettings: updateAppSettings,
     applyPerformancePreset,
     resetSettings: resetAppSettings,
+    replaceSettings,
   } = useAppSettings();
   const [userCode, setUserCode] = useState<string>(() => getOrCreatePermanentUserCode());
   const [profile, setProfile] = useState<SavedProfile>(() => loadSavedProfile());
+  const [badgeState, setBadgeState] = useState<SavedBadgeState>(() => loadSavedBadges());
+  const [santaBurstCount, setSantaBurstCount] = useState<number>(0);
   const [appearOffline, setAppearOffline] = useState<boolean>(() => loadAppearOffline());
   const [isAppOwner, setIsAppOwner] = useState<boolean>(() => loadAppOwner());
   const [currentGame, setCurrentGame] = useState<string | null>(() => loadCurrentGame());
@@ -374,6 +413,8 @@ export default function App() {
       ? sanitizeHexColor(profile.nameColor)
       : sanitizePublicNameColor(profile.nameColor);
   const effectiveNameEffect: NameEffect = isQuickAccount ? 'none' : profile.nameEffect;
+  const effectiveUnlockedBadges: BadgeId[] = isQuickAccount ? [] : badgeState.unlocked;
+  const effectiveEquippedBadges: BadgeId[] = isQuickAccount ? [] : badgeState.equipped;
 
   const handleSyncSelfNameStyle = useCallback(
     (nextColor: string | null, nextEffect: NameEffect | null) => {
@@ -402,6 +443,32 @@ export default function App() {
     [effectiveIsAppOwner, isQuickAccount]
   );
 
+  const handleSyncSelfBadges = useCallback(
+    (nextUnlocked: BadgeId[], nextEquipped: BadgeId[]) => {
+      if (isQuickAccount) return;
+      const cleanUnlocked = normalizeBadgeList(nextUnlocked);
+      const cleanEquipped = normalizeEquippedBadges(nextEquipped, cleanUnlocked);
+      setBadgeState((prev) => {
+        if (
+          prev.unlocked.length === cleanUnlocked.length &&
+          prev.unlocked.every((b, idx) => b === cleanUnlocked[idx]) &&
+          prev.equipped.length === cleanEquipped.length &&
+          prev.equipped.every((b, idx) => b === cleanEquipped[idx])
+        ) {
+          return prev;
+        }
+        const updated = { unlocked: cleanUnlocked, equipped: cleanEquipped };
+        try {
+          localStorage.setItem(BADGES_STORAGE_KEY, JSON.stringify(updated));
+        } catch {
+          // ignore
+        }
+        return updated;
+      });
+    },
+    [isQuickAccount]
+  );
+
   const roomState = useGangRoom({
     roomId: activeRoomId,
     joinSource,
@@ -419,6 +486,8 @@ export default function App() {
     currentGame,
     nameColor: effectiveNameColor,
     nameEffect: effectiveNameEffect,
+    unlockedBadges: effectiveUnlockedBadges,
+    equippedBadges: effectiveEquippedBadges,
     defaultScreenQuality: appSettings.defaultScreenQuality,
     performanceMode: appSettings.performanceMode,
     screenFocus: appSettings.screenFocus,
@@ -435,11 +504,112 @@ export default function App() {
     micAutoGainControl: appSettings.micAutoGainControl,
     screenAudioEchoGuard: appSettings.screenAudioEchoGuard,
     onSyncSelfNameStyle: handleSyncSelfNameStyle,
+    onSyncSelfBadges: handleSyncSelfBadges,
     onAutoSetGame: handleAutoSetGame,
     onUnlockAppOwner: handleUnlockAppOwner,
     onTriggerJumpscare: handleTriggerJumpscare,
     onKickedFromRoom: handleKickedFromRoom,
   });
+
+  const handleToggleEquipBadge = useCallback(
+    (badgeId: BadgeId) => {
+      if (isQuickAccount) return;
+      if (!badgeState.unlocked.includes(badgeId)) return;
+      const alreadyEquipped = badgeState.equipped.includes(badgeId);
+      let nextEquipped: BadgeId[];
+      if (alreadyEquipped) {
+        nextEquipped = badgeState.equipped.filter((b) => b !== badgeId);
+      } else {
+        if (badgeState.equipped.length >= MAX_EQUIPPED_BADGES) {
+          showNoticeRef.current(t('badges.limitNotice', { max: MAX_EQUIPPED_BADGES }));
+          return;
+        }
+        nextEquipped = [...badgeState.equipped, badgeId];
+      }
+      const nextState: SavedBadgeState = {
+        unlocked: badgeState.unlocked,
+        equipped: nextEquipped,
+      };
+      setBadgeState(nextState);
+      try {
+        localStorage.setItem(BADGES_STORAGE_KEY, JSON.stringify(nextState));
+      } catch {
+        // ignore
+      }
+      roomState.updateProfile(
+        effectiveNick,
+        effectiveAvatar,
+        effectiveBio,
+        effectiveBanner,
+        effectiveNameColor,
+        effectiveNameEffect,
+        nextState.unlocked,
+        nextState.equipped
+      );
+    },
+    [
+      badgeState.equipped,
+      badgeState.unlocked,
+      effectiveAvatar,
+      effectiveBanner,
+      effectiveBio,
+      effectiveNameColor,
+      effectiveNameEffect,
+      effectiveNick,
+      isQuickAccount,
+      roomState,
+      t,
+    ]
+  );
+
+  const handleTriggerSanta = useCallback(() => {
+    installTheme('christmas', true);
+    setSantaBurstCount((prev) => prev + 1);
+    if (isQuickAccount) return;
+
+    const nextUnlocked = normalizeBadgeList([...badgeState.unlocked, 'christmas_santa']);
+    let nextEquipped = [...badgeState.equipped];
+    if (!nextEquipped.includes('christmas_santa') && nextEquipped.length < MAX_EQUIPPED_BADGES) {
+      nextEquipped = [...nextEquipped, 'christmas_santa'];
+    }
+    const cleanEquipped = normalizeEquippedBadges(nextEquipped, nextUnlocked);
+    const nextState: SavedBadgeState = {
+      unlocked: nextUnlocked,
+      equipped: cleanEquipped,
+    };
+    setBadgeState(nextState);
+    try {
+      localStorage.setItem(BADGES_STORAGE_KEY, JSON.stringify(nextState));
+    } catch {
+      // ignore
+    }
+    roomState.updateProfile(
+      effectiveNick,
+      effectiveAvatar,
+      effectiveBio,
+      effectiveBanner,
+      effectiveNameColor,
+      effectiveNameEffect,
+      nextState.unlocked,
+      nextState.equipped
+    );
+  }, [
+    badgeState.equipped,
+    badgeState.unlocked,
+    effectiveAvatar,
+    effectiveBanner,
+    effectiveBio,
+    effectiveNameColor,
+    effectiveNameEffect,
+    effectiveNick,
+    installTheme,
+    isQuickAccount,
+    roomState,
+  ]);
+
+  const handleHighlightChristmasEvent = useCallback(() => {
+    showNoticeRef.current(t('christmas.eventHintNotice'));
+  }, [t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -528,6 +698,12 @@ export default function App() {
   showNoticeRef.current = roomState.showNotice;
   const deleteLocalUserRef = useRef(roomState.deleteLocalUser);
   deleteLocalUserRef.current = roomState.deleteLocalUser;
+  const syncThemeStateRef = useRef(syncThemeState);
+  syncThemeStateRef.current = syncThemeState;
+  const replaceSettingsRef = useRef(replaceSettings);
+  replaceSettingsRef.current = replaceSettings;
+  const setLanguageRef = useRef(setLanguage);
+  setLanguageRef.current = setLanguage;
 
   const handleRestoreAccount = useCallback((saved: SavedAccountProfile) => {
     setIsQuickAccount(false);
@@ -545,15 +721,37 @@ export default function App() {
       nameColor: sanitizedColor,
       nameEffect: sanitizedEffect,
     };
+    const nextUnlocked = normalizeBadgeList(saved.unlockedBadges);
+    const nextEquipped = normalizeEquippedBadges(saved.equippedBadges, nextUnlocked);
+    const nextBadges: SavedBadgeState = {
+      unlocked: nextUnlocked,
+      equipped: nextEquipped,
+    };
     setProfile(nextProfile);
+    setBadgeState(nextBadges);
     setAppearOffline(saved.appearOffline);
     setIsAppOwner(saved.isAppOwner);
     try {
       localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(nextProfile));
+      localStorage.setItem(BADGES_STORAGE_KEY, JSON.stringify(nextBadges));
       localStorage.setItem(APPEAR_OFFLINE_STORAGE_KEY, String(saved.appearOffline));
       localStorage.setItem(APP_OWNER_STORAGE_KEY, String(saved.isAppOwner));
     } catch {
       // ignore
+    }
+    if (saved.preferredTheme || (Array.isArray(saved.customThemes) && saved.customThemes.length > 0)) {
+      syncThemeStateRef.current(saved.preferredTheme ?? undefined, saved.customThemes);
+    }
+    if (
+      saved.preferredLanguage === 'pt-BR' ||
+      saved.preferredLanguage === 'en' ||
+      saved.preferredLanguage === 'es' ||
+      saved.preferredLanguage === 'fr'
+    ) {
+      setLanguageRef.current(saved.preferredLanguage);
+    }
+    if (saved.appSettings) {
+      replaceSettingsRef.current(saved.appSettings);
     }
     replaceFriendCodesRef.current(saved.friendCodes);
   }, []);
@@ -569,6 +767,12 @@ export default function App() {
       isAppOwner,
       nameColor: effectiveNameColor,
       nameEffect: effectiveNameEffect,
+      unlockedBadges: badgeState.unlocked,
+      equippedBadges: badgeState.equipped,
+      preferredTheme: theme,
+      customThemes,
+      preferredLanguage: language as SyncedLanguage,
+      appSettings,
       friendCodes: roomState.friendCodes,
     }),
     [
@@ -581,6 +785,12 @@ export default function App() {
       isAppOwner,
       effectiveNameColor,
       effectiveNameEffect,
+      badgeState.unlocked,
+      badgeState.equipped,
+      theme,
+      customThemes,
+      language,
+      appSettings,
       roomState.friendCodes,
     ]
   );
@@ -659,6 +869,7 @@ export default function App() {
   const handleDeleteLocalData = useCallback(() => {
     try {
       localStorage.removeItem(PROFILE_STORAGE_KEY);
+      localStorage.removeItem(BADGES_STORAGE_KEY);
       localStorage.removeItem(APPEAR_OFFLINE_STORAGE_KEY);
       localStorage.removeItem(APP_OWNER_STORAGE_KEY);
       localStorage.removeItem(CURRENT_GAME_STORAGE_KEY);
@@ -672,6 +883,7 @@ export default function App() {
     const freshCode = getOrCreatePermanentUserCode();
     setUserCode(freshCode);
     setProfile({ nick: '', avatar: null, banner: null, bio: null, nameColor: null, nameEffect: 'none' });
+    setBadgeState({ unlocked: [], equipped: [] });
     setAppearOffline(false);
     setIsAppOwner(false);
     setCurrentGame(null);
@@ -683,6 +895,7 @@ export default function App() {
   const resetSessionAfterAccountExit = useCallback((clearCookieConsent: boolean) => {
     try {
       localStorage.removeItem(PROFILE_STORAGE_KEY);
+      localStorage.removeItem(BADGES_STORAGE_KEY);
       localStorage.removeItem(APPEAR_OFFLINE_STORAGE_KEY);
       localStorage.removeItem(APP_OWNER_STORAGE_KEY);
       localStorage.removeItem(CURRENT_GAME_STORAGE_KEY);
@@ -699,6 +912,7 @@ export default function App() {
     const freshCode = getOrCreatePermanentUserCode();
     setUserCode(freshCode);
     setProfile({ nick: '', avatar: null, banner: null, bio: null, nameColor: null, nameEffect: 'none' });
+    setBadgeState({ unlocked: [], equipped: [] });
     setAppearOffline(false);
     setIsAppOwner(false);
     setCurrentGame(null);
@@ -767,6 +981,7 @@ export default function App() {
       accountAuth.enterGuestMode();
       try {
         localStorage.removeItem(PROFILE_STORAGE_KEY);
+        localStorage.removeItem(BADGES_STORAGE_KEY);
         localStorage.removeItem(APPEAR_OFFLINE_STORAGE_KEY);
         localStorage.removeItem(APP_OWNER_STORAGE_KEY);
         localStorage.removeItem(CURRENT_GAME_STORAGE_KEY);
@@ -778,6 +993,7 @@ export default function App() {
       const freshCode = getOrCreatePermanentUserCode();
       setUserCode(freshCode);
       setProfile({ nick: '', avatar: null, banner: null, bio: null, nameColor: null, nameEffect: 'none' });
+      setBadgeState({ unlocked: [], equipped: [] });
       setAppearOffline(false);
       setIsAppOwner(false);
       setCurrentGame(null);
@@ -1045,6 +1261,7 @@ export default function App() {
           return;
         }
         sessionStorage.setItem(APPLIED_BUILD_SESSION_KEY, targetBuildId);
+        localStorage.setItem(LAST_SEEN_BUILD_STORAGE_KEY, targetBuildId);
       } catch {
         // ignore storage errors
       }
@@ -1084,14 +1301,27 @@ export default function App() {
         const nextBuildId = typeof data?.buildId === 'string' ? data.buildId.trim() : '';
         if (!nextBuildId) return 'up-to-date';
 
-        if (!initialBuildIdRef.current) {
-          initialBuildIdRef.current = nextBuildId;
-          if (!manualTrigger) return 'up-to-date';
+        let lastSeenBuild: string | null = null;
+        try {
+          lastSeenBuild = localStorage.getItem(LAST_SEEN_BUILD_STORAGE_KEY);
+          if (!lastSeenBuild) {
+            localStorage.setItem(LAST_SEEN_BUILD_STORAGE_KEY, nextBuildId);
+            lastSeenBuild = nextBuildId;
+          }
+        } catch {
+          // ignore storage errors
         }
 
-        if (nextBuildId !== initialBuildIdRef.current) {
-          if (!isJoinedInRoomRef.current || manualTrigger) {
-            await performFreshAppUpdate(nextBuildId, manualTrigger);
+        if (!initialBuildIdRef.current) {
+          initialBuildIdRef.current = nextBuildId;
+        }
+
+        const differsFromStored = Boolean(lastSeenBuild && lastSeenBuild !== nextBuildId);
+        const differsFromInitial = nextBuildId !== initialBuildIdRef.current;
+
+        if (differsFromStored || differsFromInitial) {
+          if (manualTrigger) {
+            await performFreshAppUpdate(nextBuildId, true);
             return 'updated';
           }
           setUpdateAvailableBuildId(nextBuildId);
@@ -1112,12 +1342,6 @@ export default function App() {
     },
     [performFreshAppUpdate, purgeServiceWorkerAndCaches]
   );
-
-  useEffect(() => {
-    if (updateAvailableBuildId && !isJoinedInRoom) {
-      void performFreshAppUpdate(updateAvailableBuildId);
-    }
-  }, [isJoinedInRoom, performFreshAppUpdate, updateAvailableBuildId]);
 
   useEffect(() => {
     void checkLiveBuildVersion(false);
@@ -1173,6 +1397,12 @@ export default function App() {
         ? 'room'
         : 'generic';
 
+  const handleRestartToUpdate = useCallback(() => {
+    if (updateAvailableBuildId) {
+      void performFreshAppUpdate(updateAvailableBuildId, true);
+    }
+  }, [performFreshAppUpdate, updateAvailableBuildId]);
+
   if (isNotFoundRoute) {
     return (
       <ErrorScreen
@@ -1195,32 +1425,6 @@ export default function App() {
 
   return (
     <>
-      {updateAvailableBuildId && (
-        <div
-          role="status"
-          className="bg-emerald-950/90 border-b border-emerald-500/35 px-4 py-1.5 text-[11px] text-emerald-100 flex items-center justify-center gap-3 z-50 relative"
-        >
-          <span className="inline-flex items-center gap-1.5 font-medium">
-            <RefreshCw className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>{t('app.updateAvailable')}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => void performFreshAppUpdate(updateAvailableBuildId, true)}
-            className="px-2.5 py-0.5 rounded bg-emerald-500 text-black font-semibold hover:bg-emerald-400 transition-colors shrink-0"
-          >
-            {t('app.updateNow')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setUpdateAvailableBuildId(null)}
-            className="text-emerald-300 hover:text-white p-0.5 rounded transition-colors shrink-0"
-            aria-label={t('common.close')}
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
       {hasEnteredApp && currentOption.isPartial && !partialNoticeDismissed && (
         <div
           role="status"
@@ -1260,6 +1464,11 @@ export default function App() {
               nameEffect={effectiveNameEffect}
               nameTag={effectiveNameTag}
               hasDiscord={effectiveHasDiscord}
+              unlockedBadges={effectiveUnlockedBadges}
+              equippedBadges={effectiveEquippedBadges}
+              onToggleEquipBadge={handleToggleEquipBadge}
+              pendingUpdateBuildId={updateAvailableBuildId}
+              onRestartToUpdate={handleRestartToUpdate}
               isQuickAccount={isQuickAccount}
               currentGame={currentGame}
               serverAppUrl={serverAppUrl}
@@ -1334,6 +1543,9 @@ export default function App() {
               invitedRoomCode={invitedRoomCode}
               theme={effectiveActiveTheme}
               customThemes={customThemes}
+              pendingUpdateBuildId={updateAvailableBuildId}
+              onRestartToUpdate={handleRestartToUpdate}
+              onHighlightChristmasEvent={handleHighlightChristmasEvent}
               onChangeTheme={setTheme}
               onOpenThemesStore={() => setThemesModalOpen(true)}
               onOpenSettings={handleOpenPerformanceSettings}
@@ -1362,6 +1574,9 @@ export default function App() {
               onReopenCookieBanner={() => setCookieConsentMissing(true)}
               theme={effectiveActiveTheme}
               customThemes={customThemes}
+              pendingUpdateBuildId={updateAvailableBuildId}
+              onRestartToUpdate={handleRestartToUpdate}
+              onHighlightChristmasEvent={handleHighlightChristmasEvent}
               onChangeTheme={setTheme}
               onOpenThemesStore={() => setThemesModalOpen(true)}
               onOpenFeedback={() => {
@@ -1385,6 +1600,12 @@ export default function App() {
             nameEffect={effectiveNameEffect}
             nameTag={effectiveNameTag}
             hasDiscord={effectiveHasDiscord}
+            unlockedBadges={effectiveUnlockedBadges}
+            equippedBadges={effectiveEquippedBadges}
+            onToggleEquipBadge={handleToggleEquipBadge}
+            pendingUpdateBuildId={updateAvailableBuildId}
+            onRestartToUpdate={handleRestartToUpdate}
+            onHighlightChristmasEvent={handleHighlightChristmasEvent}
             theme={effectiveActiveTheme}
             customThemes={customThemes}
             onChangeTheme={setTheme}
@@ -1581,6 +1802,13 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      <ChristmasExperience
+        isChristmasTheme={effectiveActiveTheme === 'christmas'}
+        liteVisualMode={appSettings.liteVisualMode}
+        triggerBurstCount={santaBurstCount}
+        onTriggerSanta={handleTriggerSanta}
+      />
 
       <CookieConsentBanner
         visible={cookieConsentMissing}

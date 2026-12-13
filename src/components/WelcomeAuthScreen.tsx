@@ -26,10 +26,12 @@ import {
   type OAuthProvider,
   type SavedAccountProfile,
 } from '../types/room';
+import { AppUpdateBanner } from './AppUpdateBanner';
 import { Avatar } from './Avatar';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import type { LegalTab } from './LegalModal';
 import { OwnerName } from './OwnerName';
+import { PromoBannerCarousel } from './PromoBannerCarousel';
 import { ThemeSwitcher } from './ThemeSwitcher';
 
 interface WelcomeAuthScreenProps {
@@ -56,6 +58,9 @@ interface WelcomeAuthScreenProps {
   onReopenCookieBanner: () => void;
   theme: AnyAppTheme;
   customThemes?: CustomThemeDefinition[];
+  pendingUpdateBuildId?: string | null;
+  onRestartToUpdate?: () => void;
+  onHighlightChristmasEvent?: () => void;
   onChangeTheme: (theme: AnyAppTheme) => void;
   onOpenThemesStore?: () => void;
   onOpenFeedback?: () => void;
@@ -92,6 +97,9 @@ export function WelcomeAuthScreen({
   onReopenCookieBanner,
   theme,
   customThemes = [],
+  pendingUpdateBuildId = null,
+  onRestartToUpdate,
+  onHighlightChristmasEvent,
   onChangeTheme,
   onOpenThemesStore,
   onOpenFeedback,
@@ -263,6 +271,7 @@ export function WelcomeAuthScreen({
                           nameEffect={slot.nameEffect}
                           nameTag={slot.nameTag}
                           hasDiscord={slot.kind === 'discord' || Boolean(slot.providers.discord)}
+                          equippedBadges={slot.equippedBadges}
                           className="text-xs sm:text-sm font-semibold text-white"
                         />
                         {isCurrent && (
@@ -386,7 +395,7 @@ export function WelcomeAuthScreen({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
             {invitedRoomCode && (
               <div className="px-2.5 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
                 {t('prompt.invitePrefix')}{' '}
@@ -410,15 +419,29 @@ export function WelcomeAuthScreen({
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
               >
                 <Settings className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('common.settings')}</span>
+                <span className="hidden sm:inline">{t('common.settings')}</span>
               </button>
             )}
           </div>
         </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-4 py-8">
-        <div className="w-full max-w-md space-y-4">
+      <main className="flex-1 flex flex-col items-center justify-center px-4 py-6 sm:py-8">
+        <div className="w-full max-w-3xl space-y-4">
+          {pendingUpdateBuildId && onRestartToUpdate && (
+            <AppUpdateBanner
+              visible
+              onRestartToUpdate={onRestartToUpdate}
+            />
+          )}
+
+          <PromoBannerCarousel
+            compact
+            isChristmasActive={theme === 'christmas'}
+            onHighlightChristmasEvent={onHighlightChristmasEvent}
+          />
+
+          <div className="w-full max-w-md mx-auto space-y-4">
           {currentOption.isPartial && (
             <div className="px-3 py-2 rounded-md bg-amber-950/30 border border-amber-500/30 text-xs text-amber-200">
               {t('lang.partialNotice')}
@@ -469,6 +492,7 @@ export function WelcomeAuthScreen({
                         nameEffect={account.nameEffect}
                         nameTag={account.nameTag}
                         hasDiscord={Boolean(account.providers.discord)}
+                        equippedBadges={account.equippedBadges}
                         className="text-sm font-semibold text-white"
                       />
                       {account.bio && (
@@ -859,6 +883,7 @@ export function WelcomeAuthScreen({
               </div>
             </div>
           )}
+          </div>
         </div>
       </main>
 

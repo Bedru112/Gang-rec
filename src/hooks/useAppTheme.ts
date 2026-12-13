@@ -437,6 +437,63 @@ export function useAppTheme() {
     []
   );
 
+  const syncThemeState = useCallback(
+    (nextTheme?: AnyAppTheme | null, nextCustomThemes?: CustomThemeDefinition[]) => {
+      let resolvedCustom = customThemes;
+      if (Array.isArray(nextCustomThemes)) {
+        const cleaned: CustomThemeDefinition[] = [];
+        const seen = new Set<string>();
+        for (const item of nextCustomThemes) {
+          const entry = sanitizeCustomThemeEntry(item);
+          if (entry && !seen.has(entry.id)) {
+            seen.add(entry.id);
+            cleaned.push(entry);
+          }
+          if (cleaned.length >= MAX_CUSTOM_THEMES) break;
+        }
+        resolvedCustom = cleaned;
+        setCustomThemes(cleaned);
+        persistCustomThemes(cleaned);
+        setInstalledThemes((prev) => {
+          const base = prev.filter((id) => !isCustomThemeId(id));
+          const updated = Array.from(new Set<AnyAppTheme>([...base, ...cleaned.map((c) => c.id)]));
+          try {
+            localStorage.setItem(INSTALLED_THEMES_STORAGE_KEY, JSON.stringify(updated));
+          } catch {
+            // ignore
+          }
+          return updated;
+        });
+      }
+
+      if (nextTheme) {
+        const validBuiltIn = isValidBuiltInTheme(nextTheme);
+        const validCustom =
+          isCustomThemeId(nextTheme) && resolvedCustom.some((c) => c.id === nextTheme);
+        if (validBuiltIn || validCustom) {
+          setThemeState(nextTheme);
+          applyAppThemeToDocument(nextTheme, resolvedCustom);
+          setInstalledThemes((prev) => {
+            if (prev.includes(nextTheme)) return prev;
+            const updated = [...prev, nextTheme];
+            try {
+              localStorage.setItem(INSTALLED_THEMES_STORAGE_KEY, JSON.stringify(updated));
+            } catch {
+              // ignore
+            }
+            return updated;
+          });
+          try {
+            localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    },
+    [customThemes]
+  );
+
   return {
     theme,
     installedThemes,
@@ -446,5 +503,6 @@ export function useAppTheme() {
     uninstallTheme,
     saveCustomTheme,
     deleteCustomTheme,
+    syncThemeState,
   };
 }

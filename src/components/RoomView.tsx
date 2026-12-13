@@ -40,6 +40,7 @@ import type { ConnectionStatus } from '../hooks/useGangRoom';
 import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import {
   isStylizedNameEffect,
+  type BadgeId,
   type ChatMessage,
   type IncomingJoinRequest,
   type LocalSavedAccountSlot,
@@ -58,6 +59,7 @@ import {
   setCustomInviteBaseUrl,
 } from '../utils/avatar';
 import { useI18n } from '../i18n/LanguageContext';
+import { AppUpdateBanner } from './AppUpdateBanner';
 import { Avatar } from './Avatar';
 import {
   MediaStage,
@@ -83,6 +85,11 @@ interface RoomViewProps {
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
   hasDiscord?: boolean;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
+  onToggleEquipBadge?: (badgeId: BadgeId) => void;
+  pendingUpdateBuildId?: string | null;
+  onRestartToUpdate?: () => void;
   isQuickAccount?: boolean;
   currentGame: string | null;
   serverAppUrl: string;
@@ -232,6 +239,11 @@ export function RoomView({
   nameEffect = 'none',
   nameTag = null,
   hasDiscord = false,
+  unlockedBadges = [],
+  equippedBadges = [],
+  onToggleEquipBadge,
+  pendingUpdateBuildId = null,
+  onRestartToUpdate,
   isQuickAccount = false,
   currentGame,
   serverAppUrl,
@@ -389,6 +401,7 @@ export function RoomView({
   const selfEffectiveNameEffect = selfParticipant?.nameEffect ?? nameEffect;
   const selfEffectiveNameTag = selfParticipant?.nameTag ?? nameTag;
   const selfEffectiveHasDiscord = selfParticipant?.hasDiscord ?? hasDiscord;
+  const selfEffectiveEquippedBadges = selfParticipant?.equippedBadges ?? equippedBadges;
 
   const inviteUrl = useMemo(
     () => buildInviteUrl(roomId, serverAppUrl, customInviteBase),
@@ -688,7 +701,7 @@ export function RoomView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={handleCopyInvite}
@@ -712,26 +725,36 @@ export function RoomView({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
               title={t('room.settingsTitle')}
               aria-label={t('common.settings')}
             >
               <Settings className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t('common.settings')}</span>
+              <span className="hidden md:inline">{t('common.settings')}</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={() => setProfileModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-800 transition-colors whitespace-nowrap"
             title={t('room.profileTitle')}
           >
             <Users className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t('room.profileBtn')}</span>
+            <span className="hidden md:inline">{t('room.profileBtn')}</span>
           </button>
         </div>
       </header>
+
+      {pendingUpdateBuildId && onRestartToUpdate && (
+        <div className="px-3 sm:px-5 pt-2 shrink-0">
+          <AppUpdateBanner
+            visible
+            compact
+            onRestartToUpdate={onRestartToUpdate}
+          />
+        </div>
+      )}
 
       {/* Main Content Area */}
       <div className="flex-1 flex min-h-0 overflow-hidden relative">
@@ -991,8 +1014,8 @@ export function RoomView({
           )}
 
           {/* Bottom Control Bar */}
-          <div className="shrink-0 rounded-lg bg-[#0D0E13] border border-zinc-800 px-3.5 py-2 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
+          <div className="shrink-0 rounded-xl bg-[#0D0E13] border border-zinc-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3.5">
+            <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => selfId && setSelectedProfileParticipantId(selfId)}
@@ -1013,6 +1036,8 @@ export function RoomView({
                       nameEffect={selfEffectiveNameEffect}
                       nameTag={selfEffectiveNameTag}
                       hasDiscord={selfEffectiveHasDiscord}
+                      equippedBadges={!isQuickAccount ? selfEffectiveEquippedBadges : []}
+                      showCallSantaHat={!isQuickAccount}
                     />
                   </div>
                   <div className="flex items-center gap-1 text-[11px] font-mono text-zinc-500">
@@ -1050,7 +1075,7 @@ export function RoomView({
               </button>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap justify-center">
+            <div className="flex items-center gap-2.5 flex-wrap justify-center">
               <select
                 value={screenQuality}
                 onChange={(e) => setScreenQuality(e.target.value as ScreenQualityPreset)}
@@ -1132,6 +1157,8 @@ export function RoomView({
                 <span className="hidden sm:inline">{isCameraOn ? t('room.cameraActive') : t('room.camera')}</span>
               </button>
 
+              <span className="hidden md:block h-5 w-px bg-zinc-800 mx-0.5" aria-hidden="true" />
+
               <button
                 type="button"
                 onClick={() => void toggleMic()}
@@ -1165,7 +1192,7 @@ export function RoomView({
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setSidebarOpen((open) => !open)}
@@ -1341,6 +1368,7 @@ export function RoomView({
                               nameEffect={req.nameEffect}
                               nameTag={req.nameTag}
                               hasDiscord={req.hasDiscord}
+                              equippedBadges={req.equippedBadges}
                               className="text-xs font-medium text-white block"
                             />
                             <div className="text-[10px] font-mono text-zinc-500">
@@ -1408,6 +1436,8 @@ export function RoomView({
                                   nameEffect={p.nameEffect}
                                   nameTag={p.nameTag}
                                   hasDiscord={p.hasDiscord}
+                                  equippedBadges={p.equippedBadges}
+                                  showCallSantaHat
                                   className="text-sm font-medium text-white"
                                 />
                                 {isSelf && (
@@ -1442,7 +1472,7 @@ export function RoomView({
                             </div>
                           </button>
 
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-1.5 shrink-0 opacity-85 hover:opacity-100 transition-opacity">
                             {!isSelf && !p.isSharingScreen && p.userCode && (() => {
                               const until = screenRequestCooldowns?.[normalizedCode] ?? 0;
                               const cooldownSec = until > Date.now() ? Math.max(1, Math.ceil((until - Date.now()) / 1000)) : 0;
@@ -1759,6 +1789,8 @@ export function RoomView({
                                 nameEffect={m.senderNameEffect}
                                 nameTag={m.senderNameTag}
                                 hasDiscord={m.senderHasDiscord}
+                                equippedBadges={m.senderEquippedBadges}
+                                showCallSantaHat
                                 className="text-xs font-semibold text-zinc-200"
                               />
                               <span className="text-[10px] font-mono text-zinc-600 shrink-0">
@@ -1807,6 +1839,9 @@ export function RoomView({
         appearOffline={appearOffline}
         isAppOwner={isAppOwner}
         isQuickAccount={isQuickAccount}
+        unlockedBadges={unlockedBadges}
+        equippedBadges={selfEffectiveEquippedBadges}
+        onToggleEquipBadge={onToggleEquipBadge}
         onClose={() => setProfileModalOpen(false)}
         onSave={handleProfileSave}
         onToggleAppearOffline={onToggleAppearOffline}

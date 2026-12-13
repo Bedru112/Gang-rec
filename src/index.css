@@ -790,15 +790,16 @@ html[data-theme="christmas"] {
   color-scheme: dark;
 }
 html[data-theme="christmas"] body {
-  background-color: #07140d;
+  background-color: #06130c;
   background-image:
-    radial-gradient(circle at 12% 10%, rgba(239, 68, 68, 0.14), transparent 42%),
-    radial-gradient(circle at 88% 18%, rgba(251, 191, 36, 0.12), transparent 44%);
-  color: #fef9c3;
+    radial-gradient(circle at 12% 10%, rgba(220, 38, 38, 0.2), transparent 44%),
+    radial-gradient(circle at 88% 16%, rgba(251, 191, 36, 0.16), transparent 44%),
+    radial-gradient(circle at 50% 90%, rgba(16, 185, 129, 0.12), transparent 50%);
+  color: #fefce8;
 }
 html[data-theme="christmas"] .bg-\[\#070709\],
 html[data-theme="christmas"] .bg-\[\#090A0D\] {
-  background-color: #07140d !important;
+  background-color: #06130c !important;
 }
 html[data-theme="christmas"] .bg-\[\#0A0B0F\],
 html[data-theme="christmas"] .bg-\[\#0B0C10\],
@@ -807,24 +808,24 @@ html[data-theme="christmas"] .bg-\[\#0E1016\],
 html[data-theme="christmas"] .bg-\[\#101116\],
 html[data-theme="christmas"] .bg-\[\#12131A\],
 html[data-theme="christmas"] .bg-\[\#13141D\] {
-  background-color: #0e2217 !important;
+  background-color: #0c2116 !important;
 }
 html[data-theme="christmas"] .bg-zinc-950,
 html[data-theme="christmas"] .bg-zinc-950\/70 {
-  background-color: #091810 !important;
+  background-color: #08180f !important;
 }
 html[data-theme="christmas"] .bg-zinc-900,
 html[data-theme="christmas"] .bg-zinc-900\/90,
 html[data-theme="christmas"] .bg-zinc-900\/80,
 html[data-theme="christmas"] .bg-zinc-900\/70 {
-  background-color: #143222 !important;
+  background-color: #123120 !important;
 }
 html[data-theme="christmas"] .bg-zinc-800 {
-  background-color: #1b422d !important;
+  background-color: #19442d !important;
 }
 html[data-theme="christmas"] .hover\:bg-zinc-800:hover,
 html[data-theme="christmas"] .hover\:bg-zinc-700:hover {
-  background-color: #23543a !important;
+  background-color: #21573a !important;
 }
 html[data-theme="christmas"] .border-zinc-900,
 html[data-theme="christmas"] .border-zinc-800,
@@ -833,18 +834,19 @@ html[data-theme="christmas"] .border-zinc-800\/80,
 html[data-theme="christmas"] .border-zinc-800\/60,
 html[data-theme="christmas"] .border-zinc-800\/50,
 html[data-theme="christmas"] .border-zinc-700 {
-  border-color: rgba(251, 191, 36, 0.3) !important;
+  border-color: rgba(251, 191, 36, 0.34) !important;
 }
 html[data-theme="christmas"] .bg-white.text-black {
-  background-color: #ef4444 !important;
+  background-color: #dc2626 !important;
   color: #ffffff !important;
+  box-shadow: 0 0 18px rgba(220, 38, 38, 0.25);
 }
 html[data-theme="christmas"] .bg-white.text-black:hover {
-  background-color: #f87171 !important;
+  background-color: #ef4444 !important;
 }
 html[data-theme="christmas"] .border-white { border-color: #fbbf24 !important; }
 html[data-theme="christmas"] .accent-white { accent-color: #ef4444; }
-html[data-theme="christmas"] .text-zinc-400 { color: #bbf7d0 !important; }
+html[data-theme="christmas"] .text-zinc-400 { color: #d1fae5 !important; }
 html[data-theme="christmas"] .text-zinc-500,
 html[data-theme="christmas"] .text-zinc-600 { color: #86efac !important; }
 
@@ -2790,5 +2792,83 @@ html.gang-perf-lite .gang-rainbow-fire-name {
 /* Isolate video stage paint/layout so high-FPS streams don't force sidebar repaints */
 .gang-video-stage {
   contain: layout style paint;
+}
+
+/* =========================================================
+   DECORAÇÕES & ANIMAÇÕES DE NATAL
+   ========================================================= */
+@keyframes gangSnowFall {
+  0% {
+    transform: translate3d(0, -8vh, 0);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.78;
+  }
+  90% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(18px, 106vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes gangHoHoHoPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.84);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0) scale(0.96);
+  }
+}
+
+@keyframes gangLightsTwinkle {
+  0%, 100% {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+.gang-snow-flake {
+  animation-name: gangSnowFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.gang-hohoho-banner {
+  animation: gangHoHoHoPop 3.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gang-christmas-bulb {
+  animation: gangLightsTwinkle 2.2s ease-in-out infinite;
+}
+
+html.gang-perf-lite .gang-snow-layer,
+html.gang-perf-lite .gang-christmas-bulb {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gang-snow-flake,
+  .gang-christmas-bulb,
+  .gang-hohoho-banner {
+    animation: none !important;
+  }
 }
 

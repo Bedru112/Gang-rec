@@ -36,8 +36,8 @@ import {
 interface BetaThemeGrantRow {
   userCode: string;
   nick: string;
-  grantedBy: string | null;
-  grantedAt: number | null;
+  avatar?: string | null;
+  canCreateThemes?: boolean;
 }
 
 interface ThemesModalProps {
@@ -192,10 +192,16 @@ export function ThemesModal({
         headers,
       });
       if (!res.ok) return;
-      const data = (await res.json()) as { grants?: BetaThemeGrantRow[] };
-      if (Array.isArray(data.grants)) {
-        setGrants(data.grants);
-      }
+      const data = (await res.json()) as {
+        users?: BetaThemeGrantRow[];
+        grants?: BetaThemeGrantRow[];
+      };
+      const rows = Array.isArray(data.users)
+        ? data.users
+        : Array.isArray(data.grants)
+          ? data.grants
+          : [];
+      setGrants(rows);
     } catch {
       // ignore
     } finally {
@@ -330,7 +336,13 @@ export function ThemesModal({
         body: JSON.stringify({ targetUserCode: cleanCode, enabled }),
       });
       const data = (await res.json().catch(() => null)) as
-        | { ok?: boolean; error?: string; grants?: BetaThemeGrantRow[]; targetUserCode?: string }
+        | {
+            ok?: boolean;
+            error?: string;
+            userCode?: string;
+            nick?: string;
+            canCreateThemes?: boolean;
+          }
         | null;
       if (!res.ok || !data?.ok) {
         setGrantStatusMsg({
@@ -339,18 +351,31 @@ export function ThemesModal({
         });
         return;
       }
-      if (Array.isArray(data.grants)) {
-        setGrants(data.grants);
-      }
+      const resolvedCode = data.userCode || cleanCode;
+      setGrants((prev) => {
+        if (enabled) {
+          const without = prev.filter((item) => item.userCode !== resolvedCode);
+          return [
+            {
+              userCode: resolvedCode,
+              nick: data.nick || resolvedCode,
+              canCreateThemes: true,
+            },
+            ...without,
+          ];
+        }
+        return prev.filter((item) => item.userCode !== resolvedCode);
+      });
       if (enabled) {
         setGrantCodeInput('');
       }
       setGrantStatusMsg({
         type: 'success',
         text: enabled
-          ? t('themes.devGrantedSuccess', { code: data.targetUserCode || cleanCode })
-          : t('themes.devRevokedSuccess', { code: data.targetUserCode || cleanCode }),
+          ? t('themes.devGrantedSuccess', { code: resolvedCode })
+          : t('themes.devRevokedSuccess', { code: resolvedCode }),
       });
+      void fetchBetaGrants();
     } catch {
       setGrantStatusMsg({
         type: 'error',

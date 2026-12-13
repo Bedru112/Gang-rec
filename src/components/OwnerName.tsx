@@ -1,7 +1,10 @@
+import { BADGE_CATALOG, BadgeGlyph, SantaHatIcon, type BadgeLanguage } from '../data/badgesCatalog';
 import { useI18n } from '../i18n/LanguageContext';
 import {
   isStylizedNameEffect,
+  normalizeEquippedBadges,
   normalizeNameEffect,
+  type BadgeId,
   type NameEffect,
 } from '../types/room';
 import { sanitizeHexColor } from '../utils/avatar';
@@ -66,6 +69,8 @@ interface OwnerNameProps {
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
   hasDiscord?: boolean;
+  equippedBadges?: BadgeId[] | null;
+  showCallSantaHat?: boolean;
   className?: string;
 }
 
@@ -95,27 +100,43 @@ export function OwnerName({
   nameEffect = 'none',
   nameTag = null,
   hasDiscord = false,
+  equippedBadges = null,
+  showCallSantaHat = false,
   className = '',
 }: OwnerNameProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const badgeLang: BadgeLanguage =
+    language === 'en' || language === 'es' || language === 'fr' ? language : 'pt-BR';
   const customHex = sanitizeHexColor(nameColor) ?? (hasRedName ? '#f87171' : null);
   const resolvedEffect = normalizeNameEffect(nameEffect);
   const effectiveHex = customHex ?? (isAppOwner ? '#c084fc' : null);
   const cleanTag = typeof nameTag === 'string' && nameTag.trim() ? nameTag.trim().slice(0, 12) : null;
   const showCustomTag = Boolean(cleanTag && !(isAppOwner && cleanTag.toUpperCase() === 'ADM'));
+  const resolvedBadges = normalizeEquippedBadges(
+    equippedBadges ?? undefined,
+    equippedBadges ?? undefined
+  );
+  const hasSantaHatBadge = resolvedBadges.includes('christmas_santa');
+  const trailingBadges =
+    showCallSantaHat && hasSantaHatBadge
+      ? resolvedBadges.filter((id) => id !== 'christmas_santa')
+      : resolvedBadges;
 
   const isStylized = isStylizedNameEffect(resolvedEffect);
   const effectClassName = getNameEffectClassName(resolvedEffect);
   const isGlowing = resolvedEffect === 'glow';
 
+  const glowShadowColor = effectiveHex ?? '#ffffff';
   const nameStyle = isStylized
     ? undefined
-    : effectiveHex
+    : effectiveHex || isGlowing
       ? {
-          color: effectiveHex,
-          ...(isGlowing ? { textShadow: `0 0 10px ${effectiveHex}88` } : {}),
+          ...(effectiveHex ? { color: effectiveHex } : {}),
+          textShadow: isGlowing
+            ? `0 0 6px ${glowShadowColor}, 0 0 14px ${glowShadowColor}cc, 0 0 22px ${glowShadowColor}66`
+            : 'none',
         }
-      : undefined;
+      : { textShadow: 'none' as const };
 
   const tagStyle =
     !isStylized && effectiveHex
@@ -128,6 +149,14 @@ export function OwnerName({
 
   const content = (
     <>
+      {showCallSantaHat && hasSantaHatBadge && (
+        <span
+          title={BADGE_CATALOG.christmas_santa.title[badgeLang]}
+          className="inline-flex items-center shrink-0 -mt-0.5"
+        >
+          <SantaHatIcon size={15} tilted />
+        </span>
+      )}
       <span
         className={`truncate ${
           isStylized
@@ -162,6 +191,18 @@ export function OwnerName({
         </span>
       )}
       {hasDiscord && <DiscordLogoBadge label={t('owner.loggedWithDiscord')} />}
+      {trailingBadges.map((badgeId) => {
+        const def = BADGE_CATALOG[badgeId];
+        return (
+          <span
+            key={badgeId}
+            title={def.title[badgeLang]}
+            className="inline-flex items-center shrink-0"
+          >
+            <BadgeGlyph badgeId={badgeId} size={14} />
+          </span>
+        );
+      })}
     </>
   );
 

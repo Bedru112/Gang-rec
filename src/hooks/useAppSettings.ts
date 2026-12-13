@@ -243,6 +243,98 @@ export function useAppSettings() {
     });
   }, []);
 
+  const replaceSettings = useCallback((incoming: Partial<AppSettings> | null | undefined) => {
+    if (!incoming || typeof incoming !== 'object') return;
+    setSettings((prev) => {
+      const rawBitrate = Number(incoming.screenBitrateKbps);
+      const screenBitrateKbps =
+        incoming.screenBitrateKbps !== undefined
+          ? Number.isFinite(rawBitrate) && rawBitrate >= 400 && rawBitrate <= 8000
+            ? Math.round(rawBitrate)
+            : 0
+          : prev.screenBitrateKbps;
+      return {
+        performanceMode: VALID_MODES.includes(incoming.performanceMode as PerformanceMode)
+          ? (incoming.performanceMode as PerformanceMode)
+          : prev.performanceMode,
+        defaultScreenQuality: VALID_QUALITIES.includes(
+          incoming.defaultScreenQuality as ScreenQualityPreset
+        )
+          ? (incoming.defaultScreenQuality as ScreenQualityPreset)
+          : prev.defaultScreenQuality,
+        screenFocus: VALID_FOCUS.includes(incoming.screenFocus as ScreenFocusMode)
+          ? (incoming.screenFocus as ScreenFocusMode)
+          : prev.screenFocus,
+        preferredCodec: VALID_CODECS.includes(incoming.preferredCodec as VideoCodecPreference)
+          ? (incoming.preferredCodec as VideoCodecPreference)
+          : prev.preferredCodec,
+        screenBitrateKbps,
+        screenFramerateCap: VALID_FPS_CAPS.includes(
+          incoming.screenFramerateCap as AppSettings['screenFramerateCap']
+        )
+          ? (incoming.screenFramerateCap as AppSettings['screenFramerateCap'])
+          : prev.screenFramerateCap,
+        screenResolutionScale: VALID_SCALES.includes(
+          incoming.screenResolutionScale as AppSettings['screenResolutionScale']
+        )
+          ? (incoming.screenResolutionScale as AppSettings['screenResolutionScale'])
+          : prev.screenResolutionScale,
+        adaptiveBitrateEnabled:
+          typeof incoming.adaptiveBitrateEnabled === 'boolean'
+            ? incoming.adaptiveBitrateEnabled
+            : prev.adaptiveBitrateEnabled,
+        autoDetectGame:
+          typeof incoming.autoDetectGame === 'boolean'
+            ? incoming.autoDetectGame
+            : prev.autoDetectGame,
+        hideSelfPreview:
+          typeof incoming.hideSelfPreview === 'boolean'
+            ? incoming.hideSelfPreview
+            : prev.hideSelfPreview,
+        liteVisualMode:
+          typeof incoming.liteVisualMode === 'boolean'
+            ? incoming.liteVisualMode
+            : prev.liteVisualMode,
+        micGainPercent:
+          incoming.micGainPercent !== undefined
+            ? clampNumber(incoming.micGainPercent, 0, 200, prev.micGainPercent)
+            : prev.micGainPercent,
+        micDeviceId:
+          typeof incoming.micDeviceId === 'string' && incoming.micDeviceId.trim()
+            ? incoming.micDeviceId.trim()
+            : prev.micDeviceId,
+        micNoiseSuppression:
+          typeof incoming.micNoiseSuppression === 'boolean'
+            ? incoming.micNoiseSuppression
+            : prev.micNoiseSuppression,
+        micEchoCancellation:
+          typeof incoming.micEchoCancellation === 'boolean'
+            ? incoming.micEchoCancellation
+            : prev.micEchoCancellation,
+        micAutoGainControl:
+          typeof incoming.micAutoGainControl === 'boolean'
+            ? incoming.micAutoGainControl
+            : prev.micAutoGainControl,
+        screenAudioEchoGuard:
+          typeof incoming.screenAudioEchoGuard === 'boolean'
+            ? incoming.screenAudioEchoGuard
+            : prev.screenAudioEchoGuard,
+        defaultScreenVolumePercent:
+          incoming.defaultScreenVolumePercent !== undefined
+            ? clampNumber(incoming.defaultScreenVolumePercent, 0, 100, prev.defaultScreenVolumePercent)
+            : prev.defaultScreenVolumePercent,
+        sfxVolumePercent:
+          incoming.sfxVolumePercent !== undefined
+            ? clampNumber(incoming.sfxVolumePercent, 0, 100, prev.sfxVolumePercent)
+            : prev.sfxVolumePercent,
+        soundEffectsEnabled:
+          typeof incoming.soundEffectsEnabled === 'boolean'
+            ? incoming.soundEffectsEnabled
+            : prev.soundEffectsEnabled,
+      };
+    });
+  }, []);
+
   const resetSettings = useCallback(() => {
     setSettings(DEFAULT_APP_SETTINGS);
   }, []);
@@ -251,6 +343,7 @@ export function useAppSettings() {
     settings,
     updateSettings,
     applyPerformancePreset,
+    replaceSettings,
     resetSettings,
   };
 }

@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
+import { SantaHatIcon } from '../data/badgesCatalog';
 import type {
   FriendProfile,
   IncomingFriendRequest,
@@ -23,6 +24,7 @@ import type {
 } from '../types/room';
 import { normalizeUserCode } from '../utils/avatar';
 import { Avatar } from './Avatar';
+import { BadgeCollectionSection } from './BadgeCollectionSection';
 import { OwnerName } from './OwnerName';
 
 interface TopLeftFriendBarProps {
@@ -58,6 +60,7 @@ export function TopLeftFriendBar({
   const [codeInput, setCodeInput] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [copiedSelf, setCopiedSelf] = useState(false);
+  const [selectedFriendCode, setSelectedFriendCode] = useState<string | null>(null);
 
   if (isQuickAccount) {
     return (
@@ -214,7 +217,15 @@ export function TopLeftFriendBar({
                   key={friend.userCode}
                   className="p-3 flex items-center justify-between gap-3 hover:bg-zinc-900/50 transition-colors"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedFriendCode((prev) =>
+                        prev === friend.userCode ? null : friend.userCode
+                      )
+                    }
+                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group/friend"
+                  >
                     <Avatar src={friend.avatar} nick={friend.nick} size="sm" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
@@ -226,7 +237,8 @@ export function TopLeftFriendBar({
                           nameEffect={friend.nameEffect}
                           nameTag={friend.nameTag}
                           hasDiscord={friend.hasDiscord}
-                          className="text-sm font-medium text-white"
+                          equippedBadges={friend.equippedBadges}
+                          className="text-sm font-medium text-white group-hover/friend:underline"
                         />
                         <span
                           className={`text-[11px] shrink-0 ${
@@ -256,7 +268,7 @@ export function TopLeftFriendBar({
                         </p>
                       )}
                     </div>
-                  </div>
+                  </button>
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     {friend.online && onRequestFriendScreen && !friend.isSharingScreen && (() => {
@@ -334,6 +346,57 @@ export function TopLeftFriendBar({
               ))
             )}
           </div>
+
+          {(() => {
+            const inspectedFriend = selectedFriendCode
+              ? friends.find((f) => f.userCode === selectedFriendCode) ?? null
+              : null;
+            if (!inspectedFriend) return null;
+            return (
+              <div className="border-t border-zinc-800 bg-[#090A0E] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="relative shrink-0">
+                      <Avatar src={inspectedFriend.avatar} nick={inspectedFriend.nick} size="sm" />
+                      {inspectedFriend.equippedBadges?.includes('christmas_santa') && (
+                        <span className="pointer-events-none absolute -top-2 -right-1.5">
+                          <SantaHatIcon size={16} tilted />
+                        </span>
+                      )}
+                    </div>
+                    <OwnerName
+                      nick={inspectedFriend.nick}
+                      isAppOwner={inspectedFriend.isAppOwner}
+                      hasRedName={inspectedFriend.hasRedName}
+                      nameColor={inspectedFriend.nameColor}
+                      nameEffect={inspectedFriend.nameEffect}
+                      nameTag={inspectedFriend.nameTag}
+                      hasDiscord={inspectedFriend.hasDiscord}
+                      equippedBadges={inspectedFriend.equippedBadges}
+                      className="text-xs font-semibold text-white"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFriendCode(null)}
+                    className="p-1 rounded text-zinc-400 hover:text-white hover:bg-zinc-800"
+                    aria-label={t('common.close')}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {inspectedFriend.bio && (
+                  <p className="text-[11px] text-zinc-300 leading-snug">{inspectedFriend.bio}</p>
+                )}
+                <BadgeCollectionSection
+                  unlockedBadges={inspectedFriend.unlockedBadges ?? []}
+                  equippedBadges={inspectedFriend.equippedBadges ?? []}
+                  interactive={false}
+                  compact
+                />
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>
@@ -400,6 +463,7 @@ export function IncomingNotificationsStack({
                   nameEffect={req.fromNameEffect}
                   nameTag={req.fromNameTag}
                   hasDiscord={req.fromHasDiscord}
+                  equippedBadges={req.fromEquippedBadges}
                 />{' '}
                 {t('notif.requestedYourScreen')}
               </div>
@@ -455,6 +519,7 @@ export function IncomingNotificationsStack({
                   nameEffect={req.nameEffect}
                   nameTag={req.nameTag}
                   hasDiscord={req.hasDiscord}
+                  equippedBadges={req.equippedBadges}
                 />
               </div>
               <div className="text-[11px] font-mono text-zinc-400">
@@ -501,6 +566,7 @@ export function IncomingNotificationsStack({
                   nameEffect={req.fromNameEffect}
                   nameTag={req.fromNameTag}
                   hasDiscord={req.fromHasDiscord}
+                  equippedBadges={req.fromEquippedBadges}
                 />
               </div>
               <p className="text-[11px] font-mono text-zinc-500">

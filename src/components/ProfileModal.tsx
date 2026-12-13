@@ -4,6 +4,7 @@ import type { OAuthSetupPrompt } from '../hooks/useAccountAuth';
 import {
   isStylizedNameEffect,
   normalizeNameEffect,
+  type BadgeId,
   type LocalSavedAccountSlot,
   type NameEffect,
   type OAuthProvider,
@@ -12,6 +13,7 @@ import {
 import { useI18n } from '../i18n/LanguageContext';
 import { AccountSyncSection } from './AccountSyncSection';
 import { Avatar } from './Avatar';
+import { BadgeCollectionSection } from './BadgeCollectionSection';
 import { NameEffectPicker } from './NameEffectPicker';
 import { getNameEffectClassName } from './OwnerName';
 import {
@@ -56,6 +58,9 @@ interface ProfileModalProps {
   appearOffline: boolean;
   isAppOwner?: boolean;
   isQuickAccount?: boolean;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
+  onToggleEquipBadge?: (badgeId: BadgeId) => void;
   onClose: () => void;
   onSave: (
     nick: string,
@@ -81,6 +86,9 @@ export function ProfileModal({
   appearOffline,
   isAppOwner = false,
   isQuickAccount = false,
+  unlockedBadges = [],
+  equippedBadges = [],
+  onToggleEquipBadge,
   onClose,
   onSave,
   onToggleAppearOffline,
@@ -416,13 +424,15 @@ export function ProfileModal({
                       style={
                         isStylizedNameEffect(draftEffect)
                           ? undefined
-                          : colorEnabled
+                          : colorEnabled || draftEffect === 'glow'
                             ? {
-                                color: draftColor,
+                                ...(colorEnabled ? { color: draftColor } : {}),
                                 textShadow:
-                                  draftEffect === 'glow' ? `0 0 10px ${draftColor}` : undefined,
+                                  draftEffect === 'glow'
+                                    ? `0 0 6px ${colorEnabled ? draftColor : '#ffffff'}, 0 0 14px ${colorEnabled ? draftColor : '#ffffff'}cc`
+                                    : 'none',
                               }
-                            : undefined
+                            : { textShadow: 'none' }
                       }
                     >
                       {nick.trim() || t('common.guest')}
@@ -489,6 +499,14 @@ export function ProfileModal({
 
                   <NameEffectPicker value={draftEffect} onChange={setDraftEffect} />
                 </div>
+
+                <BadgeCollectionSection
+                  unlockedBadges={unlockedBadges}
+                  equippedBadges={equippedBadges}
+                  interactive={Boolean(onToggleEquipBadge)}
+                  onToggleEquip={onToggleEquipBadge}
+                  compact
+                />
               </>
             )}
 

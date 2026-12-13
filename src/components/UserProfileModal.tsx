@@ -32,8 +32,10 @@ import {
   sanitizeHexColor,
   sanitizePublicNameColor,
 } from '../utils/avatar';
+import { SantaHatIcon } from '../data/badgesCatalog';
 import { useI18n } from '../i18n/LanguageContext';
 import { Avatar } from './Avatar';
+import { BadgeCollectionSection } from './BadgeCollectionSection';
 import { getNameEffectDisplayLabel, NameEffectPicker } from './NameEffectPicker';
 import { OwnerName } from './OwnerName';
 
@@ -173,8 +175,16 @@ export function UserProfileModal({
         <div className="px-5 pb-5 space-y-4">
           {/* Avatar + Top Right Action */}
           <div className="flex items-end justify-between gap-3 -mt-10 relative z-10">
-            <div className="rounded-full p-1 bg-[#0D0E13] ring-2 ring-zinc-800 shadow-xl">
+            <div className="relative rounded-full p-1 bg-[#0D0E13] ring-2 ring-zinc-800 shadow-xl">
               <Avatar src={participant.avatar} nick={participant.nick} size="xl" />
+              {participant.equippedBadges?.includes('christmas_santa') && (
+                <span
+                  className="pointer-events-none absolute -top-2.5 -right-1.5 drop-shadow-md"
+                  aria-hidden="true"
+                >
+                  <SantaHatIcon size={28} tilted />
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2 pb-1">
@@ -212,6 +222,7 @@ export function UserProfileModal({
                   nameEffect={participant.nameEffect}
                   nameTag={participant.nameTag}
                   hasDiscord={participant.hasDiscord}
+                  equippedBadges={participant.equippedBadges}
                 />
               </h2>
 
@@ -257,6 +268,15 @@ export function UserProfileModal({
                 <p className="text-zinc-500 italic">{t('userModal.noBio')}</p>
               )}
             </div>
+
+            {participant.nick !== QUICK_ACCOUNT_NICK && (
+              <BadgeCollectionSection
+                unlockedBadges={participant.unlockedBadges ?? []}
+                equippedBadges={participant.equippedBadges ?? []}
+                interactive={false}
+                compact
+              />
+            )}
           </div>
 
           {/* Actions for Other Users */}
@@ -414,6 +434,7 @@ export function UserProfileModal({
                   nameColor={colorEnabled ? draftColor : null}
                   nameEffect={draftEffect}
                   nameTag={canEditTag ? draftTag.trim() || null : participant.nameTag ?? null}
+                  equippedBadges={participant.equippedBadges}
                   className="text-xs max-w-[140px]"
                 />
               </div>

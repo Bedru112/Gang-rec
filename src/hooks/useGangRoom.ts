@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   SCREEN_REACTION_EMOJIS,
+  normalizeBadgeList,
+  normalizeEquippedBadges,
+  type BadgeId,
   type ChatMessage,
   type ClientToServerMessage,
   type FriendProfile,
@@ -257,6 +260,8 @@ interface UseGangRoomOptions {
   currentGame: string | null;
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
+  unlockedBadges?: BadgeId[];
+  equippedBadges?: BadgeId[];
   defaultScreenQuality?: ScreenQualityPreset;
   performanceMode?: PerformanceMode;
   screenFocus?: ScreenFocusMode;
@@ -273,6 +278,7 @@ interface UseGangRoomOptions {
   micAutoGainControl?: boolean;
   screenAudioEchoGuard?: boolean;
   onSyncSelfNameStyle?: (nameColor: string | null, nameEffect: NameEffect | null) => void;
+  onSyncSelfBadges?: (unlockedBadges: BadgeId[], equippedBadges: BadgeId[]) => void;
   onAutoSetGame: (game: string) => void;
   onUnlockAppOwner: () => void;
   onTriggerJumpscare: () => void;
@@ -296,6 +302,8 @@ function areFriendListsEqual(a: FriendProfile[], b: FriendProfile[]): boolean {
       (fa.nameEffect ?? null) !== (fb.nameEffect ?? null) ||
       (fa.nameTag ?? null) !== (fb.nameTag ?? null) ||
       Boolean(fa.hasDiscord) !== Boolean(fb.hasDiscord) ||
+      JSON.stringify(fa.equippedBadges ?? []) !== JSON.stringify(fb.equippedBadges ?? []) ||
+      JSON.stringify(fa.unlockedBadges ?? []) !== JSON.stringify(fb.unlockedBadges ?? []) ||
       fa.online !== fb.online ||
       fa.currentRoomId !== fb.currentRoomId ||
       fa.currentGame !== fb.currentGame ||
@@ -627,6 +635,8 @@ export function useGangRoom({
   currentGame,
   nameColor = null,
   nameEffect = 'none',
+  unlockedBadges = [],
+  equippedBadges = [],
   defaultScreenQuality = '720p30',
   performanceMode = 'balanced',
   screenFocus = 'detail',
@@ -643,6 +653,7 @@ export function useGangRoom({
   micAutoGainControl = true,
   screenAudioEchoGuard = true,
   onSyncSelfNameStyle,
+  onSyncSelfBadges,
   onAutoSetGame,
   onUnlockAppOwner,
   onTriggerJumpscare,
@@ -755,7 +766,10 @@ export function useGangRoom({
   const currentGameRef = useRef(currentGame);
   const nameColorRef = useRef(nameColor);
   const nameEffectRef = useRef(nameEffect);
+  const unlockedBadgesRef = useRef(unlockedBadges);
+  const equippedBadgesRef = useRef(equippedBadges);
   const onSyncSelfNameStyleRef = useRef(onSyncSelfNameStyle);
+  const onSyncSelfBadgesRef = useRef(onSyncSelfBadges);
   const friendCodesRef = useRef(friendCodes);
   const onKickedFromRoomRef = useRef(onKickedFromRoom);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -787,7 +801,10 @@ export function useGangRoom({
   currentGameRef.current = currentGame;
   nameColorRef.current = nameColor;
   nameEffectRef.current = nameEffect;
+  unlockedBadgesRef.current = unlockedBadges;
+  equippedBadgesRef.current = equippedBadges;
   onSyncSelfNameStyleRef.current = onSyncSelfNameStyle;
+  onSyncSelfBadgesRef.current = onSyncSelfBadges;
   friendCodesRef.current = friendCodes;
   onKickedFromRoomRef.current = onKickedFromRoom;
   screenQualityRef.current = screenQuality;
@@ -2378,9 +2395,15 @@ export function useGangRoom({
       nextBio?: string | null,
       nextBanner?: string | null,
       nextNameColor?: string | null,
-      nextNameEffect?: NameEffect | null
+      nextNameEffect?: NameEffect | null,
+      nextUnlockedBadges?: BadgeId[],
+      nextEquippedBadges?: BadgeId[]
     ) => {
       setNickError(null);
+      const resolvedUnlocked =
+        nextUnlockedBadges !== undefined ? nextUnlockedBadges : unlockedBadgesRef.current;
+      const resolvedEquipped =
+        nextEquippedBadges !== undefined ? nextEquippedBadges : equippedBadgesRef.current;
       sendWs({
         type: 'profile:update',
         payload: {
@@ -2390,6 +2413,8 @@ export function useGangRoom({
           bio: nextBio !== undefined ? nextBio : bioRef.current,
           nameColor: nextNameColor !== undefined ? nextNameColor : nameColorRef.current,
           nameEffect: nextNameEffect !== undefined ? nextNameEffect : nameEffectRef.current,
+          unlockedBadges: resolvedUnlocked,
+          equippedBadges: normalizeEquippedBadges(resolvedEquipped, resolvedUnlocked),
         },
       });
     },
@@ -2771,6 +2796,8 @@ export function useGangRoom({
               currentGame: currentGameRef.current,
               nameColor: nameColorRef.current,
               nameEffect: nameEffectRef.current,
+              unlockedBadges: unlockedBadgesRef.current,
+              equippedBadges: equippedBadgesRef.current,
               authToken: authTokenRef.current,
             },
           } satisfies ClientToServerMessage)
@@ -2801,6 +2828,8 @@ export function useGangRoom({
                 currentGame: currentGameRef.current,
                 nameColor: nameColorRef.current,
                 nameEffect: nameEffectRef.current,
+                unlockedBadges: unlockedBadgesRef.current,
+                equippedBadges: equippedBadgesRef.current,
                 joinSource: joinSourceRef.current,
                 isPublic: requestedRoomPublicRef.current,
                 roomTitle: requestedRoomTitleRef.current,
@@ -2990,6 +3019,11 @@ export function useGangRoom({
               msg.payload.nameEffect ?? 'none'
             );
           }
+          if (msg.payload.unlockedBadges !== undefined || msg.payload.equippedBadges !== undefined) {
+            const nextUnlocked = normalizeBadgeList(msg.payload.unlockedBadges);
+            const nextEquipped = normalizeEquippedBadges(msg.payload.equippedBadges, nextUnlocked);
+            onSyncSelfBadgesRef.current?.(nextUnlocked, nextEquipped);
+          }
           return;
         }
 
@@ -3110,6 +3144,11 @@ export function useGangRoom({
               updated.nameColor ?? null,
               updated.nameEffect ?? 'none'
             );
+            if (updated.unlockedBadges !== undefined || updated.equippedBadges !== undefined) {
+              const nextUnlocked = normalizeBadgeList(updated.unlockedBadges);
+              const nextEquipped = normalizeEquippedBadges(updated.equippedBadges, nextUnlocked);
+              onSyncSelfBadgesRef.current?.(nextUnlocked, nextEquipped);
+            }
           } else {
             setRemoteStreamsByPeer((prev) => {
               const streams = prev[updated.id];
@@ -3270,6 +3309,8 @@ export function useGangRoom({
           currentGame: currentGameRef.current,
           nameColor: nameColorRef.current,
           nameEffect: nameEffectRef.current,
+          unlockedBadges: unlockedBadgesRef.current,
+          equippedBadges: equippedBadgesRef.current,
           joinSource: joinSourceRef.current,
           isPublic: requestedRoomPublicRef.current,
           roomTitle: requestedRoomTitleRef.current,
@@ -3342,6 +3383,8 @@ export function useGangRoom({
         currentGame: currentGameRef.current,
         nameColor: nameColorRef.current,
         nameEffect: nameEffectRef.current,
+        unlockedBadges: unlockedBadgesRef.current,
+        equippedBadges: equippedBadgesRef.current,
         authToken,
       },
     });

@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
 import type { AnyAppTheme, CustomThemeDefinition } from '../types/room';
+import { AppUpdateBanner } from './AppUpdateBanner';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { PromoBannerCarousel } from './PromoBannerCarousel';
 import { ThemeSwitcher } from './ThemeSwitcher';
 
 const DESKTOP_RELEASES_URL = 'https://github.com/Bedru112/Gang-rec/releases/tag/exe';
@@ -22,6 +24,9 @@ interface AppDownloadPromptScreenProps {
   invitedRoomCode: string | null;
   theme: AnyAppTheme;
   customThemes?: CustomThemeDefinition[];
+  pendingUpdateBuildId?: string | null;
+  onRestartToUpdate?: () => void;
+  onHighlightChristmasEvent?: () => void;
   onChangeTheme: (theme: AnyAppTheme) => void;
   onOpenThemesStore?: () => void;
   onOpenSettings?: () => void;
@@ -32,6 +37,9 @@ export function AppDownloadPromptScreen({
   invitedRoomCode,
   theme,
   customThemes = [],
+  pendingUpdateBuildId = null,
+  onRestartToUpdate,
+  onHighlightChristmasEvent,
   onChangeTheme,
   onOpenThemesStore,
   onOpenSettings,
@@ -43,8 +51,8 @@ export function AppDownloadPromptScreen({
   return (
     <div className="min-h-screen bg-[#070709] text-zinc-100 flex flex-col">
       <header className="border-b border-zinc-800/80 bg-[#070709]">
-        <div className="max-w-5xl mx-auto px-4 min-h-14 py-2 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 min-h-14 py-2 flex items-center justify-between gap-4 flex-wrap">
+          <div className="flex items-center gap-2.5">
             <img
               src="/assets/aistudio/REC_preview_rev_1_6d6be4fe.png"
               alt="gang rec logo"
@@ -59,7 +67,7 @@ export function AppDownloadPromptScreen({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
             {invitedRoomCode && (
               <div className="px-2.5 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
                 {t('prompt.invitePrefix')}{' '}
@@ -83,22 +91,35 @@ export function AppDownloadPromptScreen({
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
               >
                 <Settings className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('common.settings')}</span>
+                <span className="hidden sm:inline">{t('common.settings')}</span>
               </button>
             )}
           </div>
         </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-4 py-8">
-        <div className="w-full max-w-2xl space-y-3">
+      <main className="flex-1 flex flex-col items-center justify-center px-4 py-6 sm:py-8">
+        <div className="w-full max-w-3xl space-y-4">
+          {pendingUpdateBuildId && onRestartToUpdate && (
+            <AppUpdateBanner
+              visible
+              onRestartToUpdate={onRestartToUpdate}
+            />
+          )}
+
+          <PromoBannerCarousel
+            compact
+            isChristmasActive={theme === 'christmas'}
+            onHighlightChristmasEvent={onHighlightChristmasEvent}
+          />
+
           {currentOption.isPartial && (
             <div className="px-3 py-2 rounded-md bg-amber-950/30 border border-amber-500/30 text-xs text-amber-200">
               {t('lang.partialNotice')}
             </div>
           )}
 
-          <div className="rounded-lg bg-[#0D0E13] border border-zinc-800 overflow-hidden">
+          <div className="max-w-2xl mx-auto rounded-lg bg-[#0D0E13] border border-zinc-800 overflow-hidden">
             <div className="px-5 py-4 border-b border-zinc-800/80">
               <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-white">
                 {t('prompt.title')}
