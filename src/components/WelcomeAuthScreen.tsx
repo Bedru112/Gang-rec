@@ -20,7 +20,8 @@ import { useI18n } from '../i18n/LanguageContext';
 import {
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
-  type AppTheme,
+  type AnyAppTheme,
+  type CustomThemeDefinition,
   type LocalSavedAccountSlot,
   type OAuthProvider,
   type SavedAccountProfile,
@@ -53,8 +54,9 @@ interface WelcomeAuthScreenProps {
   onDismissSetupPrompt: () => void;
   onOpenLegal: (tab: LegalTab) => void;
   onReopenCookieBanner: () => void;
-  theme: AppTheme;
-  onChangeTheme: (theme: AppTheme) => void;
+  theme: AnyAppTheme;
+  customThemes?: CustomThemeDefinition[];
+  onChangeTheme: (theme: AnyAppTheme) => void;
   onOpenThemesStore?: () => void;
   onOpenFeedback?: () => void;
   onOpenSettings?: () => void;
@@ -89,6 +91,7 @@ export function WelcomeAuthScreen({
   onOpenLegal,
   onReopenCookieBanner,
   theme,
+  customThemes = [],
   onChangeTheme,
   onOpenThemesStore,
   onOpenFeedback,
@@ -393,6 +396,7 @@ export function WelcomeAuthScreen({
             <LanguageSwitcher compact />
             <ThemeSwitcher
               theme={theme}
+              customThemes={customThemes}
               onChangeTheme={onChangeTheme}
               onOpenThemesStore={onOpenThemesStore}
               compact={false}

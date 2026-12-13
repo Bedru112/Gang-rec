@@ -8,7 +8,7 @@ import {
   Settings,
 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
-import type { AppTheme } from '../types/room';
+import type { AnyAppTheme, CustomThemeDefinition } from '../types/room';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ThemeSwitcher } from './ThemeSwitcher';
 
@@ -20,8 +20,9 @@ const DESKTOP_PORTABLE_EXE_URL =
 
 interface AppDownloadPromptScreenProps {
   invitedRoomCode: string | null;
-  theme: AppTheme;
-  onChangeTheme: (theme: AppTheme) => void;
+  theme: AnyAppTheme;
+  customThemes?: CustomThemeDefinition[];
+  onChangeTheme: (theme: AnyAppTheme) => void;
   onOpenThemesStore?: () => void;
   onOpenSettings?: () => void;
   onContinueOnWebsite: (dontAskAgain: boolean) => void;
@@ -30,6 +31,7 @@ interface AppDownloadPromptScreenProps {
 export function AppDownloadPromptScreen({
   invitedRoomCode,
   theme,
+  customThemes = [],
   onChangeTheme,
   onOpenThemesStore,
   onOpenSettings,
@@ -67,6 +69,7 @@ export function AppDownloadPromptScreen({
             <LanguageSwitcher compact />
             <ThemeSwitcher
               theme={theme}
+              customThemes={customThemes}
               onChangeTheme={onChangeTheme}
               onOpenThemesStore={onOpenThemesStore}
               compact={false}

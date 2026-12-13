@@ -3,13 +3,15 @@ import {
   BUILTIN_THEME_IDS,
   getLocalizedThemeText,
   getThemeDefinition,
+  THEME_CATALOG,
 } from '../data/themesCatalog';
 import { useI18n, type TranslationKey } from '../i18n/LanguageContext';
-import type { AppTheme } from '../types/room';
+import type { AnyAppTheme, AppTheme, CustomThemeDefinition } from '../types/room';
 
 interface ThemeSwitcherProps {
-  theme: AppTheme;
-  onChangeTheme: (theme: AppTheme) => void;
+  theme: AnyAppTheme;
+  customThemes?: CustomThemeDefinition[];
+  onChangeTheme: (theme: AnyAppTheme) => void;
   onOpenThemesStore?: () => void;
   compact?: boolean;
   layout?: 'horizontal' | 'sidebar';
@@ -27,15 +29,17 @@ const QUICK_OPTIONS: Array<{
 
 export function ThemeSwitcher({
   theme,
+  customThemes = [],
   onChangeTheme,
   onOpenThemesStore,
   compact = false,
   layout = 'horizontal',
 }: ThemeSwitcherProps) {
   const { language, t } = useI18n();
-  const isCustomThemeActive = !BUILTIN_THEME_IDS.includes(theme);
-  const activeDef = getThemeDefinition(theme);
+  const isSpecialThemeActive = !BUILTIN_THEME_IDS.includes(theme as AppTheme);
+  const activeDef = getThemeDefinition(theme, customThemes);
   const activeLocalized = getLocalizedThemeText(activeDef, language);
+  const totalCount = THEME_CATALOG.length + customThemes.length;
 
   if (layout === 'sidebar') {
     return (
@@ -79,7 +83,7 @@ export function ThemeSwitcher({
             title={t('theme.openStoreTitle')}
             aria-label={t('theme.openStoreAria')}
             className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap ${
-              isCustomThemeActive
+              isSpecialThemeActive
                 ? 'bg-white text-black border-white font-semibold'
                 : 'bg-[#070709] border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-900'
             }`}
@@ -87,15 +91,15 @@ export function ThemeSwitcher({
             <span className="inline-flex items-center gap-2 min-w-0">
               <Palette className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">
-                {isCustomThemeActive ? activeLocalized.name : t('theme.moreThemes')}
+                {isSpecialThemeActive ? activeLocalized.name : t('theme.moreThemes')}
               </span>
             </span>
             <span
               className={`text-[11px] font-mono shrink-0 ${
-                isCustomThemeActive ? 'text-black/70' : 'text-zinc-500'
+                isSpecialThemeActive ? 'text-black/70' : 'text-zinc-500'
               }`}
             >
-              40
+              {totalCount}
             </span>
           </button>
         )}
@@ -150,14 +154,14 @@ export function ThemeSwitcher({
           className={`inline-flex items-center gap-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
             compact ? 'px-2 py-1' : 'px-2.5 py-1'
           } ${
-            isCustomThemeActive
+            isSpecialThemeActive
               ? 'bg-white text-black border-white'
               : 'bg-[#0D0E13] border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-900'
           }`}
         >
           <Palette className="w-3.5 h-3.5 shrink-0" />
           <span className={compact ? 'hidden md:inline' : 'inline'}>
-            {isCustomThemeActive ? activeLocalized.name : t('theme.themes')}
+            {isSpecialThemeActive ? activeLocalized.name : t('theme.themes')}
           </span>
         </button>
       )}

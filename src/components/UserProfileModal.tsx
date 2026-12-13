@@ -4,21 +4,25 @@ import {
   Copy,
   Crown,
   Gamepad2,
+  Lock,
   MicOff,
   MonitorUp,
   Palette,
   Pencil,
   RotateCcw,
   Sparkles,
+  Unlock,
   UserPlus,
   UserX,
   Volume2,
   VolumeX,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
   isStylizedNameEffect,
   normalizeNameEffect,
+  QUICK_ACCOUNT_NICK,
   type NameEffect,
   type Participant,
 } from '../types/room';
@@ -59,6 +63,7 @@ interface UserProfileModalProps {
     targetParticipantId: string,
     style: { nameColor: string | null; nameEffect: NameEffect; nameTag: string | null }
   ) => void;
+  onSetBetaThemeAccess?: (targetParticipantId: string, enabled: boolean) => void;
 }
 
 export function UserProfileModal({
@@ -84,6 +89,7 @@ export function UserProfileModal({
   onMuteParticipant,
   onKickParticipant,
   onSetNameStyle,
+  onSetBetaThemeAccess,
 }: UserProfileModalProps) {
   const { t, language } = useI18n();
   const quickTags = language === 'en' ? ['VIP', 'MVP', 'Legend', 'Mod', 'Creator'] : ['VIP', 'MVP', 'Lenda', 'Mod', 'Criador'];
@@ -552,6 +558,49 @@ export function UserProfileModal({
               </div>
             </div>
           )}
+
+          {/* Developer Beta Feature Unlock (App Owner -> other registered users) */}
+          {canOwnerStyleOther &&
+            onSetBetaThemeAccess &&
+            participant.nick !== QUICK_ACCOUNT_NICK && (
+              <div className="rounded-lg bg-[#070709] border border-zinc-800 p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Wand2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span className="truncate">{t('userModal.betaThemesTitle')}</span>
+                  </div>
+                  <div className="text-[11px] text-zinc-400">
+                    {participant.canCreateThemes
+                      ? t('userModal.betaThemesGranted')
+                      : t('userModal.betaThemesLocked')}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSetBetaThemeAccess(participant.id, !participant.canCreateThemes)
+                  }
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    participant.canCreateThemes
+                      ? 'bg-zinc-900 border border-zinc-700 text-red-300 hover:bg-red-950/60'
+                      : 'bg-white text-black hover:bg-zinc-200'
+                  }`}
+                >
+                  {participant.canCreateThemes ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>{t('userModal.betaThemesRevokeBtn')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>{t('userModal.betaThemesGrantBtn')}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
         </div>
       </div>
     </div>

@@ -1,11 +1,12 @@
-import type { AppTheme } from '../types/room';
+import type { AnyAppTheme, AppTheme, CustomThemeDefinition } from '../types/room';
 
 export interface ThemePackDefinition {
-  id: AppTheme;
+  id: AnyAppTheme;
   name: string;
   tagline: string;
   description: string;
   builtIn: boolean;
+  isCustom?: boolean;
   badge: string;
   badgeTextColor: string;
   themeColor: string;
@@ -66,11 +67,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'pink',
-    name: 'Tema Rosa',
+    name: 'Pink Neon',
     tagline: 'Sakura neon suave',
     description: 'Painéis em vinho escuro com destaque rosa vibrante para calls estilosas.',
     builtIn: false,
-    badge: 'Tema Rosa',
+    badge: 'Pink',
     badgeTextColor: '#160612',
     themeColor: '#120710',
     previewBg: '#120710',
@@ -81,7 +82,7 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'gaming',
-    name: 'Tema Jogos',
+    name: 'Gaming',
     tagline: 'Esports RGB roxo & verde',
     description: 'Atmosfera gamer competitiva com acentos verde-lima e roxo arcade.',
     builtIn: false,
@@ -96,7 +97,7 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'cs2',
-    name: 'Operação Tática',
+    name: 'Tactical Ops',
     tagline: 'Azul, amarelo & branco',
     description: 'Paleta tática em azul marinho, amarelo contraste e branco nítido para partidas competitivas.',
     builtIn: false,
@@ -111,11 +112,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'blue',
-    name: 'Tema Azul',
+    name: 'Cobalt Blue',
     tagline: 'Oceano cobalto profundo',
     description: 'Azul cobalto elegante e confortável para os olhos em chamadas noturnas.',
     builtIn: false,
-    badge: 'Azul',
+    badge: 'Blue',
     badgeTextColor: '#041221',
     themeColor: '#050c1a',
     previewBg: '#050c1a',
@@ -126,11 +127,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'christmas',
-    name: 'Tema de Natal',
+    name: 'Christmas',
     tagline: 'Pinheiro, vermelho & dourado',
     description: 'Clima natalino aconchegante com verde pinheiro, vermelho festivo e ouro.',
     builtIn: false,
-    badge: 'Natal',
+    badge: 'Holiday',
     badgeTextColor: '#ffffff',
     themeColor: '#07140d',
     previewBg: '#07140d',
@@ -141,7 +142,7 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'gang',
-    name: 'Tema da GANG',
+    name: 'GANG Edition',
     tagline: 'Edição oficial morcego roxo',
     description: 'Identidade oficial da GANG em preto profundo, roxo elétrico e prata.',
     builtIn: false,
@@ -156,11 +157,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'red',
-    name: 'Tema Vermelho',
+    name: 'Crimson Red',
     tagline: 'Carmesim & rubi intenso',
     description: 'Painéis em vinho escuro com destaque vermelho rubi para calls com presença.',
     builtIn: false,
-    badge: 'Vermelho',
+    badge: 'Red',
     badgeTextColor: '#ffffff',
     themeColor: '#130508',
     previewBg: '#130508',
@@ -171,11 +172,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'orange',
-    name: 'Tema Laranja',
+    name: 'Solar Amber',
     tagline: 'Âmbar solar & cobre',
     description: 'Visual quente em cobre escuro e laranja vibrante com ótimo contraste.',
     builtIn: false,
-    badge: 'Laranja',
+    badge: 'Amber',
     badgeTextColor: '#190b02',
     themeColor: '#130a04',
     previewBg: '#130a04',
@@ -186,7 +187,7 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'gtavi',
-    name: 'Avenida Vice',
+    name: 'Vice Boulevard',
     tagline: 'Pôr do sol neon tropical',
     description: 'Clima de pôr do sol tropical em néon com roxo profundo, coral vibrante e azul oceano.',
     builtIn: false,
@@ -201,11 +202,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'emerald',
-    name: 'Tema Esmeralda',
+    name: 'Emerald',
     tagline: 'Floresta digital verde menta',
     description: 'Tons de esmeralda profundos com destaques menta luminosos e descansados.',
     builtIn: false,
-    badge: 'Esmeralda',
+    badge: 'Emerald',
     badgeTextColor: '#031710',
     themeColor: '#04120c',
     previewBg: '#04120c',
@@ -216,11 +217,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'gold',
-    name: 'Tema Ouro',
+    name: 'Obsidian Gold',
     tagline: 'Obsidian preto & dourado',
     description: 'Preto fosco luxuoso combinado com acentos dourados de alto contraste.',
     builtIn: false,
-    badge: 'Ouro',
+    badge: 'Gold',
     badgeTextColor: '#171102',
     themeColor: '#0f0c05',
     previewBg: '#0f0c05',
@@ -231,11 +232,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'violet',
-    name: 'Tema Ametista',
+    name: 'Amethyst',
     tagline: 'Cristal violeta & lilás',
     description: 'Roxo cristalino refinado com detalhes lilás suaves em toda a interface.',
     builtIn: false,
-    badge: 'Ametista',
+    badge: 'Amethyst',
     badgeTextColor: '#ffffff',
     themeColor: '#0c0716',
     previewBg: '#0c0716',
@@ -246,11 +247,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'synthwave',
-    name: 'Tema Synthwave',
+    name: 'Synthwave',
     tagline: 'Anos 80 magenta & néon',
     description: 'Estética retrô dos anos 80 com horizonte magenta, roxo noturno e brilho ciano.',
     builtIn: false,
-    badge: 'Retrô 80s',
+    badge: 'Retro 80s',
     badgeTextColor: '#ffffff',
     themeColor: '#13071d',
     previewBg: '#13071d',
@@ -261,7 +262,7 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'matrix',
-    name: 'Tema Matrix',
+    name: 'Matrix',
     tagline: 'Terminal código verde',
     description: 'Tela escura com grade sutil e verde fósforo clássico de terminal hacker.',
     builtIn: false,
@@ -276,11 +277,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'arctic',
-    name: 'Tema Ártico',
+    name: 'Arctic',
     tagline: 'Claro glacial azul gelo',
     description: 'Tema claro gelo e ciano profundo super limpo para uso durante o dia.',
     builtIn: false,
-    badge: 'Claro',
+    badge: 'Light',
     badgeTextColor: '#ffffff',
     themeColor: '#eaf4fb',
     previewBg: '#eaf4fb',
@@ -291,11 +292,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'sakura',
-    name: 'Tema Sakura',
+    name: 'Sakura',
     tagline: 'Claro flor de cerejeira',
     description: 'Visual claro rosado delicado inspirado nas cerejeiras com leitura perfeita.',
     builtIn: false,
-    badge: 'Claro',
+    badge: 'Light',
     badgeTextColor: '#ffffff',
     themeColor: '#fdf2f7',
     previewBg: '#fdf2f7',
@@ -306,11 +307,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'minecraft',
-    name: 'Mundo Cúbico',
+    name: 'Block World',
     tagline: 'Verde bloco & pedra escura',
     description: 'Tons de pedra profunda com verde esmeralda vibrante para jogar em call.',
     builtIn: false,
-    badge: 'Blocos',
+    badge: 'Blocks',
     badgeTextColor: '#071406',
     themeColor: '#0a1209',
     previewBg: '#0a1209',
@@ -321,11 +322,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'valorant',
-    name: 'Protocolo Alfa',
+    name: 'Alpha Protocol',
     tagline: 'Ardósia tático & vermelho',
     description: 'Azul ardósia escuro com vermelho tático incisivo para partidas competitivas.',
     builtIn: false,
-    badge: 'Tático',
+    badge: 'Tactical',
     badgeTextColor: '#ffffff',
     themeColor: '#0f1923',
     previewBg: '#0f1923',
@@ -336,11 +337,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'lol',
-    name: 'Tecno Arcana',
+    name: 'Arcane Tech',
     tagline: 'Azul rúnico & ouro antigo',
     description: 'Visual inspirado em tecnologia arcana com azul abissal e detalhes dourados.',
     builtIn: false,
-    badge: 'Arcana',
+    badge: 'Arcane',
     badgeTextColor: '#120d02',
     themeColor: '#06101c',
     previewBg: '#06101c',
@@ -351,7 +352,7 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'fortnite',
-    name: 'Tema Tempestade',
+    name: 'Storm',
     tagline: 'Azul vibrante & amarelo',
     description: 'Energia arcade com azul elétrico, roxo de tempestade e botões amarelos.',
     builtIn: false,
@@ -366,11 +367,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'halloween',
-    name: 'Tema Halloween',
+    name: 'Halloween',
     tagline: 'Noite sombria & abóbora',
     description: 'Escuridão aconchegante com laranja abóbora luminoso e detalhes místicos.',
     builtIn: false,
-    badge: 'Terror',
+    badge: 'Spooky',
     badgeTextColor: '#1a0a02',
     themeColor: '#110805',
     previewBg: '#110805',
@@ -381,11 +382,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'coffee',
-    name: 'Tema Café',
+    name: 'Espresso',
     tagline: 'Espresso & caramelo quente',
     description: 'Marrom espresso torrado com acentos âmbar caramelo super confortáveis.',
     builtIn: false,
-    badge: 'Café',
+    badge: 'Coffee',
     badgeTextColor: '#1c0f03',
     themeColor: '#120c08',
     previewBg: '#120c08',
@@ -396,11 +397,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'dracula',
-    name: 'Tema Drácula',
+    name: 'Dracula',
     tagline: 'Clássico dev roxo & rosa',
     description: 'Paleta noturna consagrada em grafite arroxeado, rosa neon e lavanda.',
     builtIn: false,
-    badge: 'Drácula',
+    badge: 'Dracula',
     badgeTextColor: '#1b0714',
     themeColor: '#161722',
     previewBg: '#161722',
@@ -411,7 +412,7 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'nord',
-    name: 'Tema Nord',
+    name: 'Nord',
     tagline: 'Ardósia fria & azul polar',
     description: 'Minimalismo escandinavo com cinza polar suave e azul aurora boreal.',
     builtIn: false,
@@ -426,7 +427,7 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'matcha',
-    name: 'Tema Matcha',
+    name: 'Matcha',
     tagline: 'Chá verde zen & pistache',
     description: 'Verde natural calmo com contraste equilibrado para calls longas sem fadiga.',
     builtIn: false,
@@ -441,11 +442,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'lavender',
-    name: 'Tema Lavanda',
+    name: 'Lavender',
     tagline: 'Noturno pastel lilás',
     description: 'Fundo anil profundo combinado com botões em lavanda suave e relaxante.',
     builtIn: false,
-    badge: 'Lavanda',
+    badge: 'Lavender',
     badgeTextColor: '#150d26',
     themeColor: '#100d1c',
     previewBg: '#100d1c',
@@ -456,11 +457,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'royal',
-    name: 'Tema Real',
+    name: 'Royal',
     tagline: 'Bordô imperial & ouro',
     description: 'Elegância em vinho bordô profundo com acentos dourados brilhantes.',
     builtIn: false,
-    badge: 'Imperial',
+    badge: 'Royal',
     badgeTextColor: '#1c0b04',
     themeColor: '#14060d',
     previewBg: '#14060d',
@@ -471,11 +472,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'midnight',
-    name: 'Tema Meia-Noite',
+    name: 'Midnight',
     tagline: 'Índigo abissal & estrela',
     description: 'Céu noturno em índigo profundo com brilho azul estelar limpo e discreto.',
     builtIn: false,
-    badge: 'Noite',
+    badge: 'Midnight',
     badgeTextColor: '#061224',
     themeColor: '#050816',
     previewBg: '#050816',
@@ -486,11 +487,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'toxic',
-    name: 'Tema Tóxico',
+    name: 'Toxic',
     tagline: 'Carvão & verde ácido',
     description: 'Preto carvão agressivo com acento verde ácido radioativo de alta visibilidade.',
     builtIn: false,
-    badge: 'Ácido',
+    badge: 'Toxic',
     badgeTextColor: '#0d1402',
     themeColor: '#070a05',
     previewBg: '#070a05',
@@ -516,11 +517,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'crimson_gold',
-    name: 'Carmesim & Ouro',
+    name: 'Crimson & Gold',
     tagline: 'Rubi escuro & ouro nobre',
     description: 'Fundo rubi sombrio combinado com botões dourados de alto destaque.',
     builtIn: false,
-    badge: 'Nobre',
+    badge: 'Gold',
     badgeTextColor: '#1a0a02',
     themeColor: '#110608',
     previewBg: '#110608',
@@ -531,11 +532,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'oceanic',
-    name: 'Oceano Abissal',
+    name: 'Abyssal Ocean',
     tagline: 'Turquesa & marinho profundo',
     description: 'Tons oceânicos escuros com destaque turquesa suave para calls noturnas.',
     builtIn: false,
-    badge: 'Oceano',
+    badge: 'Ocean',
     badgeTextColor: '#031513',
     themeColor: '#041014',
     previewBg: '#041014',
@@ -546,7 +547,7 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'slate_mono',
-    name: 'Grafite Mono',
+    name: 'Slate Mono',
     tagline: 'Cinza titânio minimalista',
     description: 'Visual monocromático em grafite e prata para foco absoluto na tela.',
     builtIn: false,
@@ -561,11 +562,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'cobalt',
-    name: 'Cobalto Elétrico',
+    name: 'Electric Cobalt',
     tagline: 'Azul real vibrante',
     description: 'Marinho profundo com acentos azul elétrico brilhantes e contraste limpo.',
     builtIn: false,
-    badge: 'Cobalto',
+    badge: 'Cobalt',
     badgeTextColor: '#ffffff',
     themeColor: '#060b19',
     previewBg: '#060b19',
@@ -576,11 +577,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'sunset',
-    name: 'Pôr do Sol',
+    name: 'Sunset',
     tagline: 'Crepúsculo roxo & coral',
     description: 'Mistura quente de roxo entardecer e coral luminoso em toda a interface.',
     builtIn: false,
-    badge: 'Crepúsculo',
+    badge: 'Sunset',
     badgeTextColor: '#1b050b',
     themeColor: '#140914',
     previewBg: '#140914',
@@ -591,11 +592,11 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'cherry',
-    name: 'Tema Cereja',
+    name: 'Cherry',
     tagline: 'Borgonha & cereja vivo',
     description: 'Borgonha aconchegante com detalhes vermelho-cereja modernos.',
     builtIn: false,
-    badge: 'Cereja',
+    badge: 'Cherry',
     badgeTextColor: '#1b0409',
     themeColor: '#13050a',
     previewBg: '#13050a',
@@ -606,7 +607,7 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
   {
     id: 'aurora',
-    name: 'Aurora Boreal',
+    name: 'Aurora Borealis',
     tagline: 'Menta polar & esmeralda',
     description: 'Brilho verde-aurora sobre fundo ártico escuro super confortável.',
     builtIn: false,
@@ -621,7 +622,43 @@ export const THEME_CATALOG: ThemePackDefinition[] = [
   },
 ];
 
-export function getThemeDefinition(themeId: AppTheme): ThemePackDefinition {
+export function getContrastingInkColor(hex: string): string {
+  const cleaned = hex.replace('#', '');
+  if (cleaned.length !== 6) return '#ffffff';
+  const r = parseInt(cleaned.slice(0, 2), 16);
+  const g = parseInt(cleaned.slice(2, 4), 16);
+  const b = parseInt(cleaned.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? '#09090b' : '#ffffff';
+}
+
+export function customThemeToPackDefinition(custom: CustomThemeDefinition): ThemePackDefinition {
+  return {
+    id: custom.id,
+    name: custom.name,
+    tagline: custom.tagline || 'Tema personalizado',
+    description: 'Tema personalizado criado no Criador de Temas Beta.',
+    builtIn: false,
+    isCustom: true,
+    badge: custom.badge || 'Beta',
+    badgeTextColor: getContrastingInkColor(custom.accent),
+    themeColor: custom.bg,
+    previewBg: custom.bg,
+    previewSurface: custom.surface,
+    previewAccent: custom.accent,
+    previewBorder: custom.border,
+    previewText: custom.text,
+  };
+}
+
+export function getThemeDefinition(
+  themeId: AnyAppTheme,
+  customThemes: CustomThemeDefinition[] = []
+): ThemePackDefinition {
+  const custom = customThemes.find((c) => c.id === themeId);
+  if (custom) {
+    return customThemeToPackDefinition(custom);
+  }
   return THEME_CATALOG.find((t) => t.id === themeId) ?? THEME_CATALOG[0];
 }
 
@@ -648,13 +685,13 @@ const EN_THEME_TEXT: Record<
     badge: 'Default',
   },
   pink: {
-    name: 'Pink Theme',
+    name: 'Pink Neon',
     tagline: 'Soft neon sakura',
     description: 'Deep wine panels with vibrant pink highlights for stylish calls.',
     badge: 'Pink',
   },
   gaming: {
-    name: 'Gaming Theme',
+    name: 'Gaming',
     tagline: 'Esports RGB purple & green',
     description: 'Competitive gaming vibe with lime-green and arcade-purple accents.',
     badge: 'Gamer',
@@ -666,34 +703,34 @@ const EN_THEME_TEXT: Record<
     badge: 'FPS',
   },
   blue: {
-    name: 'Blue Theme',
+    name: 'Cobalt Blue',
     tagline: 'Deep cobalt ocean',
     description: 'Sleek cobalt blue tuned for comfortable late-night calls.',
     badge: 'Blue',
   },
   christmas: {
-    name: 'Christmas Theme',
+    name: 'Christmas',
     tagline: 'Pine green, red & gold',
     description: 'Cozy holiday style with evergreen, festive red, and gold accents.',
     badge: 'Holiday',
   },
   gang: {
-    name: 'GANG Theme',
+    name: 'GANG Edition',
     tagline: 'Official purple bat edition',
     description: 'Official GANG identity in deep black, electric purple, and silver.',
     badge: 'GANG',
   },
   red: {
-    name: 'Red Theme',
+    name: 'Crimson Red',
     tagline: 'Deep crimson & ruby',
     description: 'Dark burgundy panels with sharp ruby-red highlights.',
     badge: 'Red',
   },
   orange: {
-    name: 'Orange Theme',
+    name: 'Solar Amber',
     tagline: 'Solar amber & copper',
     description: 'Warm dark copper surfaces with vibrant orange accents and clear contrast.',
-    badge: 'Orange',
+    badge: 'Amber',
   },
   gtavi: {
     name: 'Vice Boulevard',
@@ -702,43 +739,43 @@ const EN_THEME_TEXT: Record<
     badge: 'Vice',
   },
   emerald: {
-    name: 'Emerald Theme',
+    name: 'Emerald',
     tagline: 'Mint digital forest',
     description: 'Deep emerald tones with soothing luminous mint highlights.',
     badge: 'Emerald',
   },
   gold: {
-    name: 'Gold Theme',
+    name: 'Obsidian Gold',
     tagline: 'Obsidian black & gold',
     description: 'Matte black paired with high-contrast metallic gold accents.',
     badge: 'Gold',
   },
   violet: {
-    name: 'Amethyst Theme',
+    name: 'Amethyst',
     tagline: 'Crystal violet & lilac',
     description: 'Refined crystal purple with soft lilac accents across the UI.',
     badge: 'Amethyst',
   },
   synthwave: {
-    name: 'Synthwave Theme',
+    name: 'Synthwave',
     tagline: '80s magenta & neon',
     description: 'Retro 80s aesthetic with magenta horizon, night purple, and cyan glow.',
     badge: '80s Retro',
   },
   matrix: {
-    name: 'Matrix Theme',
+    name: 'Matrix',
     tagline: 'Green code terminal',
     description: 'Dark grid canvas with classic phosphor-green terminal styling.',
     badge: 'Terminal',
   },
   arctic: {
-    name: 'Arctic Theme',
+    name: 'Arctic',
     tagline: 'Glacial ice-blue light',
     description: 'Clean ice-blue and deep cyan light theme for daytime calls.',
     badge: 'Light',
   },
   sakura: {
-    name: 'Sakura Theme',
+    name: 'Sakura',
     tagline: 'Cherry blossom light',
     description: 'Delicate rose-tinted light theme with crisp text legibility.',
     badge: 'Light',
@@ -762,61 +799,61 @@ const EN_THEME_TEXT: Record<
     badge: 'Arcane',
   },
   fortnite: {
-    name: 'Storm Theme',
+    name: 'Storm',
     tagline: 'Electric blue & yellow',
     description: 'Arcade energy with storm purple, electric blue, and yellow buttons.',
     badge: 'Battle',
   },
   halloween: {
-    name: 'Halloween Theme',
+    name: 'Halloween',
     tagline: 'Dark night & pumpkin',
     description: 'Cozy darkness with bright pumpkin-orange and mystic accents.',
     badge: 'Spooky',
   },
   coffee: {
-    name: 'Coffee Theme',
+    name: 'Espresso',
     tagline: 'Espresso & warm caramel',
     description: 'Roasted espresso brown with warm caramel-amber highlights.',
     badge: 'Coffee',
   },
   dracula: {
-    name: 'Dracula Theme',
+    name: 'Dracula',
     tagline: 'Classic dev purple & pink',
     description: 'Iconic dark slate palette with neon pink and lavender accents.',
     badge: 'Dracula',
   },
   nord: {
-    name: 'Nord Theme',
+    name: 'Nord',
     tagline: 'Cool slate & polar blue',
     description: 'Scandinavian minimalism with soft polar gray and aurora blue.',
     badge: 'Nord',
   },
   matcha: {
-    name: 'Matcha Theme',
+    name: 'Matcha',
     tagline: 'Zen green tea & pistachio',
     description: 'Calm natural green with balanced contrast for long sessions.',
     badge: 'Matcha',
   },
   lavender: {
-    name: 'Lavender Theme',
+    name: 'Lavender',
     tagline: 'Pastel night lilac',
     description: 'Deep indigo base paired with soothing soft lavender accents.',
     badge: 'Lavender',
   },
   royal: {
-    name: 'Royal Theme',
+    name: 'Royal',
     tagline: 'Imperial burgundy & gold',
     description: 'Deep burgundy surfaces paired with bright gold highlights.',
     badge: 'Imperial',
   },
   midnight: {
-    name: 'Midnight Theme',
+    name: 'Midnight',
     tagline: 'Abyssal indigo & starlight',
     description: 'Deep indigo night sky with clean starlight-blue accents.',
     badge: 'Night',
   },
   toxic: {
-    name: 'Toxic Theme',
+    name: 'Toxic',
     tagline: 'Charcoal & acid green',
     description: 'Charcoal black with high-visibility radioactive acid green.',
     badge: 'Acid',
@@ -858,7 +895,7 @@ const EN_THEME_TEXT: Record<
     badge: 'Twilight',
   },
   cherry: {
-    name: 'Cherry Theme',
+    name: 'Cherry',
     tagline: 'Burgundy & bright cherry',
     description: 'Rich burgundy paired with crisp cherry-red highlights.',
     badge: 'Cherry',
@@ -875,8 +912,16 @@ export function getLocalizedThemeText(
   pack: ThemePackDefinition,
   language: string
 ): { name: string; tagline: string; description: string; badge: string } {
+  if (pack.isCustom) {
+    return {
+      name: pack.name,
+      tagline: pack.tagline,
+      description: pack.description,
+      badge: pack.badge,
+    };
+  }
   if (language === 'en') {
-    return EN_THEME_TEXT[pack.id] ?? {
+    return EN_THEME_TEXT[pack.id as AppTheme] ?? {
       name: pack.name,
       tagline: pack.tagline,
       description: pack.description,

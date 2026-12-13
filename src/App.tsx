@@ -16,13 +16,15 @@ import { AppDownloadPromptScreen } from './components/AppDownloadPromptScreen';
 import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
 import { useAccountAuth } from './hooks/useAccountAuth';
 import { useAppSettings } from './hooks/useAppSettings';
-import { useAppTheme } from './hooks/useAppTheme';
+import { useAppTheme, applyAppThemeToDocument } from './hooks/useAppTheme';
 import { useGangRoom } from './hooks/useGangRoom';
 import { useI18n } from './i18n/LanguageContext';
 import {
+  isCustomThemeId,
   normalizeNameEffect,
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
+  type AnyAppTheme,
   type IncomingScreenRequest,
   type JoinSource,
   type NameEffect,
@@ -48,7 +50,6 @@ const JumpscareOverlay = lazy(() =>
   import('./components/JumpscareOverlay').then((m) => ({ default: m.JumpscareOverlay }))
 );
 import { findCanonicalKnownGame } from './data/gamesCatalog';
-import { getThemeDefinition } from './data/themesCatalog';
 import {
   buildCurrentOriginRoomUrl,
   extractRoomCode,
@@ -200,7 +201,16 @@ function isKnownAppRoute(pathname: string): boolean {
 
 export default function App() {
   const { t, currentOption, partialNoticeDismissed, dismissPartialNotice } = useI18n();
-  const { theme, installedThemes, setTheme, installTheme, uninstallTheme } = useAppTheme();
+  const {
+    theme,
+    installedThemes,
+    customThemes,
+    setTheme,
+    installTheme,
+    uninstallTheme,
+    saveCustomTheme,
+    deleteCustomTheme,
+  } = useAppTheme();
   const {
     settings: appSettings,
     updateSettings: updateAppSettings,
@@ -282,16 +292,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const resolved = isQuickAccount ? 'dark' : theme;
-    document.documentElement.dataset.theme = resolved;
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
-      meta.setAttribute('content', getThemeDefinition(resolved).themeColor);
-    }
     if (isQuickAccount) {
       setThemesModalOpen(false);
     }
-  }, [isQuickAccount, theme]);
+  }, [isQuickAccount]);
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
@@ -588,6 +592,19 @@ export default function App() {
     onAuthTokenChange: setSessionAuthToken,
     onNotice: (msg) => showNoticeRef.current(msg),
   });
+
+  const effectiveCanCreateThemes =
+    !isQuickAccount &&
+    (effectiveIsAppOwner ||
+      Boolean(accountAuth.account?.canCreateThemes) ||
+      roomState.canCreateThemes);
+
+  const effectiveActiveTheme: AnyAppTheme =
+    isQuickAccount || (!effectiveCanCreateThemes && isCustomThemeId(theme)) ? 'dark' : theme;
+
+  useEffect(() => {
+    applyAppThemeToDocument(effectiveActiveTheme, customThemes);
+  }, [customThemes, effectiveActiveTheme]);
 
   const handleOpenLegal = useCallback((tab: LegalTab) => {
     setLegalModalTab(tab);
@@ -1273,6 +1290,7 @@ export default function App() {
               onToggleReactionsEnabled={roomState.setRoomReactionsEnabled}
               onSetParticipantRedName={roomState.setParticipantRedName}
               onSetParticipantNameStyle={roomState.setParticipantNameStyle}
+              onSetParticipantBetaThemeAccess={roomState.setParticipantBetaThemeAccess}
               onRequestPeerMediaSync={roomState.requestPeerMediaSync}
               startScreenShare={roomState.startScreenShare}
               stopScreenShare={roomState.stopScreenShare}
@@ -1314,7 +1332,8 @@ export default function App() {
           !hasSkippedAppPrompt && !isRunningDesktopOrStandalone() ? (
             <AppDownloadPromptScreen
               invitedRoomCode={invitedRoomCode}
-              theme={theme}
+              theme={effectiveActiveTheme}
+              customThemes={customThemes}
               onChangeTheme={setTheme}
               onOpenThemesStore={() => setThemesModalOpen(true)}
               onOpenSettings={handleOpenPerformanceSettings}
@@ -1341,7 +1360,8 @@ export default function App() {
               onDismissSetupPrompt={accountAuth.dismissSetupPrompt}
               onOpenLegal={handleOpenLegal}
               onReopenCookieBanner={() => setCookieConsentMissing(true)}
-              theme={theme}
+              theme={effectiveActiveTheme}
+              customThemes={customThemes}
               onChangeTheme={setTheme}
               onOpenThemesStore={() => setThemesModalOpen(true)}
               onOpenFeedback={() => {
@@ -1365,7 +1385,8 @@ export default function App() {
             nameEffect={effectiveNameEffect}
             nameTag={effectiveNameTag}
             hasDiscord={effectiveHasDiscord}
-            theme={theme}
+            theme={effectiveActiveTheme}
+            customThemes={customThemes}
             onChangeTheme={setTheme}
             isQuickAccount={isQuickAccount}
             invitedRoomCode={invitedRoomCode}
@@ -1503,12 +1524,20 @@ export default function App() {
         {themesModalOpen && !isQuickAccount && (
           <ThemesModal
             isOpen={themesModalOpen}
-            activeTheme={theme}
+            activeTheme={effectiveActiveTheme}
             installedThemes={installedThemes}
+            customThemes={customThemes}
+            canCreateThemes={effectiveCanCreateThemes}
+            isAppOwner={effectiveIsAppOwner}
+            userCode={effectiveUserCode}
+            authToken={sessionAuthToken}
             onClose={() => setThemesModalOpen(false)}
             onSelectTheme={setTheme}
             onInstallTheme={installTheme}
             onUninstallTheme={uninstallTheme}
+            onSaveCustomTheme={saveCustomTheme}
+            onDeleteCustomTheme={deleteCustomTheme}
+            onNotice={roomState.showNotice}
           />
         )}
 
@@ -1518,7 +1547,7 @@ export default function App() {
             initialTab={feedbackInitialTab}
             authorNick={effectiveNick}
             authorUserCode={effectiveUserCode}
-            theme={isQuickAccount ? 'dark' : theme}
+            theme={effectiveActiveTheme}
             roomId={isJoinedInRoom ? activeRoomId : null}
             isAppOwner={effectiveIsAppOwner}
             authToken={sessionAuthToken}
@@ -1534,7 +1563,7 @@ export default function App() {
             isOpen={settingsModalOpen}
             initialTab={settingsInitialTab}
             settings={appSettings}
-            activeTheme={isQuickAccount ? 'dark' : theme}
+            activeTheme={effectiveActiveTheme}
             isSharingScreen={Boolean(roomState.localScreenStream)}
             isQuickAccount={isQuickAccount}
             onClose={() => setSettingsModalOpen(false)}

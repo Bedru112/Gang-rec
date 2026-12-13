@@ -37,7 +37,8 @@ import {
   normalizeNameEffect,
   QUICK_ACCOUNT_AVATAR,
   QUICK_ACCOUNT_NICK,
-  type AppTheme,
+  type AnyAppTheme,
+  type CustomThemeDefinition,
   type LocalSavedAccountSlot,
   type NameEffect,
   type OAuthProvider,
@@ -101,8 +102,9 @@ interface LobbyViewProps {
   nameEffect?: NameEffect | null;
   nameTag?: string | null;
   hasDiscord?: boolean;
-  theme: AppTheme;
-  onChangeTheme: (theme: AppTheme) => void;
+  theme: AnyAppTheme;
+  customThemes?: CustomThemeDefinition[];
+  onChangeTheme: (theme: AnyAppTheme) => void;
   invitedRoomCode: string | null;
   pendingRoomId: string | null;
   joinStatus: JoinStatus;
@@ -167,6 +169,7 @@ export function LobbyView({
   nameTag = null,
   hasDiscord = false,
   theme,
+  customThemes = [],
   onChangeTheme,
   invitedRoomCode,
   pendingRoomId,
@@ -556,6 +559,7 @@ export function LobbyView({
           <div className="pt-3.5 border-t border-zinc-800/80">
             <ThemeSwitcher
               theme={theme}
+              customThemes={customThemes}
               onChangeTheme={onChangeTheme}
               onOpenThemesStore={() => {
                 setMobileSidebarOpen(false);

@@ -116,6 +116,7 @@ interface RoomViewProps {
     targetParticipantId: string,
     style: { nameColor: string | null; nameEffect: NameEffect; nameTag: string | null }
   ) => void;
+  onSetParticipantBetaThemeAccess?: (targetParticipantId: string, enabled: boolean) => void;
   onRequestPeerMediaSync?: (peerId: string) => void;
   startScreenShare: (preset?: ScreenQualityPreset) => Promise<boolean>;
   stopScreenShare: () => void;
@@ -261,6 +262,7 @@ export function RoomView({
   onToggleReactionsEnabled,
   onSetParticipantRedName: _onSetParticipantRedName,
   onSetParticipantNameStyle,
+  onSetParticipantBetaThemeAccess,
   onRequestPeerMediaSync,
   startScreenShare,
   stopScreenShare,
@@ -1842,6 +1844,7 @@ export function RoomView({
         onMuteParticipant={muteParticipant}
         onKickParticipant={kickParticipant}
         onSetNameStyle={onSetParticipantNameStyle}
+        onSetBetaThemeAccess={onSetParticipantBetaThemeAccess}
       />
     </div>
   );

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  AuthProvidersAvailability,
-  LocalSavedAccountSlot,
-  NameEffect,
-  OAuthProvider,
-  SavedAccountProfile,
+import {
+  normalizeNameEffect,
+  type AuthProvidersAvailability,
+  type LocalSavedAccountSlot,
+  type NameEffect,
+  type OAuthProvider,
+  type SavedAccountProfile,
 } from '../types/room';
 import { checkNickAvailability, generateFreshUserCode } from '../utils/avatar';
 
@@ -116,10 +117,10 @@ function loadSavedSlotsFromStorage(): LocalSavedAccountSlot[] {
         bio: typeof item.bio === 'string' ? item.bio : null,
         appearOffline: Boolean(item.appearOffline),
         isAppOwner: Boolean(item.isAppOwner),
+        canCreateThemes: Boolean(item.canCreateThemes),
         hasRedName: Boolean(item.hasRedName),
         nameColor: typeof item.nameColor === 'string' ? item.nameColor : null,
-        nameEffect:
-          item.nameEffect === 'rainbow' || item.nameEffect === 'glow' ? item.nameEffect : 'none',
+        nameEffect: normalizeNameEffect(item.nameEffect),
         nameTag: typeof item.nameTag === 'string' ? item.nameTag : null,
         friendCodes: Array.isArray(item.friendCodes)
           ? item.friendCodes.filter((c: unknown): c is string => typeof c === 'string')
@@ -180,9 +181,10 @@ function toSlotFromServerAccount(acc: SavedAccountProfile): LocalSavedAccountSlo
     bio: acc.bio,
     appearOffline: acc.appearOffline,
     isAppOwner: acc.isAppOwner,
+    canCreateThemes: Boolean(acc.isAppOwner) || Boolean(acc.canCreateThemes),
     hasRedName: Boolean(acc.hasRedName),
     nameColor: acc.nameColor ?? null,
-    nameEffect: acc.nameEffect ?? 'none',
+    nameEffect: normalizeNameEffect(acc.nameEffect),
     nameTag: acc.nameTag ?? null,
     friendCodes: acc.friendCodes,
     providers: acc.providers,
@@ -200,9 +202,10 @@ function toSavedProfileFromSlot(slot: LocalSavedAccountSlot): SavedAccountProfil
     bio: slot.bio,
     appearOffline: slot.appearOffline,
     isAppOwner: slot.isAppOwner,
+    canCreateThemes: Boolean(slot.isAppOwner) || Boolean(slot.canCreateThemes),
     hasRedName: Boolean(slot.hasRedName),
     nameColor: slot.nameColor ?? null,
-    nameEffect: slot.nameEffect ?? 'none',
+    nameEffect: normalizeNameEffect(slot.nameEffect),
     nameTag: slot.nameTag ?? null,
     friendCodes: slot.friendCodes,
     providers: slot.providers,

@@ -26,8 +26,8 @@ import {
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { LANGUAGE_OPTIONS, useI18n } from '../i18n/LanguageContext';
 import type {
+  AnyAppTheme,
   AppSettings,
-  AppTheme,
   PerformanceMode,
   ScreenFocusMode,
   ScreenQualityPreset,
@@ -46,7 +46,7 @@ interface SettingsModalProps {
   isOpen: boolean;
   initialTab?: SettingsTab;
   settings: AppSettings;
-  activeTheme: AppTheme;
+  activeTheme: AnyAppTheme;
   isSharingScreen?: boolean;
   isQuickAccount?: boolean;
   onClose: () => void;
@@ -54,7 +54,7 @@ interface SettingsModalProps {
   onApplyPerformancePreset: (mode: PerformanceMode) => void;
   onResetSettings: () => void;
   onApplyScreenQuality?: (preset: ScreenQualityPreset) => void;
-  onChangeTheme: (theme: AppTheme) => void;
+  onChangeTheme: (theme: AnyAppTheme) => void;
   onOpenThemesStore?: () => void;
   onOpenFeedback?: () => void;
   onCheckAppUpdate?: () => Promise<'updated' | 'up-to-date'>;

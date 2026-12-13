@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { getInitials } from '../utils/avatar';
 
 interface AvatarProps {
@@ -23,8 +23,13 @@ export const Avatar = memo(function Avatar({
   className = '',
 }: AvatarProps) {
   const sizeCls = SIZE_CLASSES[size];
+  const [imgFailed, setImgFailed] = useState(false);
 
-  if (src) {
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
+
+  if (src && !imgFailed) {
     return (
       <img
         src={src}
@@ -32,6 +37,7 @@ export const Avatar = memo(function Avatar({
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
         className={`${sizeCls} rounded-full object-cover bg-zinc-900 border border-zinc-700/80 shrink-0 ${className}`}
       />
     );

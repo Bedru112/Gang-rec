@@ -41,6 +41,7 @@ interface StoredUserRecord {
   banner?: string | null;
   bio: string | null;
   isAppOwner: boolean;
+  canCreateThemes?: boolean;
   hasRedName?: boolean;
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
@@ -57,6 +58,7 @@ interface SavedAccountRecord {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  canCreateThemes?: boolean;
   hasRedName?: boolean;
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
@@ -101,6 +103,7 @@ interface ConnectedClient {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  canCreateThemes: boolean;
   hasRedName: boolean;
   nameColor: string | null;
   nameEffect: NameEffect | null;
@@ -285,6 +288,7 @@ function loadUsersFromDisk() {
           banner: typeof rec.banner === 'string' ? rec.banner : null,
           bio: typeof rec.bio === 'string' ? rec.bio : null,
           isAppOwner: Boolean(rec.isAppOwner),
+          canCreateThemes: Boolean(rec.canCreateThemes),
           hasRedName: Boolean(rec.hasRedName),
           nameColor: typeof rec.nameColor === 'string' ? rec.nameColor : null,
           nameEffect: sanitizeNameEffect(rec.nameEffect),
@@ -307,6 +311,7 @@ function loadAccountsFromDisk() {
       accountRegistry.set(accountId, {
         ...rec,
         banner: typeof rec.banner === 'string' ? rec.banner : null,
+        canCreateThemes: Boolean(rec.canCreateThemes),
         hasRedName: Boolean(rec.hasRedName),
         nameColor: typeof rec.nameColor === 'string' ? rec.nameColor : null,
         nameEffect: sanitizeNameEffect(rec.nameEffect),
@@ -501,10 +506,18 @@ function sanitizeBio(raw: string | null | undefined): string | null {
 
 function sanitizeAvatar(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null;
-  if (raw === QUICK_ACCOUNT_AVATAR) return raw;
-  if (raw.length > MAX_AVATAR_BYTES) return null;
-  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(raw)) {
-    return raw;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed === QUICK_ACCOUNT_AVATAR) return trimmed;
+  if (trimmed.length > MAX_AVATAR_BYTES) return null;
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  if (
+    trimmed.length <= 512 &&
+    /^https:\/\/(cdn\.discordapp\.com|media\.discordapp\.net)\/[A-Za-z0-9_./?=&%-]+$/i.test(trimmed)
+  ) {
+    return trimmed;
   }
   return null;
 }
@@ -644,6 +657,7 @@ interface AccountBackupPayload {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  canCreateThemes?: boolean;
   hasRedName?: boolean;
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
@@ -730,15 +744,21 @@ function rehydrateAccountFromBackupCookie(
     return null;
   }
 
+  const normalizedUserCode = sanitizeUserCode(backup.userCode) || generatePermanentCode();
+  const existingStoredUser = userRegistry.get(normalizedUserCode);
+  const preservedAvatar =
+    sanitizeAvatar(existingStoredUser?.avatar) ?? sanitizeAvatar(backup.discord?.avatarUrl) ?? null;
+
   const rebuilt: SavedAccountRecord = {
     accountId: backup.accountId,
-    userCode: sanitizeUserCode(backup.userCode) || generatePermanentCode(),
+    userCode: normalizedUserCode,
     nick: sanitizeNick(backup.nick || 'Convidado'),
-    avatar: null,
-    banner: null,
+    avatar: preservedAvatar,
+    banner: existingStoredUser?.banner ?? null,
     bio: sanitizeBio(backup.bio),
     appearOffline: Boolean(backup.appearOffline),
     isAppOwner: Boolean(backup.isAppOwner),
+    canCreateThemes: Boolean(backup.canCreateThemes) || Boolean(existingStoredUser?.canCreateThemes),
     hasRedName: Boolean(backup.hasRedName),
     nameColor: sanitizeHexColor(backup.nameColor),
     nameEffect: sanitizeNameEffect(backup.nameEffect),
@@ -765,6 +785,7 @@ function rehydrateAccountFromBackupCookie(
     banner: rebuilt.banner ?? null,
     bio: rebuilt.bio,
     isAppOwner: rebuilt.isAppOwner,
+    canCreateThemes: Boolean(rebuilt.canCreateThemes),
     hasRedName: Boolean(rebuilt.hasRedName),
     nameColor: rebuilt.nameColor ?? null,
     nameEffect: rebuilt.nameEffect ?? null,
@@ -822,6 +843,28 @@ function resolveServerOwnerFlag(userCode: string, isQuick: boolean): boolean {
   if (discordAcc) return Boolean(discordAcc.isAppOwner);
   const stored = userRegistry.get(userCode);
   return Boolean(stored?.isAppOwner);
+}
+
+function resolveServerCanCreateThemes(userCode: string, isQuick: boolean): boolean {
+  if (isQuick || !userCode) return false;
+  if (resolveServerOwnerFlag(userCode, false)) return true;
+  const discordAcc = getDiscordAccountByUserCode(userCode);
+  if (discordAcc?.canCreateThemes !== undefined) {
+    return Boolean(discordAcc.canCreateThemes);
+  }
+  const stored = userRegistry.get(userCode);
+  return Boolean(stored?.canCreateThemes);
+}
+
+function resolveExistingSavedAvatar(userCode: string, isQuick: boolean): string | null {
+  if (isQuick || !userCode) return null;
+  const discordAcc = getDiscordAccountByUserCode(userCode);
+  const fromDiscordAcc = sanitizeAvatar(discordAcc?.avatar);
+  if (fromDiscordAcc) return fromDiscordAcc;
+  const stored = userRegistry.get(userCode);
+  const fromStored = sanitizeAvatar(stored?.avatar);
+  if (fromStored) return fromStored;
+  return sanitizeAvatar(discordAcc?.providers.discord?.avatarUrl);
 }
 
 function resolveServerDiscordFlag(userCode: string, isQuick: boolean): boolean {
@@ -951,6 +994,7 @@ function createBackupCookieValue(account: SavedAccountRecord): string | null {
     bio: account.bio,
     appearOffline: account.appearOffline,
     isAppOwner: account.isAppOwner,
+    canCreateThemes: Boolean(account.canCreateThemes),
     hasRedName: Boolean(account.hasRedName),
     nameColor: account.nameColor ?? null,
     nameEffect: account.nameEffect ?? null,
@@ -1185,6 +1229,7 @@ function toPublicAccountProfile(rec: SavedAccountRecord): SavedAccountProfile {
     bio: rec.bio,
     appearOffline: rec.appearOffline,
     isAppOwner: rec.isAppOwner,
+    canCreateThemes: Boolean(rec.isAppOwner) || Boolean(rec.canCreateThemes),
     hasRedName: Boolean(rec.hasRedName),
     nameColor: rec.nameColor ?? (rec.hasRedName ? '#f87171' : null),
     nameEffect: rec.nameEffect ?? null,
@@ -1273,6 +1318,7 @@ function registerClientCode(
   bio: string | null,
   appearOffline: boolean,
   isAppOwner: boolean,
+  canCreateThemes: boolean,
   hasRedName: boolean,
   nameColor: string | null,
   nameEffect: NameEffect | null,
@@ -1307,6 +1353,7 @@ function registerClientCode(
   client.bio = bio;
   client.appearOffline = appearOffline;
   client.isAppOwner = isAppOwner;
+  client.canCreateThemes = canCreateThemes;
   client.hasRedName = hasRedName;
   client.nameColor = nameColor;
   client.nameEffect = nameEffect;
@@ -1325,6 +1372,7 @@ function registerClientCode(
     banner,
     bio,
     isAppOwner,
+    canCreateThemes,
     hasRedName,
     nameColor,
     nameEffect,
@@ -1386,6 +1434,7 @@ function unregisterClientCode(client: ConnectedClient) {
 
 function buildFriendProfile(code: string): FriendProfile | null {
   const activeSet = onlineByUserCode.get(code);
+  const storedAvatar = resolveExistingSavedAvatar(code, false);
   const storedHasDiscord = resolveServerDiscordFlag(code, false);
   const storedHasRedName = resolveServerRedNameFlag(code, false);
   const storedBanner = resolveServerBanner(code, false);
@@ -1400,12 +1449,14 @@ function buildFriendProfile(code: string): FriendProfile | null {
 
       if (visibleClients.length > 0) {
         const primary =
+          visibleClients.find((c) => c.roomId !== null && Boolean(c.avatar)) ??
           visibleClients.find((c) => c.roomId !== null) ??
+          visibleClients.find((c) => Boolean(c.avatar)) ??
           visibleClients[visibleClients.length - 1];
         return {
           userCode: code,
           nick: primary.nick,
-          avatar: primary.avatar,
+          avatar: primary.avatar ?? storedAvatar,
           banner: primary.banner ?? storedBanner,
           bio: primary.bio,
           isAppOwner: primary.isAppOwner,
@@ -1418,14 +1469,16 @@ function buildFriendProfile(code: string): FriendProfile | null {
           currentRoomId: primary.roomId,
           currentGame: primary.currentGame,
           isSharingScreen: Boolean(primary.participant?.isSharingScreen),
+          profileKnown: true,
         };
       }
 
-      const latest = clients[clients.length - 1];
+      const latest =
+        clients.find((c) => Boolean(c.avatar)) ?? clients[clients.length - 1];
       return {
         userCode: code,
         nick: latest.nick,
-        avatar: latest.avatar,
+        avatar: latest.avatar ?? storedAvatar,
         banner: latest.banner ?? storedBanner,
         bio: latest.bio,
         isAppOwner: latest.isAppOwner,
@@ -1438,6 +1491,7 @@ function buildFriendProfile(code: string): FriendProfile | null {
         currentRoomId: null,
         currentGame: null,
         isSharingScreen: false,
+        profileKnown: true,
       };
     }
   }
@@ -1447,7 +1501,7 @@ function buildFriendProfile(code: string): FriendProfile | null {
     return {
       userCode: stored.userCode,
       nick: stored.nick,
-      avatar: stored.avatar,
+      avatar: sanitizeAvatar(stored.avatar) ?? storedAvatar,
       banner: stored.banner ?? storedBanner,
       bio: stored.bio ?? null,
       isAppOwner: Boolean(stored.isAppOwner),
@@ -1460,6 +1514,7 @@ function buildFriendProfile(code: string): FriendProfile | null {
       currentRoomId: null,
       currentGame: null,
       isSharingScreen: false,
+      profileKnown: true,
     };
   }
 
@@ -1469,7 +1524,7 @@ function buildFriendProfile(code: string): FriendProfile | null {
   return {
     userCode: discordAcc.userCode,
     nick: discordAcc.nick,
-    avatar: discordAcc.avatar,
+    avatar: sanitizeAvatar(discordAcc.avatar) ?? sanitizeAvatar(discordAcc.providers.discord?.avatarUrl),
     banner: discordAcc.banner ?? null,
     bio: discordAcc.bio ?? null,
     isAppOwner: Boolean(discordAcc.isAppOwner),
@@ -1482,7 +1537,21 @@ function buildFriendProfile(code: string): FriendProfile | null {
     currentRoomId: null,
     currentGame: null,
     isSharingScreen: false,
+    profileKnown: true,
   };
+}
+
+function notifyFriendsOfProfileUpdate(userCode: string | null | undefined) {
+  if (!userCode) return;
+  const friendProfile = buildFriendProfile(userCode);
+  if (!friendProfile) return;
+  for (const recipient of allConnectedClients) {
+    if (recipient.isQuickAccount || !recipient.friendCodes.has(userCode)) continue;
+    sendJson(recipient.ws, {
+      type: 'friend:updated',
+      payload: { friend: friendProfile },
+    });
+  }
 }
 
 function addSystemMessage(room: RoomState, text: string) {
@@ -1570,6 +1639,7 @@ function admitClientToRoom(client: ConnectedClient, room: RoomState) {
     banner: client.banner,
     bio: client.bio,
     isAppOwner: client.isAppOwner,
+    canCreateThemes: client.canCreateThemes,
     hasRedName: client.hasRedName,
     nameColor: client.nameColor,
     nameEffect: client.nameEffect,
@@ -2097,15 +2167,18 @@ async function startServer() {
           userCode
         );
         const storedExisting = userRegistry.get(userCode);
+        const initialAvatar =
+          sanitizeAvatar(storedExisting?.avatar) ?? sanitizeAvatar(linkedInfo.avatarUrl) ?? null;
         account = {
           accountId: randomUUID(),
           userCode,
           nick: uniqueInitialNick,
-          avatar: null,
+          avatar: initialAvatar,
           banner: storedExisting?.banner ?? null,
           bio: null,
           appearOffline: false,
           isAppOwner: false,
+          canCreateThemes: Boolean(storedExisting?.canCreateThemes),
           hasRedName: Boolean(storedExisting?.hasRedName),
           nameColor: storedExisting?.nameColor ?? (storedExisting?.hasRedName ? '#f87171' : null),
           nameEffect: storedExisting?.nameEffect ?? null,
@@ -2126,6 +2199,7 @@ async function startServer() {
           banner: account.banner ?? null,
           bio: account.bio,
           isAppOwner: account.isAppOwner,
+          canCreateThemes: Boolean(account.canCreateThemes),
           hasRedName: Boolean(account.hasRedName),
           nameColor: account.nameColor ?? null,
           nameEffect: account.nameEffect ?? null,
@@ -2135,6 +2209,9 @@ async function startServer() {
         scheduleSaveUsersToDisk();
       } else {
         account.providers.discord = linkedInfo;
+        if (!account.avatar && linkedInfo.avatarUrl) {
+          account.avatar = sanitizeAvatar(linkedInfo.avatarUrl);
+        }
         account.updatedAt = Date.now();
       }
 
@@ -2489,6 +2566,7 @@ async function startServer() {
       banner: account.banner ?? null,
       bio: account.bio,
       isAppOwner: account.isAppOwner,
+      canCreateThemes: Boolean(account.canCreateThemes) || Boolean(userRegistry.get(account.userCode)?.canCreateThemes),
       hasRedName: Boolean(account.hasRedName),
       nameColor: account.nameColor ?? null,
       nameEffect: account.nameEffect ?? null,
@@ -2504,6 +2582,7 @@ async function startServer() {
         peer.banner = account.banner ?? null;
         peer.bio = account.bio;
         peer.appearOffline = account.appearOffline;
+        peer.canCreateThemes = resolveServerCanCreateThemes(account.userCode, false);
         peer.hasRedName = Boolean(account.hasRedName);
         peer.nameColor = account.nameColor ?? null;
         peer.nameEffect = account.nameEffect ?? null;
@@ -2516,6 +2595,7 @@ async function startServer() {
               avatar: account.avatar,
               banner: account.banner ?? null,
               bio: account.bio,
+              canCreateThemes: peer.canCreateThemes,
               hasRedName: Boolean(account.hasRedName),
               nameColor: account.nameColor ?? null,
               nameEffect: account.nameEffect ?? null,
@@ -2528,6 +2608,7 @@ async function startServer() {
         }
       }
     }
+    notifyFriendsOfProfileUpdate(account.userCode);
     scheduleSaveUsersToDisk();
     if (body.avatar !== undefined || body.banner !== undefined) {
       writeAccountsImmediately();
@@ -2994,6 +3075,144 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.get('/api/owner/beta-themes', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isRequestFromVerifiedOwner(req)) {
+      res.status(403).json({ error: 'Acesso restrito: entre com a conta verificada de desenvolvedor.' });
+      return;
+    }
+    const byCode = new Map<
+      string,
+      { userCode: string; nick: string; avatar: string | null; isAppOwner: boolean; canCreateThemes: boolean }
+    >();
+    for (const acc of accountRegistry.values()) {
+      if (!acc.canCreateThemes || acc.isAppOwner) continue;
+      byCode.set(acc.userCode, {
+        userCode: acc.userCode,
+        nick: acc.nick,
+        avatar: sanitizeAvatar(acc.avatar) ?? sanitizeAvatar(acc.providers.discord?.avatarUrl),
+        isAppOwner: Boolean(acc.isAppOwner),
+        canCreateThemes: true,
+      });
+    }
+    for (const rec of userRegistry.values()) {
+      if (!rec.canCreateThemes || rec.isAppOwner) continue;
+      if (!byCode.has(rec.userCode)) {
+        byCode.set(rec.userCode, {
+          userCode: rec.userCode,
+          nick: rec.nick,
+          avatar: sanitizeAvatar(rec.avatar),
+          isAppOwner: Boolean(rec.isAppOwner),
+          canCreateThemes: true,
+        });
+      }
+    }
+    res.json({ users: Array.from(byCode.values()) });
+  });
+
+  app.post('/api/owner/beta-themes', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkRateLimit(`owner-beta-themes:${getRequestClientIp(req)}`, 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas tentativas. Aguarde um instante.' });
+      return;
+    }
+    const { usedBearer } = extractSessionAccountId(req);
+    if (!isAllowedMutationRequest(req, usedBearer)) {
+      res.status(403).json({ error: 'Origem não autorizada.' });
+      return;
+    }
+    if (!isRequestFromVerifiedOwner(req)) {
+      res.status(403).json({ error: 'Acesso restrito: entre com a conta verificada de desenvolvedor.' });
+      return;
+    }
+    const body = (req.body || {}) as { targetUserCode?: unknown; enabled?: unknown };
+    const targetCode = sanitizeUserCode(String(body.targetUserCode || ''));
+    if (targetCode.length < 4) {
+      res.status(400).json({ error: 'Informe um código de usuário válido (ex: GR-1234).' });
+      return;
+    }
+    if (resolveServerOwnerFlag(targetCode, false)) {
+      res.json({
+        ok: true,
+        userCode: targetCode,
+        nick: userRegistry.get(targetCode)?.nick || targetCode,
+        canCreateThemes: true,
+      });
+      return;
+    }
+    const nextEnabled = Boolean(body.enabled);
+
+    let updatedNick = userRegistry.get(targetCode)?.nick || targetCode;
+    let updatedAccounts = false;
+    for (const acc of accountRegistry.values()) {
+      if (acc.userCode === targetCode) {
+        acc.canCreateThemes = nextEnabled;
+        acc.updatedAt = Date.now();
+        updatedNick = acc.nick;
+        updatedAccounts = true;
+      }
+    }
+    if (updatedAccounts) {
+      writeAccountsImmediately();
+    }
+
+    const existingStored = userRegistry.get(targetCode);
+    if (existingStored) {
+      existingStored.canCreateThemes = nextEnabled;
+      existingStored.lastSeen = Date.now();
+      updatedNick = existingStored.nick || updatedNick;
+    } else if (nextEnabled) {
+      userRegistry.set(targetCode, {
+        userCode: targetCode,
+        nick: updatedNick,
+        avatar: null,
+        banner: null,
+        bio: null,
+        isAppOwner: false,
+        canCreateThemes: true,
+        hasRedName: false,
+        nameColor: null,
+        nameEffect: null,
+        nameTag: null,
+        lastSeen: Date.now(),
+      });
+    }
+    scheduleSaveUsersToDisk();
+
+    const onlinePeers = onlineByUserCode.get(targetCode);
+    if (onlinePeers) {
+      for (const peer of onlinePeers) {
+        if (peer.isQuickAccount) continue;
+        peer.canCreateThemes = nextEnabled;
+        updatedNick = peer.nick || updatedNick;
+        sendJson(peer.ws, {
+          type: 'user:beta-access',
+          payload: { canCreateThemes: nextEnabled },
+        });
+        if (peer.roomId && peer.participant) {
+          const peerRoom = rooms.get(peer.roomId);
+          if (peerRoom) {
+            peer.participant = {
+              ...peer.participant,
+              canCreateThemes: nextEnabled,
+            };
+            broadcastToRoom(peerRoom, {
+              type: 'user:updated',
+              payload: { participant: peer.participant },
+            });
+          }
+        }
+      }
+    }
+
+    res.json({
+      ok: true,
+      userCode: targetCode,
+      nick: updatedNick,
+      canCreateThemes: nextEnabled,
+    });
+  });
+
   app.get('/api/rooms/public', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ rooms: buildPublicRoomsList() });
@@ -3139,6 +3358,7 @@ async function startServer() {
       bio: null,
       appearOffline: false,
       isAppOwner: false,
+      canCreateThemes: false,
       hasRedName: false,
       nameColor: null,
       nameEffect: null,
@@ -3186,11 +3406,15 @@ async function startServer() {
         }
         client.isQuickAccount = isQuick;
         const nick = isQuick ? QUICK_ACCOUNT_NICK : sanitizeNick(parsed.payload.nick || '');
-        const avatar = isQuick ? QUICK_ACCOUNT_AVATAR : sanitizeAvatar(parsed.payload.avatar);
+        const incomingAvatar = isQuick ? QUICK_ACCOUNT_AVATAR : sanitizeAvatar(parsed.payload.avatar);
+        const avatar = isQuick
+          ? QUICK_ACCOUNT_AVATAR
+          : incomingAvatar ?? resolveExistingSavedAvatar(userCode, false);
         const banner = resolveServerBanner(userCode, isQuick, parsed.payload.banner);
         const bio = isQuick ? null : sanitizeBio(parsed.payload.bio);
         const appearOffline = Boolean(parsed.payload.appearOffline);
         const isAppOwner = resolveServerOwnerFlag(userCode, isQuick);
+        const canCreateThemes = resolveServerCanCreateThemes(userCode, isQuick);
         const serverNameColor = resolveServerNameColor(userCode, isQuick);
         const rawClientNameColor = (parsed.payload as { nameColor?: unknown }).nameColor;
         const sanitizedClientNameColor =
@@ -3238,6 +3462,7 @@ async function startServer() {
           bio,
           appearOffline,
           isAppOwner,
+          canCreateThemes,
           hasRedName,
           nameColor,
           nameEffect,
@@ -3245,12 +3470,16 @@ async function startServer() {
           hasDiscord,
           currentGame
         );
+        if (!isQuick) {
+          notifyFriendsOfProfileUpdate(client.userCode);
+        }
         sendJson(ws, {
           type: 'user:registered',
           payload: {
             userCode: client.userCode || userCode,
             nameColor: client.nameColor,
             nameEffect: client.nameEffect,
+            canCreateThemes: client.canCreateThemes,
           },
         });
         if (isQuick) {
@@ -3281,6 +3510,7 @@ async function startServer() {
         client.nick = 'Convidado';
         client.banner = null;
         client.isAppOwner = false;
+        client.canCreateThemes = false;
         client.hasRedName = false;
         client.nameColor = null;
         client.nameEffect = null;
@@ -3292,6 +3522,7 @@ async function startServer() {
             nick: 'Convidado',
             banner: null,
             isAppOwner: false,
+            canCreateThemes: false,
             hasRedName: false,
             nameColor: null,
             nameEffect: null,
@@ -3539,6 +3770,7 @@ async function startServer() {
               currentRoomId: null,
               currentGame: null,
               isSharingScreen: false,
+              profileKnown: false,
             });
           }
         }
@@ -3739,11 +3971,17 @@ async function startServer() {
         }
         client.isQuickAccount = isQuick;
         const nick = isQuick ? QUICK_ACCOUNT_NICK : sanitizeNick(parsed.payload.nick || '');
-        const avatar = isQuick ? QUICK_ACCOUNT_AVATAR : sanitizeAvatar(parsed.payload.avatar);
+        const incomingJoinAvatar = isQuick
+          ? QUICK_ACCOUNT_AVATAR
+          : sanitizeAvatar(parsed.payload.avatar);
+        const avatar = isQuick
+          ? QUICK_ACCOUNT_AVATAR
+          : incomingJoinAvatar ?? resolveExistingSavedAvatar(effectiveUserCode || '', false);
         const banner = resolveServerBanner(effectiveUserCode || '', isQuick, parsed.payload.banner);
         const bio = isQuick ? null : sanitizeBio(parsed.payload.bio);
         const appearOffline = Boolean(parsed.payload.appearOffline);
         const isAppOwner = resolveServerOwnerFlag(effectiveUserCode || '', isQuick);
+        const canCreateThemes = resolveServerCanCreateThemes(effectiveUserCode || '', isQuick);
         const serverNameColor = resolveServerNameColor(effectiveUserCode || '', isQuick);
         const rawClientNameColor = (parsed.payload as { nameColor?: unknown }).nameColor;
         const sanitizedClientNameColor =
@@ -3822,6 +4060,7 @@ async function startServer() {
             bio,
             appearOffline,
             isAppOwner,
+            canCreateThemes,
             hasRedName,
             nameColor,
             nameEffect,
@@ -3836,6 +4075,7 @@ async function startServer() {
           client.bio = bio;
           client.appearOffline = appearOffline;
           client.isAppOwner = isAppOwner;
+          client.canCreateThemes = canCreateThemes;
           client.hasRedName = hasRedName;
           client.nameColor = nameColor;
           client.nameEffect = nameEffect;
@@ -4233,6 +4473,7 @@ async function startServer() {
             banner: existingStored?.banner ?? target.banner,
             bio: existingStored?.bio ?? target.bio,
             isAppOwner: Boolean(existingStored?.isAppOwner ?? target.isAppOwner),
+            canCreateThemes: Boolean(existingStored?.canCreateThemes ?? target.canCreateThemes),
             hasRedName: nextHasRed,
             nameColor: nextColor,
             nameEffect: nextEffect,
@@ -4277,6 +4518,7 @@ async function startServer() {
               }
             }
           }
+          notifyFriendsOfProfileUpdate(target.userCode);
         }
 
         broadcastToRoom(room, {
@@ -4301,6 +4543,99 @@ async function startServer() {
         }
         if (room.isPublic) {
           broadcastPublicRoomsToLobby();
+        }
+        return;
+      }
+
+      if (parsed.type === 'room:set-beta-themes') {
+        if (client.isQuickAccount || !client.isAppOwner) return;
+        const targetRoom = client.roomId ? rooms.get(client.roomId) : undefined;
+        let targetClient = parsed.payload.targetParticipantId && targetRoom
+          ? targetRoom.clients.get(parsed.payload.targetParticipantId)
+          : undefined;
+        const targetCode = sanitizeUserCode(
+          parsed.payload.targetUserCode || targetClient?.userCode || ''
+        );
+        if (targetCode.length < 4) return;
+        if (resolveServerOwnerFlag(targetCode, false)) return;
+        if (!targetClient) {
+          const onlineSet = onlineByUserCode.get(targetCode);
+          if (onlineSet) {
+            targetClient = Array.from(onlineSet).find((c) => !c.isQuickAccount);
+          }
+        }
+        if (targetClient?.isQuickAccount) return;
+
+        const nextEnabled = Boolean(parsed.payload.enabled);
+        let updatedAccounts = false;
+        let targetNick = targetClient?.nick || targetCode;
+        for (const acc of accountRegistry.values()) {
+          if (acc.userCode === targetCode) {
+            acc.canCreateThemes = nextEnabled;
+            acc.updatedAt = Date.now();
+            targetNick = acc.nick || targetNick;
+            updatedAccounts = true;
+          }
+        }
+        if (updatedAccounts) {
+          writeAccountsImmediately();
+        }
+
+        const existingStored = userRegistry.get(targetCode);
+        if (existingStored) {
+          existingStored.canCreateThemes = nextEnabled;
+          existingStored.lastSeen = Date.now();
+          targetNick = existingStored.nick || targetNick;
+        } else if (nextEnabled) {
+          userRegistry.set(targetCode, {
+            userCode: targetCode,
+            nick: targetNick,
+            avatar: targetClient?.avatar ?? null,
+            banner: targetClient?.banner ?? null,
+            bio: targetClient?.bio ?? null,
+            isAppOwner: false,
+            canCreateThemes: true,
+            hasRedName: false,
+            nameColor: null,
+            nameEffect: null,
+            nameTag: null,
+            lastSeen: Date.now(),
+          });
+        }
+        scheduleSaveUsersToDisk();
+
+        const peers = onlineByUserCode.get(targetCode);
+        if (peers) {
+          for (const peer of peers) {
+            if (peer.isQuickAccount) continue;
+            peer.canCreateThemes = nextEnabled;
+            sendJson(peer.ws, {
+              type: 'user:beta-access',
+              payload: { canCreateThemes: nextEnabled },
+            });
+            if (peer.roomId && peer.participant) {
+              const peerRoom = rooms.get(peer.roomId);
+              if (peerRoom) {
+                peer.participant = {
+                  ...peer.participant,
+                  canCreateThemes: nextEnabled,
+                };
+                broadcastToRoom(peerRoom, {
+                  type: 'user:updated',
+                  payload: { participant: peer.participant },
+                });
+              }
+            }
+          }
+        }
+
+        if (targetRoom && targetClient && targetClient.roomId === targetRoom.id && client.participant) {
+          addSystemMessage(
+            targetRoom,
+            nextEnabled
+              ? `${client.participant.nick} liberou o criador de temas (Beta) para ${targetNick}.`
+              : `${client.participant.nick} removeu o acesso Beta de criação de temas de ${targetNick}.`
+          );
         }
         return;
       }
@@ -4425,6 +4760,9 @@ async function startServer() {
         client.hasDiscord = nextDiscord;
 
         if (client.userCode) {
+          const existingStored = userRegistry.get(client.userCode);
+          const canCreateThemes = resolveServerCanCreateThemes(client.userCode, false);
+          client.canCreateThemes = canCreateThemes;
           userRegistry.set(client.userCode, {
             userCode: client.userCode,
             nick: nextNick,
@@ -4432,6 +4770,7 @@ async function startServer() {
             banner: nextBanner,
             bio: nextBio,
             isAppOwner: nextOwner,
+            canCreateThemes: Boolean(existingStored?.canCreateThemes) || canCreateThemes,
             hasRedName: nextRedName,
             nameColor: nextNameColor,
             nameEffect: nextNameEffect,
@@ -4452,6 +4791,7 @@ async function startServer() {
             acc.updatedAt = Date.now();
             scheduleSaveAccountsToDisk();
           }
+          notifyFriendsOfProfileUpdate(client.userCode);
         }
         if (client.roomId && client.participant) {
           const room = rooms.get(client.roomId);
@@ -4463,6 +4803,7 @@ async function startServer() {
               banner: nextBanner,
               bio: nextBio,
               isAppOwner: nextOwner,
+              canCreateThemes: client.canCreateThemes,
               hasRedName: nextRedName,
               nameColor: nextNameColor,
               nameEffect: nextNameEffect,

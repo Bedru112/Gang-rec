@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
 import type {
-  AppTheme,
+  AnyAppTheme,
   BugReportItem,
   InboxUpdateItem,
   ReportCategory,
@@ -30,7 +30,7 @@ interface FeedbackModalProps {
   initialTab?: 'submit' | 'inbox';
   authorNick: string;
   authorUserCode: string;
-  theme: AppTheme;
+  theme: AnyAppTheme;
   roomId?: string | null;
   isAppOwner: boolean;
   authToken?: string | null;

@@ -57,6 +57,7 @@ const RTC_CONFIG: RTCConfiguration = {
 };
 
 const FRIENDS_STORAGE_KEY = 'gangrec_friends_v1';
+const FRIENDS_CACHE_STORAGE_KEY = 'gangrec_friends_cache_v1';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting';
 export type JoinStatus = 'idle' | 'pending' | 'joined' | 'declined';
@@ -436,6 +437,116 @@ function saveStoredFriendCodes(codes: string[]) {
   }
 }
 
+function loadCachedFriendsMap(): Record<string, FriendProfile> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(FRIENDS_CACHE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, FriendProfile> = {};
+    for (const [rawCode, entry] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const item = entry as Partial<FriendProfile>;
+      const code = normalizeUserCode(typeof item.userCode === 'string' ? item.userCode : rawCode);
+      if (!code) continue;
+      out[code] = {
+        userCode: code,
+        nick: typeof item.nick === 'string' && item.nick.trim() ? item.nick : code,
+        avatar: typeof item.avatar === 'string' && item.avatar.trim() ? item.avatar : null,
+        banner: typeof item.banner === 'string' && item.banner.trim() ? item.banner : null,
+        bio: typeof item.bio === 'string' && item.bio.trim() ? item.bio : null,
+        isAppOwner: Boolean(item.isAppOwner),
+        hasRedName: Boolean(item.hasRedName),
+        nameColor: typeof item.nameColor === 'string' ? item.nameColor : null,
+        nameEffect: item.nameEffect ?? null,
+        nameTag: typeof item.nameTag === 'string' ? item.nameTag : null,
+        hasDiscord: Boolean(item.hasDiscord),
+        online: false,
+        currentRoomId: null,
+        currentGame: null,
+        isSharingScreen: false,
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveCachedFriends(list: FriendProfile[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    const existing = loadCachedFriendsMap();
+    for (const f of list) {
+      const code = normalizeUserCode(f.userCode);
+      if (!code) continue;
+      if (f.profileKnown === false && existing[code]) continue;
+      if (f.nick === code && !f.avatar && existing[code]) continue;
+      existing[code] = {
+        userCode: code,
+        nick: f.nick,
+        avatar: f.avatar ?? null,
+        banner: f.banner ?? null,
+        bio: f.bio ?? null,
+        isAppOwner: Boolean(f.isAppOwner),
+        hasRedName: Boolean(f.hasRedName),
+        nameColor: f.nameColor ?? null,
+        nameEffect: f.nameEffect ?? null,
+        nameTag: f.nameTag ?? null,
+        hasDiscord: Boolean(f.hasDiscord),
+        online: false,
+        currentRoomId: null,
+        currentGame: null,
+        isSharingScreen: false,
+      };
+    }
+    const keys = Object.keys(existing);
+    if (keys.length > 100) {
+      for (const k of keys.slice(0, keys.length - 100)) {
+        delete existing[k];
+      }
+    }
+    localStorage.setItem(FRIENDS_CACHE_STORAGE_KEY, JSON.stringify(existing));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function mergeFriendProfilesWithCache(
+  incomingList: FriendProfile[],
+  prevList: FriendProfile[]
+): FriendProfile[] {
+  const cachedMap = loadCachedFriendsMap();
+  const prevMap = new Map(prevList.map((f) => [normalizeUserCode(f.userCode), f]));
+  return incomingList.map((incoming) => {
+    const code = normalizeUserCode(incoming.userCode);
+    const cached = prevMap.get(code) ?? cachedMap[code];
+    const isUnknownPlaceholder =
+      incoming.profileKnown === false ||
+      (incoming.nick === code && !incoming.avatar);
+    if (isUnknownPlaceholder && cached) {
+      return {
+        ...cached,
+        online: incoming.online,
+        currentRoomId: incoming.currentRoomId,
+        currentGame: incoming.currentGame,
+        isSharingScreen: incoming.isSharingScreen,
+      };
+    }
+    if (!incoming.avatar && cached?.avatar && incoming.nick === code) {
+      return {
+        ...incoming,
+        nick: cached.nick || incoming.nick,
+        avatar: cached.avatar,
+        banner: incoming.banner ?? cached.banner ?? null,
+        bio: incoming.bio ?? cached.bio ?? null,
+      };
+    }
+    return incoming;
+  });
+}
+
 function createBrbCanvasStream(): MediaStream {
   const canvas = document.createElement('canvas');
   canvas.width = 1280;
@@ -553,8 +664,16 @@ export function useGangRoom({
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [screenBlockedByIframe, setScreenBlockedByIframe] = useState(false);
 
+  const [canCreateThemes, setCanCreateThemes] = useState(false);
   const [friendCodes, setFriendCodes] = useState<string[]>(() => loadStoredFriendCodes());
-  const [friends, setFriends] = useState<FriendProfile[]>([]);
+  const [friends, setFriends] = useState<FriendProfile[]>(() => {
+    if (isQuickAccount) return [];
+    const codes = loadStoredFriendCodes();
+    const cached = loadCachedFriendsMap();
+    return codes
+      .map((code) => cached[normalizeUserCode(code)])
+      .filter((item): item is FriendProfile => Boolean(item));
+  });
   const [sentFriendRequestCodes, setSentFriendRequestCodes] = useState<string[]>([]);
   const [friendFeedback, setFriendFeedback] = useState<{
     type: 'error' | 'success';
@@ -2557,6 +2676,20 @@ export function useGangRoom({
     [sendWs]
   );
 
+  const setParticipantBetaThemeAccess = useCallback(
+    (targetParticipantId: string, enabled: boolean, targetUserCode?: string) => {
+      sendWs({
+        type: 'room:set-beta-themes',
+        payload: {
+          targetParticipantId,
+          targetUserCode,
+          enabled,
+        },
+      });
+    },
+    [sendWs]
+  );
+
   const sendScreenReaction = useCallback(
     (emoji: string, targetOwnerId?: string | null) => {
       if (!roomIdRef.current) return;
@@ -2726,10 +2859,11 @@ export function useGangRoom({
           });
           setFriends((prev) => {
             const exists = prev.some((f) => f.userCode === added.userCode);
-            if (exists) {
-              return prev.map((f) => (f.userCode === added.userCode ? added : f));
-            }
-            return [added, ...prev];
+            const next = exists
+              ? prev.map((f) => (f.userCode === added.userCode ? added : f))
+              : [added, ...prev];
+            saveCachedFriends(next);
+            return next;
           });
           setFriendFeedback({
             type: 'success',
@@ -2746,9 +2880,25 @@ export function useGangRoom({
         }
 
         if (msg.type === 'friends:status') {
-          setFriends((prev) =>
-            areFriendListsEqual(prev, msg.payload.friends) ? prev : msg.payload.friends
-          );
+          setFriends((prev) => {
+            const merged = mergeFriendProfilesWithCache(msg.payload.friends, prev);
+            saveCachedFriends(merged);
+            return areFriendListsEqual(prev, merged) ? prev : merged;
+          });
+          return;
+        }
+
+        if (msg.type === 'friend:updated') {
+          const updatedFriend = msg.payload.friend;
+          setFriends((prev) => {
+            const exists = prev.some((f) => f.userCode === updatedFriend.userCode);
+            if (!exists) return prev;
+            const next = prev.map((f) =>
+              f.userCode === updatedFriend.userCode ? updatedFriend : f
+            );
+            saveCachedFriends(next);
+            return areFriendListsEqual(prev, next) ? prev : next;
+          });
           return;
         }
 
@@ -2829,12 +2979,28 @@ export function useGangRoom({
         }
 
         if (msg.type === 'user:registered') {
+          if (msg.payload.canCreateThemes !== undefined) {
+            setCanCreateThemes(Boolean(msg.payload.canCreateThemes));
+          } else {
+            setCanCreateThemes(false);
+          }
           if (msg.payload.nameColor !== undefined || msg.payload.nameEffect !== undefined) {
             onSyncSelfNameStyleRef.current?.(
               msg.payload.nameColor ?? null,
               msg.payload.nameEffect ?? 'none'
             );
           }
+          return;
+        }
+
+        if (msg.type === 'user:beta-access') {
+          const enabled = Boolean(msg.payload.canCreateThemes);
+          setCanCreateThemes(enabled);
+          showNotice(
+            enabled
+              ? 'Criador de temas (Beta) liberado para sua conta!'
+              : 'Seu acesso ao criador de temas (Beta) foi revogado.'
+          );
           return;
         }
 
@@ -3131,6 +3297,16 @@ export function useGangRoom({
       friendCodesRef.current = cleaned;
       saveStoredFriendCodes(cleaned);
       if (cleaned.length > 0) {
+        const cached = loadCachedFriendsMap();
+        setFriends((prev) => {
+          const prevMap = new Map(prev.map((f) => [normalizeUserCode(f.userCode), f]));
+          const restored: FriendProfile[] = [];
+          for (const code of cleaned) {
+            const item = prevMap.get(code) ?? cached[code];
+            if (item) restored.push(item);
+          }
+          return restored;
+        });
         sendWs({
           type: 'friends:sync',
           payload: { friendCodes: cleaned },
@@ -3456,6 +3632,7 @@ export function useGangRoom({
     nickError,
     noticeMsg,
     screenBlockedByIframe,
+    canCreateThemes,
     friends,
     friendCodes,
     sentFriendRequestCodes,
@@ -3506,6 +3683,7 @@ export function useGangRoom({
     kickParticipant,
     setParticipantRedName,
     setParticipantNameStyle,
+    setParticipantBetaThemeAccess,
     requestPeerMediaSync,
     sendScreenReaction,
     setRoomReactionsEnabled,

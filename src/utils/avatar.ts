@@ -123,7 +123,7 @@ export const BANNER_PRESETS: BannerPresetOption[] = [
   },
   {
     id: 'preset:gold',
-    label: 'Tático Ops',
+    label: 'Tactical Ops',
     gradient: 'linear-gradient(135deg, #0a162b 0%, #1d4ed8 55%, #facc15 100%)',
   },
   {

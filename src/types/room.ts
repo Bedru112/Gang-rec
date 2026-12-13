@@ -82,6 +82,27 @@ export const ALL_APP_THEMES: AppTheme[] = [
   'cherry',
   'aurora',
 ];
+export type CustomThemeId = `custom:${string}`;
+export type AnyAppTheme = AppTheme | CustomThemeId;
+
+export function isCustomThemeId(theme: unknown): theme is CustomThemeId {
+  return typeof theme === 'string' && theme.startsWith('custom:') && theme.length > 7;
+}
+
+export interface CustomThemeDefinition {
+  id: CustomThemeId;
+  name: string;
+  badge: string;
+  tagline: string;
+  isLight: boolean;
+  bg: string;
+  surface: string;
+  border: string;
+  text: string;
+  accent: string;
+  createdAt: number;
+  updatedAt: number;
+}
 
 export type NameEffect =
   | 'none'
@@ -143,7 +164,7 @@ export interface BugReportItem {
   description: string;
   authorNick: string;
   authorUserCode: string;
-  theme: AppTheme;
+  theme: AnyAppTheme;
   roomId: string | null;
   createdAt: number;
   ownerReply?: string | null;
@@ -168,6 +189,7 @@ export interface Participant {
   banner?: string | null;
   bio?: string | null;
   isAppOwner: boolean;
+  canCreateThemes?: boolean;
   hasRedName?: boolean;
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
@@ -204,6 +226,7 @@ export interface FriendProfile {
   currentRoomId: string | null;
   currentGame: string | null;
   isSharingScreen?: boolean;
+  profileKnown?: boolean;
 }
 
 export interface IncomingFriendRequest {
@@ -356,6 +379,7 @@ export interface SavedAccountProfile {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  canCreateThemes?: boolean;
   hasRedName?: boolean;
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
@@ -378,6 +402,7 @@ export interface LocalSavedAccountSlot {
   bio: string | null;
   appearOffline: boolean;
   isAppOwner: boolean;
+  canCreateThemes?: boolean;
   hasRedName?: boolean;
   nameColor?: string | null;
   nameEffect?: NameEffect | null;
@@ -549,6 +574,14 @@ export type ClientToServerMessage =
       };
     }
   | {
+      type: 'room:set-beta-themes';
+      payload: {
+        targetParticipantId?: string;
+        targetUserCode?: string;
+        enabled: boolean;
+      };
+    }
+  | {
       type: 'room:screen-reaction';
       payload: {
         emoji: string;
@@ -627,6 +660,13 @@ export type ServerToClientMessage =
         userCode: string;
         nameColor?: string | null;
         nameEffect?: NameEffect | null;
+        canCreateThemes?: boolean;
+      };
+    }
+  | {
+      type: 'user:beta-access';
+      payload: {
+        canCreateThemes: boolean;
       };
     }
   | {
@@ -658,6 +698,12 @@ export type ServerToClientMessage =
       type: 'friends:status';
       payload: {
         friends: FriendProfile[];
+      };
+    }
+  | {
+      type: 'friend:updated';
+      payload: {
+        friend: FriendProfile;
       };
     }
   | {
